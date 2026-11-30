@@ -524,6 +524,29 @@ class PerangkatModel
         self::ensureTables();
         $db = Database::getInstance();
 
+        $userId = (int) ($data['created_by'] ?? ((class_exists('Auth') && Auth::id()) ? Auth::id() : 1));
+        if ($userId <= 0) {
+            $userId = 1;
+        }
+        $userName = (class_exists('Auth') && Auth::name()) ? (string) Auth::name() : 'Tim Kurikulum';
+
+        // Ensure strict-mode NOT NULL columns without DB defaults always have safe values
+        if (!isset($data['guru_nama']) || $data['guru_nama'] === null) {
+            $data['guru_nama'] = $userName;
+        }
+        if (empty($data['created_by'])) {
+            $data['created_by'] = $userId;
+        }
+        if (!isset($data['judul']) || $data['judul'] === null) {
+            $data['judul'] = '';
+        }
+        if (empty($data['unit'])) {
+            $data['unit'] = 'SD';
+        }
+        if (empty($data['semester']) || !in_array($data['semester'], ['Ganjil', 'Genap'], true)) {
+            $data['semester'] = 'Ganjil';
+        }
+
         if (isset($data['konten_json']) && is_array($data['konten_json'])) {
             $data['konten_json'] = json_encode($data['konten_json'], JSON_UNESCAPED_UNICODE);
         }
@@ -531,8 +554,6 @@ class PerangkatModel
         $id = (int) $db->insert('perangkat_pembelajaran', $data);
 
         // Initial creation log
-        $userId = $data['created_by'] ?? (class_exists('Auth') ? Auth::id() : null) ?? 1;
-        $userName = (class_exists('Auth') ? Auth::name() : null) ?? 'Pengguna';
         self::addLog($id, $userId, $userName, 'draft', 'Dokumen dibuat sebagai draft.');
 
         return $id;
