@@ -968,12 +968,12 @@ class PortalGuruController
             $payload = $_POST;
         }
 
-        $lat = isset($payload['latitude']) ? (float) $payload['latitude'] : (isset($payload['lat']) ? (float) $payload['lat'] : 0.0);
-        $lng = isset($payload['longitude']) ? (float) $payload['longitude'] : (isset($payload['lng']) ? (float) $payload['lng'] : 0.0);
+        $lat = isset($payload['latitude']) && is_numeric($payload['latitude']) ? (float) $payload['latitude'] : (isset($payload['lat']) && is_numeric($payload['lat']) ? (float) $payload['lat'] : null);
+        $lng = isset($payload['longitude']) && is_numeric($payload['longitude']) ? (float) $payload['longitude'] : (isset($payload['lng']) && is_numeric($payload['lng']) ? (float) $payload['lng'] : null);
         $accuracy = isset($payload['accuracy']) ? (float) $payload['accuracy'] : null;
 
-        if ($lat == 0.0 && $lng == 0.0) {
-            echo json_encode(['success' => false, 'message' => 'Titik koordinat GPS tidak valid.']);
+        if ($lat === null || $lng === null || ($lat == 0.0 && $lng == 0.0) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            echo json_encode(['success' => false, 'message' => 'Titik koordinat GPS belum terbaca atau tidak valid.']);
             exit;
         }
 
@@ -1014,9 +1014,14 @@ class PortalGuruController
             $payload = $_POST;
         }
 
-        $lat = isset($payload['latitude']) ? (float) $payload['latitude'] : (isset($payload['lat']) ? (float) $payload['lat'] : 0.0);
-        $lng = isset($payload['longitude']) ? (float) $payload['longitude'] : (isset($payload['lng']) ? (float) $payload['lng'] : 0.0);
+        $lat = isset($payload['latitude']) && is_numeric($payload['latitude']) ? (float) $payload['latitude'] : (isset($payload['lat']) && is_numeric($payload['lat']) ? (float) $payload['lat'] : null);
+        $lng = isset($payload['longitude']) && is_numeric($payload['longitude']) ? (float) $payload['longitude'] : (isset($payload['lng']) && is_numeric($payload['lng']) ? (float) $payload['lng'] : null);
         $accuracy = isset($payload['accuracy']) ? (float) $payload['accuracy'] : null;
+
+        if ($lat === null || $lng === null || ($lat == 0.0 && $lng == 0.0) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            echo json_encode(['success' => false, 'message' => 'Titik koordinat GPS belum terbaca atau tidak valid.']);
+            exit;
+        }
 
         $result = AbsenPegawaiModel::recordCheckout($pegawaiId, $lat, $lng, $accuracy);
         if (ob_get_level() > 0) {

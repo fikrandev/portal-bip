@@ -188,12 +188,19 @@
         clockEl.innerHTML = `${h}:${m}<span class="text-xl opacity-80">:${s}</span> <span class="text-xs font-normal opacity-75">WITA</span>`;
     }, 1000);
 
-    document.addEventListener('DOMContentLoaded', () => {
-        if (window.initGeolocation) {
-            window.initGeolocation();
+    (function() {
+        const initAbsenScreen = () => {
+            if (typeof window.initGeolocation === 'function') {
+                window._absenGeoStartedOnSwap = true;
+                window.initGeolocation();
+            } else if (typeof renderAttendancePageUI === 'function') {
+                renderAttendancePageUI();
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initAbsenScreen);
+        } else {
+            initAbsenScreen();
         }
-        if (typeof renderAttendancePageUI === 'function') {
-            renderAttendancePageUI();
-        }
-    });
+    })();
 </script>

@@ -30,6 +30,64 @@ let leafletMap = null;
 let userMarker = null;
 let schoolCircle = null;
 let _geoWatchId = null;
+let _geoRequestSeq = 0;
+
+let gpsState = {
+  status: 'idle', // 'idle' | 'locating' | 'ready' | 'error'
+  coords: null,
+  distance: null,
+  withinRadius: false,
+  errorMessage: ''
+};
+
+window.isGpsReadyForAttendance = function() {
+  return gpsState.status === 'ready'
+    && gpsState.coords !== null
+    && Number.isFinite(gpsState.coords.lat)
+    && Number.isFinite(gpsState.coords.lng)
+    && (gpsState.coords.lat !== 0 || gpsState.coords.lng !== 0)
+    && gpsState.distance !== null
+    && Number.isFinite(gpsState.distance);
+};
+
+window.resetGpsState = function(status = 'locating', errorMessage = '') {
+  userCoords = null;
+  gpsState = {
+    status: status,
+    coords: null,
+    distance: null,
+    withinRadius: false,
+    errorMessage: errorMessage
+  };
+  const statusEl = document.getElementById('gps-status-text');
+  const latEl = document.getElementById('gps-lat');
+  const lngEl = document.getElementById('gps-lng');
+  const accuracyEl = document.getElementById('gps-accuracy');
+  const distEl = document.getElementById('gps-distance');
+  const radiusBadge = document.getElementById('gps-radius-badge');
+
+  if (status === 'error') {
+    if (statusEl) statusEl.textContent = errorMessage || 'GPS belum terbaca. Aktifkan izin lokasi.';
+    if (latEl) latEl.textContent = '-';
+    if (lngEl) lngEl.textContent = '-';
+    if (accuracyEl) accuracyEl.textContent = '-';
+    if (distEl) distEl.textContent = 'Belum terbaca';
+    if (radiusBadge) {
+      radiusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200';
+      radiusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> GPS Belum Terbaca`;
+    }
+  } else {
+    if (statusEl) statusEl.innerHTML = '<span class="inline-block animate-spin mr-1">⟳</span> Mengunci koordinat GPS...';
+    if (latEl) latEl.textContent = '-';
+    if (lngEl) lngEl.textContent = '-';
+    if (accuracyEl) accuracyEl.textContent = '-';
+    if (distEl) distEl.textContent = 'Menghitung...';
+    if (radiusBadge) {
+      radiusBadge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200';
+      radiusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span> Mengunci GPS...`;
+    }
+  }
+};
 
 // Calculate Haversine Distance (in meters)
 function calculateDistance(lat1, lon1, lat2, lon2) {
@@ -47,90 +105,114 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
   return Math.round(R * c);
 }
 
-// ── Geolocation & Map Logic (Lightning Fast & Non-blocking) ─────────────────
+// ── Geolocation & Map Logic (Real GPS Required, No Fake Coordinates) ────────
 window.initGeolocation = function(showLoader = false) {
-  const statusEl = document.getElementById('gps-status-text');
   const school = window.getEffectiveSchoolCoords();
+  const reqId = ++_geoRequestSeq;
 
   if (showLoader && typeof AndroidUI !== 'undefined' && AndroidUI.showCenterLoading) {
     AndroidUI.showCenterLoading('Mengunci sinyal GPS...', 2000);
   }
 
+  // Selalu reset & nonaktifkan tombol check-in sementara selama proses membaca GPS & menghitung jarak
+  window.resetGpsState('locating');
+  if (typeof renderAttendancePageUI === 'function') {
+    renderAttendancePageUI();
+  }
+
   if (!navigator.geolocation) {
-    if (statusEl) statusEl.textContent = 'Perangkat tidak mendukung GPS. Menggunakan titik sekolah.';
-    fallbackToSimulatedGPS();
+    window.resetGpsState('error', 'Perangkat/browser tidak mendukung GPS.');
+    if (typeof renderAttendancePageUI === 'function') renderAttendancePageUI();
     if (showLoader && typeof AndroidUI !== 'undefined') AndroidUI.hideCenterLoading();
     return;
   }
 
-  if (statusEl) statusEl.innerHTML = '<span class="inline-block animate-spin mr-1">⟳</span> Mengunci koordinat GPS...';
+  const applyRealPosition = (position) => {
+    if (reqId !== _geoRequestSeq) return;
+    if (!position || !position.coords) return;
 
-  let handled = false;
-  const onPos = (position) => {
-    if (handled) return;
-    handled = true;
-    userCoords = {
-      lat: position.coords.latitude,
-      lng: position.coords.longitude,
-      accuracy: Math.round(position.coords.accuracy || 5)
-    };
-    updateGPSDisplay(userCoords);
-    if (showLoader && typeof AndroidUI !== 'undefined') AndroidUI.hideCenterLoading();
-  };
+    const lat = Number(position.coords.latitude);
+    const lng = Number(position.coords.longitude);
+    const accuracy = Math.round(Number(position.coords.accuracy) || 0);
 
-  const onErr = (err) => {
-    if (handled) return;
-    handled = true;
-    console.warn('[GPS] Position warning:', err ? err.message : 'timeout');
-    if (statusEl) statusEl.textContent = 'Menggunakan koordinat sekolah terkunci.';
-    fallbackToSimulatedGPS();
-    if (showLoader && typeof AndroidUI !== 'undefined') AndroidUI.hideCenterLoading();
-  };
-
-  // Toleransi cache 5 menit agar GPS smartphone langsung dapat posisi dalam < 100ms
-  navigator.geolocation.getCurrentPosition(onPos, onErr, {
-    enableHighAccuracy: true,
-    timeout: 3000,
-    maximumAge: 300000
-  });
-
-  // Safety fallback 2.5s jika GPS dialog tertahan
-  setTimeout(() => {
-    if (!handled && !userCoords) {
-      onErr({ message: 'GPS timeout, fallback ke sekolah' });
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+      return;
     }
-  }, 2500);
 
-  // Background watcher agar posisi terus terbarui
-  if (!_geoWatchId && navigator.geolocation.watchPosition) {
+    const distance = calculateDistance(lat, lng, school.lat, school.lng);
+    if (!Number.isFinite(distance)) return;
+
+    const wasReady = window.isGpsReadyForAttendance();
+    userCoords = { lat, lng, accuracy };
+    gpsState = {
+      status: 'ready',
+      coords: userCoords,
+      distance: distance,
+      withinRadius: distance <= Math.max(school.radius, 25),
+      errorMessage: ''
+    };
+
+    updateGPSDisplay(userCoords, distance);
+
+    // Perbarui UI tombol jika status belum siap -> siap, atau jarak berubah saat tidak sedang submit
+    const activeBtn = document.querySelector('#absen-action-container button[data-submitting="1"]');
+    if (!activeBtn && (!wasReady || typeof renderAttendancePageUI === 'function')) {
+      renderAttendancePageUI();
+    }
+
+    if (showLoader && typeof AndroidUI !== 'undefined') AndroidUI.hideCenterLoading();
+  };
+
+  const handleGeoFailure = (err) => {
+    if (reqId !== _geoRequestSeq) return;
+    let msg = 'GPS belum terbaca. Pastikan GPS aktif & tekan Refresh GPS.';
+    if (err && err.code === 1) {
+      msg = 'Izin lokasi (GPS) ditolak. Aktifkan izin lokasi di browser/perangkat.';
+    } else if (err && err.code === 2) {
+      msg = 'Sinyal GPS tidak tersedia. Coba di area terbuka lalu Refresh GPS.';
+    } else if (err && err.code === 3) {
+      msg = 'Waktu pencarian GPS habis. Silakan tekan Refresh GPS.';
+    }
+    window.resetGpsState('error', msg);
+    if (typeof renderAttendancePageUI === 'function') renderAttendancePageUI();
+    if (showLoader && typeof AndroidUI !== 'undefined') AndroidUI.hideCenterLoading();
+  };
+
+  // Tahap 1: High-accuracy GPS; Tahap 2 (jika timeout/unavailable): Network/Wi-Fi geolocation nyata
+  navigator.geolocation.getCurrentPosition(
+    applyRealPosition,
+    (err) => {
+      if (reqId !== _geoRequestSeq) return;
+      if (err && err.code === 1) {
+        handleGeoFailure(err);
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        applyRealPosition,
+        handleGeoFailure,
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 }
+      );
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+  );
+
+  // Watcher agar perubahan lokasi terus menghitung ulang jarak secara real-time
+  if (_geoWatchId && navigator.geolocation.clearWatch) {
+    try { navigator.geolocation.clearWatch(_geoWatchId); } catch (e) {}
+    _geoWatchId = null;
+  }
+  if (navigator.geolocation.watchPosition) {
     try {
       _geoWatchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          userCoords = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy || 5)
-          };
-          updateGPSDisplay(userCoords);
-        },
+        applyRealPosition,
         () => {},
-        { enableHighAccuracy: true, maximumAge: 30000, timeout: 8000 }
+        { enableHighAccuracy: true, maximumAge: 15000, timeout: 15000 }
       );
     } catch (e) {}
   }
 };
 
-function fallbackToSimulatedGPS() {
-  const school = window.getEffectiveSchoolCoords();
-  userCoords = {
-    lat: school.lat,
-    lng: school.lng,
-    accuracy: 5
-  };
-  updateGPSDisplay(userCoords, true);
-}
-
-function updateGPSDisplay(coords, isSimulated = false) {
+function updateGPSDisplay(coords, precomputedDistance = null) {
   const school = window.getEffectiveSchoolCoords();
   const statusEl = document.getElementById('gps-status-text');
   const latEl = document.getElementById('gps-lat');
@@ -139,7 +221,9 @@ function updateGPSDisplay(coords, isSimulated = false) {
   const radiusBadge = document.getElementById('gps-radius-badge');
   const accuracyEl = document.getElementById('gps-accuracy');
 
-  const distance = calculateDistance(coords.lat, coords.lng, school.lat, school.lng);
+  const distance = (precomputedDistance !== null && Number.isFinite(precomputedDistance))
+    ? precomputedDistance
+    : calculateDistance(coords.lat, coords.lng, school.lat, school.lng);
 
   if (statusEl) {
     statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 inline-block mr-1 animate-ping"></span> GPS Terkunci`;
@@ -321,24 +405,39 @@ window.handleDoCheckin = async function(btn) {
   const targetBtn = btn || document.querySelector('#absen-action-container button');
   if (targetBtn && targetBtn.disabled) return;
 
+  if (!window.isGpsReadyForAttendance()) {
+    AndroidUI.alert({
+      title: 'GPS & Jarak Belum Siap',
+      subtitle: 'Menunggu Perhitungan Jarak',
+      message: gpsState.status === 'error'
+        ? (gpsState.errorMessage || 'GPS belum terbaca. Aktifkan lokasi perangkat lalu tekan Refresh GPS.')
+        : 'Lokasi GPS dan jarak ke sekolah masih dihitung. Silakan tunggu hingga jarak tampil sebelum melakukan Check-in.',
+      icon: '📍',
+      iconBg: 'bg-amber-100 text-amber-700'
+    });
+    return;
+  }
+
   const resetTargetBtn = () => {
-    if (targetBtn && typeof AndroidUI !== 'undefined') {
-      if (typeof AndroidUI.resetButton === 'function') AndroidUI.resetButton(targetBtn);
-      else if (typeof AndroidUI.restoreButton === 'function') AndroidUI.restoreButton(targetBtn);
+    if (targetBtn) {
+      delete targetBtn.dataset.submitting;
+      if (typeof AndroidUI !== 'undefined') {
+        if (typeof AndroidUI.resetButton === 'function') AndroidUI.resetButton(targetBtn);
+        else if (typeof AndroidUI.restoreButton === 'function') AndroidUI.restoreButton(targetBtn);
+      }
     }
   };
 
-  if (targetBtn && typeof AndroidUI !== 'undefined' && AndroidUI.setButtonLoading) {
-    AndroidUI.setButtonLoading(targetBtn, 'Mencatat Presensi...');
+  if (targetBtn) {
+    targetBtn.dataset.submitting = '1';
+    if (typeof AndroidUI !== 'undefined' && AndroidUI.setButtonLoading) {
+      AndroidUI.setButtonLoading(targetBtn, 'Mencatat Presensi...');
+    }
   }
 
   try {
     const school = window.getEffectiveSchoolCoords();
-    // Gunakan koordinat GPS yang terkunci, atau fallback langsung ke lokasi sekolah
-    let coords = userCoords;
-    if (!coords || !coords.lat || !coords.lng) {
-      coords = { lat: school.lat, lng: school.lng, accuracy: 5 };
-    }
+    const coords = gpsState.coords;
 
     const baseUrl = (window.APP_BASE_URL || '').replace(/\/+$/, '');
     const controller = new AbortController();
@@ -432,6 +531,19 @@ window.handleDoCheckout = function(btn) {
   const targetBtn = btn || document.querySelector('#absen-action-container button');
   if (targetBtn && targetBtn.disabled) return;
 
+  if (!window.isGpsReadyForAttendance()) {
+    AndroidUI.alert({
+      title: 'GPS & Jarak Belum Siap',
+      subtitle: 'Menunggu Perhitungan Jarak',
+      message: gpsState.status === 'error'
+        ? (gpsState.errorMessage || 'GPS belum terbaca. Aktifkan lokasi perangkat lalu tekan Refresh GPS.')
+        : 'Lokasi GPS dan jarak ke sekolah masih dihitung. Silakan tunggu hingga jarak tampil sebelum melakukan Check-out.',
+      icon: '📍',
+      iconBg: 'bg-amber-100 text-amber-700'
+    });
+    return;
+  }
+
   AndroidUI.confirm({
     title: 'Konfirmasi Absen Pulang',
     subtitle: 'Presensi Pulang Sore',
@@ -442,21 +554,27 @@ window.handleDoCheckout = function(btn) {
     cancelText: 'Batal',
     onConfirm: async () => {
       const resetTargetBtn = () => {
-        if (targetBtn && typeof AndroidUI !== 'undefined') {
-          if (typeof AndroidUI.resetButton === 'function') AndroidUI.resetButton(targetBtn);
-          else if (typeof AndroidUI.restoreButton === 'function') AndroidUI.restoreButton(targetBtn);
+        if (targetBtn) {
+          delete targetBtn.dataset.submitting;
+          if (typeof AndroidUI !== 'undefined') {
+            if (typeof AndroidUI.resetButton === 'function') AndroidUI.resetButton(targetBtn);
+            else if (typeof AndroidUI.restoreButton === 'function') AndroidUI.restoreButton(targetBtn);
+          }
         }
       };
 
-      if (targetBtn && typeof AndroidUI !== 'undefined' && AndroidUI.setButtonLoading) {
-        AndroidUI.setButtonLoading(targetBtn, 'Menyimpan Absen Pulang...');
+      if (targetBtn) {
+        targetBtn.dataset.submitting = '1';
+        if (typeof AndroidUI !== 'undefined' && AndroidUI.setButtonLoading) {
+          AndroidUI.setButtonLoading(targetBtn, 'Menyimpan Absen Pulang...');
+        }
       }
 
       try {
         const school = window.getEffectiveSchoolCoords();
-        let coords = userCoords;
-        if (!coords || !coords.lat || !coords.lng) {
-          coords = { lat: school.lat, lng: school.lng, accuracy: 5 };
+        const coords = gpsState.coords;
+        if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
+          throw new Error('Koordinat GPS belum terbaca.');
         }
 
         const baseUrl = (window.APP_BASE_URL || '').replace(/\/+$/, '');
@@ -585,28 +703,59 @@ function renderAttendancePageUI() {
 
   const state = getAttendanceState();
   const isAllowed = isCheckoutTimeAllowed();
+  const gpsReady = window.isGpsReadyForAttendance();
+  const gpsError = (gpsState.status === 'error');
 
   if (!state.checkin) {
-    // 1. Not yet checked in — Big prominent Check-in button
+    // 1. Not yet checked in — Disabled until GPS & distance are resolved
+    const statusBadgeClass = gpsReady
+      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      : (gpsError ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200');
+    const statusBadgeText = gpsReady
+      ? `Jarak: ${gpsState.distance}m • Siap Check-in`
+      : (gpsError ? 'GPS Belum Terbaca' : 'Menghitung Jarak...');
+    const subHintText = gpsReady
+      ? 'GPS terkunci dan jarak sudah dihitung, silakan tekan Check-in'
+      : (gpsError ? (gpsState.errorMessage || 'Aktifkan GPS lalu tekan Refresh GPS') : 'Mohon tunggu, sedang mengunci GPS & menghitung jarak ke sekolah...');
+
     container.innerHTML = `
-      <div class="bg-white rounded-3xl p-4 shadow-md border border-emerald-200/80 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
+      <div class="bg-white rounded-3xl p-4 shadow-md border ${gpsReady ? 'border-emerald-200/80' : 'border-slate-200'} space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
             <h3 class="font-extrabold text-slate-800 text-sm">Presensi Masuk</h3>
-            <p class="text-[11px] text-slate-400">Silakan tekan tombol di bawah untuk Check-in</p>
+            <p class="text-[11px] ${gpsError ? 'text-rose-600 font-semibold' : 'text-slate-400'}">${subHintText}</p>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            Siap Check-in
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold border shrink-0 ${statusBadgeClass}">
+            ${statusBadgeText}
           </span>
         </div>
-        <button type="button" onclick="handleDoCheckin(this)" class="w-full py-4 min-h-[60px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-base tracking-wide rounded-2xl shadow-xl shadow-emerald-600/30 flex items-center justify-center gap-2.5 press-bounce transition-all">
-          <span class="text-xl">📍</span>
-          <span>CHECK-IN SEKARANG</span>
-        </button>
+        ${gpsReady ? `
+          <button type="button" onclick="handleDoCheckin(this)" class="w-full py-4 min-h-[60px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-base tracking-wide rounded-2xl shadow-xl shadow-emerald-600/30 flex items-center justify-center gap-2.5 press-bounce transition-all">
+            <span class="text-xl">📍</span>
+            <span>CHECK-IN SEKARANG</span>
+          </button>
+        ` : `
+          <button type="button" disabled aria-disabled="true" class="w-full py-4 min-h-[60px] bg-slate-200 text-slate-500 font-black text-sm tracking-wide rounded-2xl cursor-not-allowed flex items-center justify-center gap-2 opacity-80">
+            <span class="text-lg ${gpsError ? '' : 'animate-spin'}">${gpsError ? '📍' : '⏳'}</span>
+            <span>${gpsError ? 'CHECK-IN NONAKTIF (GPS BELUM TERBACA)' : 'MENGHITUNG JARAK GPS...'}</span>
+          </button>
+          ${gpsError ? `
+            <button type="button" onclick="window.initGeolocation(true)" class="w-full py-2.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 border border-primary-200 text-xs font-bold press-bounce">
+              ↻ Coba Kunci Ulang GPS Sekarang
+            </button>
+          ` : ''}
+        `}
       </div>
     `;
   } else if (state.checkin && !state.checkout) {
-    // 2. Already checked in, show compact masuk badge + big Check-out button
+    // 2. Already checked in, show compact masuk badge + Check-out button (requires jam pulang & GPS ready)
+    const canCheckoutNow = isAllowed && gpsReady;
+    const checkoutSubText = !isAllowed
+      ? `Aktif mulai pukul ${window.getPulangTimeDisplay()} WITA`
+      : (gpsReady
+        ? `Jarak: ${gpsState.distance}m • Siap Check-out`
+        : (gpsError ? (gpsState.errorMessage || 'Aktifkan GPS lalu tekan Refresh GPS') : 'Sedang menghitung jarak GPS ke sekolah...'));
+
     container.innerHTML = `
       <!-- Absen Masuk Recorded (Compact) -->
       <div class="bg-emerald-50/90 rounded-2xl px-3.5 py-2.5 border border-emerald-200 flex items-center justify-between gap-2">
@@ -625,32 +774,38 @@ function renderAttendancePageUI() {
       </div>
 
       <!-- Absen Pulang Section (Big Prominent Button) -->
-      <div class="bg-white rounded-3xl p-4 shadow-md border ${isAllowed ? 'border-amber-300' : 'border-slate-200'} space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
+      <div class="bg-white rounded-3xl p-4 shadow-md border ${canCheckoutNow ? 'border-amber-300' : 'border-slate-200'} space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
             <h3 class="font-extrabold text-slate-800 text-sm">Presensi Pulang (Check-out)</h3>
-            <p class="text-[11px] text-slate-400">Aktif mulai pukul ${window.getPulangTimeDisplay()} WITA</p>
+            <p class="text-[11px] ${isAllowed && gpsError ? 'text-rose-600 font-semibold' : 'text-slate-400'}">${checkoutSubText}</p>
           </div>
-          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold ${isAllowed ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}">
-            ${isAllowed ? 'Waktunya Pulang' : 'Belum Jam ' + window.getPulangTimeDisplay()}
+          <span class="px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${canCheckoutNow ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}">
+            ${!isAllowed ? ('Belum Jam ' + window.getPulangTimeDisplay()) : (gpsReady ? 'Waktunya Pulang' : (gpsError ? 'GPS Belum Terbaca' : 'Hitung Jarak...'))}
           </span>
         </div>
 
-        ${isAllowed ? `
+        ${canCheckoutNow ? `
           <button type="button" onclick="handleDoCheckout(this)" class="w-full py-4 min-h-[60px] bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white font-black text-base tracking-wide rounded-2xl shadow-xl shadow-orange-500/35 flex items-center justify-center gap-2.5 press-bounce transition-all">
             <span class="text-xl">🏠</span>
             <span>CHECK-OUT / ABSEN PULANG</span>
           </button>
         ` : `
-          <button type="button" disabled class="w-full py-4 min-h-[58px] bg-slate-200 text-slate-500 font-extrabold text-sm rounded-2xl cursor-not-allowed flex items-center justify-center gap-2">
-            <span class="text-lg">🔒</span>
-            <span>CHECK-OUT (AKTIF JAM ${window.getPulangTimeDisplay()})</span>
+          <button type="button" disabled aria-disabled="true" class="w-full py-4 min-h-[58px] bg-slate-200 text-slate-500 font-extrabold text-sm rounded-2xl cursor-not-allowed flex items-center justify-center gap-2">
+            <span class="text-lg ${isAllowed && !gpsError ? 'animate-spin' : ''}">${!isAllowed ? '🔒' : (gpsError ? '📍' : '⏳')}</span>
+            <span>${!isAllowed ? ('CHECK-OUT (AKTIF JAM ' + window.getPulangTimeDisplay() + ')') : (gpsError ? 'CHECK-OUT NONAKTIF (GPS BELUM TERBACA)' : 'MENGHITUNG JARAK GPS...')}</span>
           </button>
-          <div class="text-center">
-            <button type="button" onclick="toggleSimulateAfternoon()" class="text-[10px] font-bold text-blue-600 hover:underline">
-              🧪 Simulasi jam ${window.getPulangTimeDisplay()} untuk uji coba
+          ${!isAllowed ? `
+            <div class="text-center">
+              <button type="button" onclick="toggleSimulateAfternoon()" class="text-[10px] font-bold text-blue-600 hover:underline">
+                🧪 Simulasi jam ${window.getPulangTimeDisplay()} untuk uji coba
+              </button>
+            </div>
+          ` : (gpsError ? `
+            <button type="button" onclick="window.initGeolocation(true)" class="w-full py-2.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 border border-primary-200 text-xs font-bold press-bounce">
+              ↻ Coba Kunci Ulang GPS Sekarang
             </button>
-          </div>
+          ` : '')}
         `}
       </div>
     `;
@@ -1058,6 +1213,12 @@ window.MobileRouter = (function() {
     }
     syncBerandaAttendanceUI();
     renderAttendancePageUI();
+    if (document.getElementById('absen-action-container') && document.getElementById('leaflet-map') && !window._absenGeoStartedOnSwap) {
+      if (typeof window.initGeolocation === 'function') {
+        window.initGeolocation();
+      }
+    }
+    window._absenGeoStartedOnSwap = false;
     if (typeof window.fetchServerAttendanceState === 'function') {
       window.fetchServerAttendanceState();
     }
