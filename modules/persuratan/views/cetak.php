@@ -25,11 +25,11 @@ $logoKanan = !empty($kop['logo_kanan']) ? url('public/' . ltrim($kop['logo_kanan
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Times New Roman', Times, serif; font-size: 12pt; color: #111827; background: #f1f5f9; padding: 24px; line-height: 1.5; }
-        .toolbar { max-width: 210mm; margin: 0 auto 14px auto; display: flex; justify-content: flex-end; gap: 8px; }
+        .toolbar { max-width: 215mm; margin: 0 auto 14px auto; display: flex; justify-content: flex-end; gap: 8px; }
         .btn { padding: 8px 16px; border: none; border-radius: 8px; font-family: sans-serif; font-size: 12px; font-weight: 700; cursor: pointer; }
         .btn-print { background: #0284c7; color: #fff; }
         .btn-close { background: #e2e8f0; color: #334155; }
-        .sheet { max-width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; padding: 18mm 20mm; box-shadow: 0 4px 20px rgba(0,0,0,.08); }
+        .sheet { max-width: 215mm; min-height: 330mm; margin: 0 auto; background: #fff; padding: 18mm 20mm; box-shadow: 0 4px 20px rgba(0,0,0,.08); }
         .kop { display: flex; align-items: center; gap: 16px; border-bottom: 3px double #0f172a; padding-bottom: 10px; margin-bottom: 18px; }
         .kop-logo { width: 70px; height: 70px; object-fit: contain; flex-shrink: 0; }
         .kop-text { flex: 1; text-align: center; }
@@ -50,7 +50,7 @@ $logoKanan = !empty($kop['logo_kanan']) ? url('public/' . ltrim($kop['logo_kanan
             body { background: #fff; padding: 0; }
             .no-print { display: none !important; }
             .sheet { box-shadow: none; padding: 12mm 16mm; min-height: auto; }
-            @page { size: A4 portrait; margin: 10mm; }
+            @page { size: 215mm 330mm; margin: 10mm; }
         }
     </style>
 </head>

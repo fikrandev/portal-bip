@@ -781,6 +781,7 @@ if (!function_exists('renderKwitansiCardDaftarTunggu')) {
         }
 
         /* Print Media Query */
+        @page { size: 215mm 330mm; margin: 10mm; }
         @media print {
             body {
                 background: #ffffff !important;

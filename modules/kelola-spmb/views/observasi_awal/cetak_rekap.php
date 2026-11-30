@@ -118,8 +118,8 @@ $unitKopUrl  = !empty($unitKopPath) ? SpmbModel::getKopUrl($unitKopPath) : '';
 
         /* A4 Page Layout */
         .page-sheet {
-            width: 210mm;
-            min-height: 297mm;
+            width: 215mm;
+            min-height: 330mm;
             margin: 40px auto 20px;
             background: #ffffff;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
@@ -436,6 +436,7 @@ $unitKopUrl  = !empty($unitKopPath) ? SpmbModel::getKopUrl($unitKopPath) : '';
             justify-content: space-between;
         }
 
+        @page { size: 215mm 330mm; margin: 10mm; }
         @media print {
             body {
                 background: #ffffff;

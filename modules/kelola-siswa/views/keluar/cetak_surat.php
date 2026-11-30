@@ -8,7 +8,7 @@
     <title>Surat Keterangan Pindah — <?= e($keluar['nama_lengkap'] ?: $keluar['nama']) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 20mm 20mm 20mm 20mm;
         }
         body {

@@ -14,7 +14,7 @@ $sekolahSub = defined('SYS_APP_TAGLINE') ? SYS_APP_TAGLINE : 'Sistem Informasi M
     <title>SPK Pemeliharaan - <?= e($item['kode_perbaikan']) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm 15mm 15mm 15mm;
         }
         * {

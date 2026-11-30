@@ -8,7 +8,7 @@
     <title>Jadwal Mengajar — <?= e($guru['nama']) ?></title>
     <style>
         @page {
-            size: A4 landscape;
+            size: 330mm 215mm;
             margin: 10mm 15mm 10mm 15mm;
         }
         body {

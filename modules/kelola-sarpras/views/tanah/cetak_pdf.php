@@ -29,7 +29,7 @@ $tglFormat = strtr($tanggalCetak, $bulanIndo);
     <style>
         /* Standar A4 Portrait */
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm 15mm 20mm 15mm;
         }
 
@@ -49,8 +49,8 @@ $tglFormat = strtr($tanggalCetak, $bulanIndo);
 
         .sheet {
             background: #fff;
-            max-width: 210mm;
-            min-height: 297mm;
+            max-width: 215mm;
+            min-height: 330mm;
             margin: 20px auto;
             padding: 20mm 15mm;
             box-shadow: 0 4px 15px rgba(0,0,0,0.08);

@@ -16,7 +16,7 @@ $katLabel = ($filterKategori === 'tahsin') ? 'a. Tahsin Al-Qur\'an (Iqro)' : (($
     <title>Rekap Nilai Qur'an PAUD - <?= SYS_APP_NAME ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm 15mm 20mm 15mm;
         }
         body {

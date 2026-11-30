@@ -236,7 +236,7 @@
         }
 
         @page {
-            size: <?= $isLandscape ? 'A4 landscape' : 'A4 portrait' ?>;
+            size: <?= $isLandscape ? '330mm 215mm' : '215mm 330mm' ?>;
             margin: 12mm;
         }
 

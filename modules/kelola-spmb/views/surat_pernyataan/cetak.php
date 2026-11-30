@@ -141,8 +141,8 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
 
         /* ── A4 Sheet Container ─────────────────────────────────── */
         .page-sheet {
-            width: 210mm;
-            min-height: 297mm;
+            width: 215mm;
+            min-height: 330mm;
             margin: 48px auto 24px;
             background: #ffffff;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
@@ -396,7 +396,7 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
             }
 
             @page {
-                size: A4 portrait;
+                size: 215mm 330mm;
                 margin: 10mm 10mm 10mm 10mm;
             }
         }

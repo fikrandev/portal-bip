@@ -14,9 +14,9 @@ $sum = $laporan['summary'] ?? ['total_peserta' => 0, 'total_hadir' => 0, 'total_
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; background: #f8fafc; padding: 18px; }
-        .toolbar { max-width: 210mm; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; }
+        .toolbar { max-width: 215mm; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; }
         .btn { padding: 7px 14px; border: none; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; background: #2563eb; color: #fff; }
-        .sheet { max-width: 210mm; margin: 0 auto; background: #fff; padding: 16mm 14mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+        .sheet { max-width: 215mm; margin: 0 auto; background: #fff; padding: 16mm 14mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
         h1 { font-size: 15px; text-align: center; text-transform: uppercase; margin-bottom: 4px; }
         .sub { text-align: center; font-size: 11px; color: #475569; margin-bottom: 14px; }
         .summary { display: flex; gap: 10px; margin-bottom: 16px; }
@@ -32,7 +32,7 @@ $sum = $laporan['summary'] ?? ['total_peserta' => 0, 'total_hadir' => 0, 'total_
             body { background: #fff; padding: 0; }
             .no-print { display: none !important; }
             .sheet { box-shadow: none; padding: 8mm; }
-            @page { size: A4 portrait; margin: 8mm; }
+            @page { size: 215mm 330mm; margin: 8mm; }
         }
     </style>
 </head>

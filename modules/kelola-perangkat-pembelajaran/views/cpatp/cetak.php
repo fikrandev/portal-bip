@@ -67,8 +67,8 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
             }
             .page-sheet {
                 background: #ffffff;
-                width: 297mm;
-                min-height: 210mm;
+                width: 330mm;
+                min-height: 215mm;
                 padding: 10mm 12mm 10mm 12mm;
                 box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
                 border-radius: 6px;
@@ -109,7 +109,7 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
                 border-radius: 0 !important;
             }
             @page { 
-                size: A4 landscape; 
+                size: 330mm 215mm; 
                 margin: 0.5cm 0.5cm 0.5cm 0.5cm; 
             }
         }

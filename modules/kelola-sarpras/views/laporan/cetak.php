@@ -32,7 +32,7 @@ $selectedRuanganData = $selectedRuanganData ?? null;
     <title>Laporan Inventaris Aset Sarpras - <?= defined('SYS_APP_NAME') ? SYS_APP_NAME : 'Portal BIP' ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 1.5cm 1.5cm 2cm 1.5cm;
         }
 

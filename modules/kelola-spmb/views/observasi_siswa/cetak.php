@@ -23,11 +23,11 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; background: #f1f5f9; padding: 16px; line-height: 1.45; }
-        .toolbar { max-width: 210mm; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; }
+        .toolbar { max-width: 215mm; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; }
         .btn { padding: 7px 14px; border: none; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
         .btn-pdf { background: #059669; color: #fff; }
         .btn-print { background: #2563eb; color: #fff; }
-        .sheet { max-width: 210mm; margin: 0 auto 16px auto; background: #fff; padding: 14mm 15mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); page-break-after: always; }
+        .sheet { max-width: 215mm; margin: 0 auto 16px auto; background: #fff; padding: 14mm 15mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); page-break-after: always; }
         .sheet:last-child { page-break-after: auto; }
         .kop { display: flex; align-items: center; gap: 12px; border-bottom: 3px double #0f172a; padding-bottom: 8px; margin-bottom: 14px; }
         .kop img { width: 48px; height: 48px; object-fit: contain; }
@@ -47,7 +47,7 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
             body { background: #fff; padding: 0; }
             .no-print { display: none !important; }
             .sheet { box-shadow: none; margin: 0; padding: 8mm; }
-            @page { size: A4 portrait; margin: 8mm; }
+            @page { size: 215mm 330mm; margin: 8mm; }
         }
     </style>
 </head>
@@ -322,7 +322,7 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
             filename: 'Hasil_Observasi_Siswa_<?= preg_replace('/[^A-Za-z0-9]/', '_', $jenjang) ?>_<?= date('Ymd_His') ?>.pdf',
             image: { type: 'jpeg', quality: 0.98 },
             html2canvas: { scale: 2, useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            jsPDF: { unit: 'mm', format: [215, 330], orientation: 'portrait' },
             pagebreak: { mode: ['css', 'legacy'] }
         }).from(el).save().finally(() => {
             if (btn) { btn.disabled = false; btn.textContent = 'Download PDF'; }

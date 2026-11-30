@@ -23,7 +23,7 @@ $totalHE = $konten['total_he'] ?? 0;
             .no-print { display: none !important; }
             body { background: white !important; font-size: 11pt; color: #000; }
             .print-page { padding: 0 !important; margin: 0 !important; max-width: 100% !important; }
-            @page { size: A4 portrait; margin: 1.5cm; }
+            @page { size: 215mm 330mm; margin: 1.5cm; }
         }
     </style>
 </head>

@@ -8,7 +8,7 @@
     <title>Jurnal &amp; Presensi Harian Kelas <?= htmlspecialchars($cleanKelas) ?> - <?= date('d M Y', strtotime($tanggal)) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm;
         }
         body {

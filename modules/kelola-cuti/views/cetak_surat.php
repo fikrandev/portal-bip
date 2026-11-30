@@ -12,6 +12,7 @@ $namaPegawai = ($cuti['nama_pegawai'] ?? '-') . (!empty($cuti['gelar']) ? ', ' .
     <title>Surat Izin Cuti - <?= e($cuti['nomor_pengajuan']) ?></title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
+        @page { size: 215mm 330mm; margin: 12mm; }
         @media print {
             .no-print { display: none !important; }
             body { background: #fff !important; }

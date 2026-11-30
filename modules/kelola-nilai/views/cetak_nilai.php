@@ -22,7 +22,7 @@ $sekolahNama = 'SD Islam Terpadu Bina Insan Palu';
 
         /* ── Page Setup ── */
         @page {
-            size: A4 landscape;
+            size: 330mm 215mm;
             margin: 6mm 8mm;
         }
 

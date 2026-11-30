@@ -18,7 +18,7 @@ $semesterLabel = ($item['semester'] === 'Ganjil') ? 'I (Ganjil)' : 'II (Genap)';
     <title>RPP - <?= e($item['mata_pelajaran']) ?> - <?= e($item['tingkat_kelas']) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 10mm 12mm 12mm 12mm;
         }
         * {
@@ -37,7 +37,7 @@ $semesterLabel = ($item['semester'] === 'Ganjil') ? 'I (Ganjil)' : 'II (Genap)';
         }
         .rpp-container {
             width: 100%;
-            max-width: 210mm;
+            max-width: 215mm;
             margin: 0 auto;
         }
         /* Kop Header */

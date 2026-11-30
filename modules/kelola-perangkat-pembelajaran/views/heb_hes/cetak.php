@@ -68,8 +68,8 @@ $teacherTitle = !empty($itemsToPrint[0]['guru']['nama']) ? $itemsToPrint[0]['gur
             }
             .page-sheet {
                 background: #ffffff;
-                width: 210mm;
-                min-height: 297mm;
+                width: 215mm;
+                min-height: 330mm;
                 padding: 12mm 12mm 12mm 12mm;
                 box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
                 border-radius: 6px;
@@ -124,7 +124,7 @@ $teacherTitle = !empty($itemsToPrint[0]['guru']['nama']) ? $itemsToPrint[0]['gur
                 break-after: auto !important;
             }
             @page { 
-                size: A4 portrait; 
+                size: 215mm 330mm; 
                 margin: 0.5cm 0.5cm 0.5cm 0.5cm; 
             }
         }

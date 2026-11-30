@@ -253,7 +253,7 @@ function getKartuThemeByJenjang(string $jenjang): array {
             .no-print { display: none !important; }
             .card { box-shadow: none; }
             .grid { width: 180mm; margin: 0 auto; }
-            @page { size: A4 portrait; margin: 7mm 10mm; }
+            @page { size: 215mm 330mm; margin: 7mm 10mm; }
         }
     </style>
 </head>
@@ -350,7 +350,7 @@ function getKartuThemeByJenjang(string $jenjang): array {
             filename:     'Kartu_Observasi_SPMB_<?= date('Ymd_His') ?>.pdf',
             image:        { type: 'jpeg', quality: 0.98 },
             html2canvas:  { scale: 2, useCORS: true, logging: false },
-            jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            jsPDF:        { unit: 'mm', format: [215, 330], orientation: 'portrait' },
             pagebreak:    { mode: ['avoid-all', 'css'] }
         };
         html2pdf().set(opt).from(el).save().then(() => {

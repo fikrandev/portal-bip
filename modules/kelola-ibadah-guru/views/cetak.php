@@ -26,6 +26,7 @@ $mode = $mode ?? 'rekap';
         .actions { margin-bottom: 14px; display: flex; gap: 8px; }
         .btn { padding: 7px 14px; border-radius: 8px; border: none; background: #059669; color: #fff; font-weight: bold; cursor: pointer; font-size: 12px; text-decoration: none; }
         .btn-back { background: #e2e8f0; color: #334155; }
+        @page { size: 215mm 330mm; margin: 10mm; }
         @media print { .actions { display: none; } body { margin: 8mm; } }
     </style>
 </head>

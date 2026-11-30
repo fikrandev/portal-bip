@@ -14,7 +14,7 @@
     <title>Kumpulan RPP - <?= e($group['judul'] ?? 'Grup RPP') ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 10mm 12mm 12mm 12mm;
         }
         * {
@@ -33,7 +33,7 @@
         }
         .rpp-container {
             width: 100%;
-            max-width: 210mm;
+            max-width: 215mm;
             margin: 0 auto;
             page-break-after: always;
         }

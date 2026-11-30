@@ -21,7 +21,7 @@ $jenjangLabel = match ($jenjang) {
         @media print {
             .no-print { display: none !important; }
             body { background: white !important; font-size: 11pt; }
-            @page { size: A4 portrait; margin: 15mm 10mm 15mm 10mm; }
+            @page { size: 215mm 330mm; margin: 15mm 10mm 15mm 10mm; }
         }
     </style>
 </head>

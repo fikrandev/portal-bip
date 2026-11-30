@@ -8,7 +8,7 @@
     <title>Berita Acara & Presensi Mapel: <?= htmlspecialchars($mapel) ?> - Kelas <?= htmlspecialchars($cleanKelas) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm;
         }
         body {

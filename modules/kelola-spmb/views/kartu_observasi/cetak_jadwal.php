@@ -20,14 +20,14 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         body { font-family: Arial, sans-serif; font-size: 11px; color: #0f172a; background: #f1f5f9; padding: 16px; }
-        .toolbar { max-width: 210mm; margin: 0 auto 14px auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; }
+        .toolbar { max-width: 215mm; margin: 0 auto 14px auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; }
         .toolbar-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
         .toolbar-select { padding: 6px 10px; border-radius: 7px; border: 1px solid #334155; background: #1e293b; color: #fff; font-size: 11.5px; font-weight: 600; outline: none; }
         .btn { padding: 7px 14px; border: none; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
         .btn-pdf { background: #059669; color: #fff; }
         .btn-print { background: #2563eb; color: #fff; }
         .btn-card { background: #4f46e5; color: #fff; }
-        .sheet { max-width: 210mm; margin: 0 auto; background: #fff; padding: 14mm 14mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+        .sheet { max-width: 215mm; margin: 0 auto; background: #fff; padding: 14mm 14mm; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
         .header { display: flex; align-items: center; gap: 12px; border-bottom: 2.5px double #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
         .header img { width: 46px; height: 46px; object-fit: contain; }
         .header-title { font-size: 14px; font-weight: 800; text-transform: uppercase; }
@@ -45,7 +45,7 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
             body { background: #fff; padding: 0; }
             .no-print { display: none !important; }
             .sheet { box-shadow: none; padding: 8mm; }
-            @page { size: A4 portrait; margin: 8mm; }
+            @page { size: 215mm 330mm; margin: 8mm; }
         }
     </style>
 </head>
@@ -150,7 +150,7 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
             enableLinks: true,
             image: { type: 'jpeg', quality: 0.98 },
             html2canvas: { scale: 2, useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            jsPDF: { unit: 'mm', format: [215, 330], orientation: 'portrait' },
             pagebreak: { mode: ['avoid-all', 'css'] }
         }).from(el).save().finally(() => {
             if (btn) { btn.disabled = false; btn.textContent = 'Download PDF'; }

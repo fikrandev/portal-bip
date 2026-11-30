@@ -8,7 +8,7 @@
     <title>Cetak Rekapitulasi Presensi: Kelas <?= htmlspecialchars($cleanKelas) ?></title>
     <style>
         @page {
-            size: <?= ($mode === 'siswa') ? 'A4 portrait' : 'A4 landscape' ?>;
+            size: <?= ($mode === 'siswa') ? '215mm 330mm' : '330mm 215mm' ?>;
             margin: 12mm 15mm;
         }
         body {

@@ -160,7 +160,7 @@ $namaPetugasLogin = $currentUser['full_name']
         /* ── Container Kertas F4/A4 Resmi ── */
         .paper-page {
             max-width: 215mm;
-            min-height: 297mm;
+            min-height: 330mm;
             margin: 0 auto 30px auto;
             background: #ffffff;
             box-shadow: 0 4px 20px rgba(15, 23, 42, 0.12);

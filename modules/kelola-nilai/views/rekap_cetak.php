@@ -115,6 +115,7 @@
         }
         .btn-print { background: #0d9488; color: white; }
         .btn-close { background: #e2e8f0; color: #334155; }
+        @page { size: 330mm 215mm; margin: 10mm; }
         @media print {
             body { background: white; padding: 0; }
             .container { box-shadow: none; padding: 0; }

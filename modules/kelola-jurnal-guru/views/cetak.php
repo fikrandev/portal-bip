@@ -172,6 +172,7 @@
             text-decoration: none;
         }
 
+        @page { size: 215mm 330mm; margin: 10mm; }
         @media print {
             body {
                 background: #fff;

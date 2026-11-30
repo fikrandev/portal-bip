@@ -48,7 +48,7 @@ $tglCetak = date('d') . ' ' . ($bulanIndo[(int)date('m')] ?? date('F')) . ' ' . 
     <title>Laporan Penyusutan Aset - <?= e($namaBulan) ?> <?= e($tahun) ?> - <?= defined('SYS_APP_NAME') ? SYS_APP_NAME : 'Portal BIP' ?></title>
     <style>
         @page {
-            size: A4 landscape;
+            size: 330mm 215mm;
             margin: 1cm 1cm 1.2cm 1cm;
         }
 

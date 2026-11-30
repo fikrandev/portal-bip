@@ -8,7 +8,7 @@
     <title>Lembar Buku Induk — <?= e($siswa['nama_lengkap'] ?: $siswa['nama']) ?></title>
     <style>
         @page {
-            size: A4 portrait;
+            size: 215mm 330mm;
             margin: 15mm 20mm 15mm 20mm;
         }
         body {
