@@ -622,10 +622,12 @@ register_shutdown_function(static function (): void {
         if (strpos($uri, '/cron/') !== false || strpos($uri, '/auto-check') !== false || strpos($uri, '.png') !== false || strpos($uri, '.js') !== false) {
             return;
         }
-        $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'portal_bip_jurnal_wa_autocheck.json';
-        if (is_file($lockFile) && (time() - (int)@filemtime($lockFile)) < 35) {
+        $lockDir = defined('STORAGE_PATH') ? (STORAGE_PATH . DIRECTORY_SEPARATOR . 'logs') : sys_get_temp_dir();
+        $lockFile = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'jurnal_staff_autocheck.json';
+        if (is_file($lockFile) && (time() - (int)@filemtime($lockFile)) < 15) {
             return;
         }
+        @ignore_user_abort(true);
         if (function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
         }

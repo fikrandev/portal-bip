@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
+const { execFile } = require('child_process');
 const QRCode = require('qrcode');
 const pino = require('pino');
 const {
@@ -563,6 +564,38 @@ function triggerCronEndpoint(baseEndpointUrl, cronKey, slotLabel) {
     });
 }
 
+function triggerCliFallback(slotLabel) {
+    return new Promise((resolve) => {
+        const scriptPath = path.resolve(__dirname, '..', 'cron', 'jurnal_staff_reminder.php');
+        if (!fs.existsSync(scriptPath)) {
+            resolve({ http_code: 0, response: null, error: 'cron script not found' });
+            return;
+        }
+        const args = [scriptPath];
+        if (slotLabel) {
+            args.push(`--slot=${slotLabel}`);
+        }
+        execFile('php', args, { timeout: 120000 }, (err, stdout, stderr) => {
+            let parsed = null;
+            try {
+                if (stdout) parsed = JSON.parse(stdout.trim());
+            } catch (e) {}
+            const ok = !err && parsed && parsed.success !== false;
+            const result = {
+                triggered_at: new Date().toISOString(),
+                slot: slotLabel || 'auto',
+                http_code: ok ? 200 : 0,
+                via: 'cli_fallback',
+                response: parsed || (stdout ? stdout.slice(0, 400) : null),
+                error: err ? (stderr || err.message) : null
+            };
+            schedulerLastResult = result;
+            console.log(`[Scheduler Jurnal Staff][CLI] Slot ${slotLabel || 'auto'} selesai:`, parsed ? (parsed.message || parsed.reason || 'OK') : (result.error || 'Done'));
+            resolve(result);
+        });
+    });
+}
+
 function startReminderScheduler() {
     if (schedulerIntervalHandle) {
         clearInterval(schedulerIntervalHandle);
@@ -570,13 +603,15 @@ function startReminderScheduler() {
 
     const tick = () => {
         const cfg = loadSchedulerConfig();
-        if (!cfg || (!cfg.enabled && !cfg.push_enabled) || !cfg.cron_endpoint || !cfg.cron_key) {
+        if (cfg && cfg.enabled === false && cfg.push_enabled === false) {
             return;
         }
 
         const wita = getWitaDateParts();
-        const activeDays = Array.isArray(cfg.active_days) ? cfg.active_days.map(Number) : [1, 2, 3, 4, 5, 6];
-        const schedules = Array.isArray(cfg.schedules) ? cfg.schedules.map((s) => String(s).trim()).filter(Boolean).sort() : [];
+        const activeDays = (cfg && Array.isArray(cfg.active_days)) ? cfg.active_days.map(Number) : [1, 2, 3, 4, 5, 6];
+        const schedules = (cfg && Array.isArray(cfg.schedules))
+            ? cfg.schedules.map((s) => String(s).trim()).filter(Boolean).sort()
+            : ['09:00', '13:00', '17:00'];
 
         if (!activeDays.includes(wita.isoDay)) {
             return;
@@ -613,8 +648,19 @@ function startReminderScheduler() {
         lastTriggeredSlots.add(slotKey);
         const modeLabel = connectionStatus === 'connected' ? 'WA & Push' : 'Push Notification';
         console.log(`[Scheduler Jurnal Staff] Memicu pengingat otomatis (${modeLabel}) untuk slot ${dueSlot} WITA (${wita.date}, waktu sekarang ${wita.time})...`);
-        triggerCronEndpoint(cfg.cron_endpoint, cfg.cron_key, dueSlot).then((res) => {
-            // Jika request gagal atau koneksi error, izinkan retry pada tick berikutnya
+
+        const runDispatch = (cfg && cfg.cron_endpoint && cfg.cron_key)
+            ? triggerCronEndpoint(cfg.cron_endpoint, cfg.cron_key, dueSlot).then((res) => {
+                const httpOk = res && res.http_code === 200 && (!res.response || res.response.success !== false);
+                if (httpOk) {
+                    return res;
+                }
+                console.warn(`[Scheduler Jurnal Staff] HTTP cron gagal/tidak merespon (HTTP ${res ? res.http_code : 0}), menjalankan fallback CLI PHP...`);
+                return triggerCliFallback(dueSlot);
+            })
+            : triggerCliFallback(dueSlot);
+
+        runDispatch.then((res) => {
             const ok = res && res.http_code === 200 && (!res.response || res.response.success !== false);
             if (!ok) {
                 setTimeout(() => {

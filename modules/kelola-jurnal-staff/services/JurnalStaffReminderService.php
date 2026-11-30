@@ -33,6 +33,7 @@ class JurnalStaffReminderService
     public const DEFAULT_TPL_PARTIAL = "Assalamu'alaikum *{nama}*, _{jabatan}_ 👋\n\n📋 *Pengingat Jurnal Kerja Staff*\n🗓️ {tanggal}\n\nTerima kasih sudah mulai mengisi jurnal hari ini! 🙏 Berikut seluruh jam yang masih belum diisi:\n{list_jam}\n\n🔗 *Link Isi Jurnal:*\n{link_jurnal}\n\n🤲 _{doa_motivasi}_\n\n✨ _Pesan otomatis by Portal BIP_";
 
     private static bool $tablesEnsured = false;
+    private static bool $syncingConfig = false;
 
     /**
      * Pastikan tabel jurnal_staff_wa_log dan default settings tersedia
@@ -202,6 +203,19 @@ class JurnalStaffReminderService
         $settings['effective_base_url'] = $effectiveBaseUrl;
         $settings['jurnal_link'] = $effectiveBaseUrl . '/mobile/jurnal';
 
+        // Pastikan wa-server/scheduler-config.json otomatis dibuat jika belum ada
+        if (!self::$syncingConfig && defined('BASE_PATH') && is_dir(BASE_PATH . '/wa-server')) {
+            $cfgFile = BASE_PATH . '/wa-server/scheduler-config.json';
+            if (!is_file($cfgFile)) {
+                self::$syncingConfig = true;
+                try {
+                    self::syncWaServerConfig();
+                } finally {
+                    self::$syncingConfig = false;
+                }
+            }
+        }
+
         return $settings;
     }
 
@@ -284,13 +298,32 @@ class JurnalStaffReminderService
     }
 
     /**
+     * Lokasi file lock auto-scheduler yang konsisten antara request web & CLI
+     */
+    private static function getAutoCheckLockPath(): string
+    {
+        $dir = defined('STORAGE_PATH') ? (STORAGE_PATH . DIRECTORY_SEPARATOR . 'logs') : sys_get_temp_dir();
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if (!is_dir($dir) || !is_writable($dir)) {
+            $dir = sys_get_temp_dir();
+        }
+        return rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . 'jurnal_staff_autocheck.json';
+    }
+
+    /**
      * Hapus file lock auto-scheduler agar staff yang baru diubah langsung dievaluasi ulang
      */
     public static function clearAutoCheckLock(): void
     {
-        $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'portal_bip_jurnal_wa_autocheck.json';
+        $lockFile = self::getAutoCheckLockPath();
         if (is_file($lockFile)) {
             @unlink($lockFile);
+        }
+        $legacyLock = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'portal_bip_jurnal_wa_autocheck.json';
+        if (is_file($legacyLock)) {
+            @unlink($legacyLock);
         }
     }
 
@@ -1805,8 +1838,13 @@ class JurnalStaffReminderService
                 return null;
             }
 
-            // Throttle file agar pengecekan di setiap request web sangat ringan (<0.1ms)
-            $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'portal_bip_jurnal_wa_autocheck.json';
+            $settings = self::getSettings();
+            $waGlobalEnabled = (($settings['jurnal_staff_wa_enabled'] ?? '1') === '1');
+            $dueSlot = self::getCurrentDueSlot($settings, $nowHi);
+
+            // Throttle file agar pengecekan berulang pada slot yang sama ringan,
+            // namun langsung dievaluasi ketika dueSlot baru memasuki waktunya
+            $lockFile = self::getAutoCheckLockPath();
             $today = date('Y-m-d');
             $nowTs = time();
 
@@ -1821,20 +1859,19 @@ class JurnalStaffReminderService
                 }
             }
 
-            if (($lockData['date'] ?? '') === $today && ($nowTs - (int)($lockData['last_check_ts'] ?? 0)) < 35) {
-                return null;
-            }
-
-            $settings = self::getSettings();
-            $waGlobalEnabled = (($settings['jurnal_staff_wa_enabled'] ?? '1') === '1');
-
-            $dueSlot = self::getCurrentDueSlot($settings, $nowHi);
             if ($dueSlot === null) {
                 @file_put_contents($lockFile, json_encode([
                     'date'          => $today,
                     'last_check_ts' => $nowTs,
                     'due_slot'      => null,
                 ]));
+                return null;
+            }
+
+            $sameSlotCheckedRecently = (($lockData['date'] ?? '') === $today)
+                && (($lockData['due_slot'] ?? null) === $dueSlot)
+                && (($nowTs - (int)($lockData['last_check_ts'] ?? 0)) < 25);
+            if ($sameSlotCheckedRecently) {
                 return null;
             }
 
@@ -1847,6 +1884,7 @@ class JurnalStaffReminderService
             // Update last_check_ts terlebih dahulu untuk mencegah race condition antar request bersamaan
             $lockData['date'] = $today;
             $lockData['last_check_ts'] = $nowTs;
+            $lockData['due_slot'] = $dueSlot;
             @file_put_contents($lockFile, json_encode($lockData));
 
             $dayOfWeek = (int)date('N', strtotime($today));

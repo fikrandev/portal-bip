@@ -3793,7 +3793,7 @@ function initJurnalStaffWaSection() {
         })
         .then(res => res.json())
         .then(data => {
-            if (data && data.triggered && data.result && (data.result.sent > 0 || data.result.failed > 0)) {
+            if (data && data.triggered && data.result && ((data.result.sent || 0) > 0 || (data.result.push_sent || 0) > 0 || (data.result.failed || 0) > 0)) {
                 window.location.reload();
             }
         })
