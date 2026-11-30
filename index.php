@@ -803,6 +803,9 @@ $router->get('/persuratan/export', [PersuratanController::class, 'exportCsv'], [
 $router->post('/persuratan/surat/resend-wa', [PersuratanController::class, 'resendApprovalWa'], [[Middleware::class, 'authRequired']]);
 $router->get('/persuratan/approve/{token}', [PersuratanController::class, 'approvePublicPage']);
 $router->post('/persuratan/approve/{token}', [PersuratanController::class, 'submitPublicApproval']);
+$router->post('/persuratan/template/store', [PersuratanController::class, 'storeTemplate'], [[Middleware::class, 'authRequired']]);
+$router->post('/persuratan/template/duplicate', [PersuratanController::class, 'duplicateTemplate'], [[Middleware::class, 'authRequired']]);
+$router->post('/persuratan/template/delete', [PersuratanController::class, 'deleteTemplate'], [[Middleware::class, 'authRequired']]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);

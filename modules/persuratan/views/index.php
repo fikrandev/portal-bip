@@ -338,6 +338,9 @@
             </div>
         </div>
 
+    <?php elseif ($activeTab === 'template'): ?>
+        <?php include BASE_PATH . '/modules/persuratan/views/_template_tab.php'; ?>
+
     <?php elseif ($activeTab === 'pengaturan'): ?>
         <!-- ══════════ TAB 5: PENGATURAN SURAT (TAHUN SURAT + KOP PER UNIT + JENIS & KODE SURAT) ══════════ -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -631,24 +634,183 @@
 </div>
 
 <!-- Modal Tambah / Edit Surat (Masuk & Keluar) -->
-<div id="modalSurat" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-    <div class="relative bg-white rounded-3xl max-w-3xl w-full p-6 sm:p-7 shadow-2xl border border-slate-100 my-8">
+<?php
+$modalKopMap = [];
+foreach ($units as $u) {
+    $kRow = $kopList[$u] ?? PersuratanModel::getKopByUnit($scope, $u);
+    $modalKopMap[$u] = [
+        'unit_nama'             => $u,
+        'kode_unit'             => $kRow['kode_unit'] ?? strtoupper($u),
+        'baris_1'               => $kRow['baris_1'] ?? '',
+        'baris_2'               => $kRow['baris_2'] ?? '',
+        'sub_judul'             => $kRow['sub_judul'] ?? '',
+        'alamat'                => $kRow['alamat'] ?? '',
+        'kontak'                => $kRow['kontak'] ?? '',
+        'logo_kiri_url'         => !empty($kRow['logo_kiri']) ? url('public/' . ltrim($kRow['logo_kiri'], '/')) : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : ''),
+        'logo_kanan_url'        => !empty($kRow['logo_kanan']) ? url('public/' . ltrim($kRow['logo_kanan'], '/')) : '',
+        'kop_gambar_url'        => !empty($kRow['kop_gambar']) ? url('public/' . ltrim($kRow['kop_gambar'], '/')) : '',
+        'cap_gambar_url'        => !empty($kRow['cap_gambar']) ? url('public/' . ltrim($kRow['cap_gambar'], '/')) : '',
+        'penandatangan_jabatan' => $kRow['penandatangan_jabatan'] ?? ('Pimpinan ' . $u),
+        'penandatangan_nama'    => $kRow['penandatangan_nama'] ?? '',
+        'penandatangan_niy'     => $kRow['penandatangan_niy'] ?? '',
+    ];
+}
+$modalTemplatesPayload = array_map(static function ($t) {
+    return [
+        'id'               => (int)$t['id'],
+        'nama_template'    => $t['nama_template'],
+        'unit_nama'        => $t['unit_nama'] ?? '',
+        'jenis_id'         => $t['jenis_id'] ? (string)$t['jenis_id'] : '',
+        'default_perihal'  => $t['default_perihal'] ?? '',
+        'default_lampiran' => $t['default_lampiran'] ?? '-',
+        'isi_template'     => $t['isi_template'] ?? '',
+        'fields'           => $t['fields'] ?? [],
+        'layout'           => $t['layout'] ?? PersuratanModel::defaultLayoutConfig(),
+    ];
+}, $templateAktif ?? []);
+?>
+<div id="modalSurat" class="fixed inset-0 z-50 hidden items-start justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="relative bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-7 shadow-2xl border border-slate-100 my-6">
         <div class="flex items-center justify-between pb-3.5 border-b border-slate-100">
             <h3 id="modalSuratTitle" class="text-lg font-extrabold text-slate-900">Tambah Surat</h3>
             <button type="button" onclick="closeSuratModal()" class="p-2 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
         </div>
 
-        <form method="POST" action="<?= url('persuratan/surat/store') ?>" enctype="multipart/form-data" class="space-y-4 mt-4 text-sm">
+        <form method="POST" action="<?= url('persuratan/surat/store') ?>" enctype="multipart/form-data" id="formModalSurat" class="space-y-4 mt-4 text-sm">
             <?= CSRF::field() ?>
             <input type="hidden" name="scope" value="<?= e($scope) ?>">
-            <input type="hidden" name="return_tab" value="<?= e($activeTab === 'dashboard' ? 'data' : $activeTab) ?>">
+            <input type="hidden" name="return_tab" value="<?= e($activeTab === 'dashboard' ? 'data' : ($activeTab === 'template' ? 'keluar' : $activeTab)) ?>">
             <input type="hidden" name="id" id="surat_id" value="">
             <input type="hidden" name="arah" id="surat_arah" value="masuk">
+            <input type="hidden" name="template_values_json" id="surat_template_values_json" value="">
+            <input type="hidden" name="custom_layout_json" id="surat_custom_layout_json" value="">
+
+            <!-- Pemilih Template Khusus Surat Keluar -->
+            <div id="wrap_template_picker" class="hidden p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <label class="block text-xs font-extrabold text-indigo-950 uppercase tracking-wide">Gunakan Template Surat Keluar (Isian Cepat)</label>
+                        <p class="text-[11px] text-indigo-700">Pilih template untuk mengisi cepat data surat &amp; memakai posisi logo/TTD khusus.</p>
+                    </div>
+                    <a href="<?= url($baseRoute . '?tab=template') ?>" class="text-xs font-bold text-indigo-700 hover:underline">
+                        Kelola / Custom Template &rarr;
+                    </a>
+                </div>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <select name="template_id" id="surat_template_id" onchange="onSelectSuratTemplate()"
+                            class="flex-1 px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-slate-800 outline-none focus:border-indigo-500">
+                        <option value="">-- Tanpa Template (Input Manual Biasa) --</option>
+                        <?php foreach ($modalTemplatesPayload as $mt): ?>
+                            <option value="<?= (int)$mt['id'] ?>">
+                                <?= e($mt['nama_template']) ?><?= !empty($mt['unit_nama']) ? ' [' . e($mt['unit_nama']) . ']' : '' ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="button" onclick="toggleCustomLayoutModalPanel()"
+                            class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer shrink-0">
+                        Custom Posisi Logo / TTD
+                    </button>
+                    <button type="button" onclick="toggleSuratModalPreview()"
+                            class="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer shrink-0">
+                        Pratinjau Surat
+                    </button>
+                </div>
+
+                <!-- Dynamic Quick-Fill Fields dari Template -->
+                <div id="wrap_template_fields" class="hidden pt-3 border-t border-indigo-200/70 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-indigo-950">Data Isian Template (Otomatis Mengisi Isi Surat):</span>
+                        <button type="button" onclick="applyTemplateFieldsToBody(true)" class="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer">
+                            Terapkan Ulang ke Isi Surat
+                        </button>
+                    </div>
+                    <div id="templateDynamicInputs" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+                </div>
+
+                <!-- Panel Override Posisi Logo / TTD khusus Surat Keluar ini -->
+                <div id="wrap_modal_layout_override" class="hidden pt-3 border-t border-indigo-200/70 space-y-3 bg-white/80 p-3.5 rounded-xl">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-extrabold text-slate-800">Pengaturan Posisi Logo &amp; TTD Surat Ini</span>
+                        <button type="button" onclick="resetModalLayoutOverride()" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer">Reset Default</button>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Posisi Logo KOP</label>
+                            <select id="ml_logo_position" onchange="syncModalLayoutFromControls()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold">
+                                <option value="kiri_kanan">Logo Kiri &amp; Kanan</option>
+                                <option value="kiri">Logo Kiri</option>
+                                <option value="kanan">Logo Kanan</option>
+                                <option value="atas_tengah">Logo Atas Tengah</option>
+                                <option value="banner">Gambar KOP Penuh</option>
+                                <option value="none">Tanpa Logo</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Posisi TTD</label>
+                            <select id="ml_ttd_position" onchange="syncModalLayoutFromControls()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold">
+                                <option value="kanan">TTD Kanan</option>
+                                <option value="kiri">TTD Kiri</option>
+                                <option value="tengah">TTD Tengah</option>
+                                <option value="dua_kolom">TTD 2 Kolom</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Geser TTD (px)</label>
+                            <input type="number" id="ml_ttd_offset_x" min="-140" max="140" step="5" value="0" oninput="syncModalLayoutFromControls()"
+                                   class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-mono">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Posisi Cap Unit</label>
+                            <select id="ml_cap_position" onchange="syncModalLayoutFromControls()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold">
+                                <option value="kiri">Kiri TTD</option>
+                                <option value="tengah">Tengah TTD</option>
+                                <option value="kanan">Kanan TTD</option>
+                                <option value="none">Sembunyikan Cap</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Model Kepala Surat</label>
+                            <select id="ml_header_mode" onchange="syncModalLayoutFromControls()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold">
+                                <option value="resmi_kanan">Nomor Kiri, Tgl Kanan</option>
+                                <option value="judul_tengah">Judul Tengah + Nomor</option>
+                                <option value="nomor_atas">Tgl Kanan Atas</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Judul Tengah (opsional)</label>
+                            <input type="text" id="ml_judul_surat" placeholder="SURAT KETERANGAN" oninput="syncModalLayoutFromControls()"
+                                   class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white uppercase">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-slate-600 mb-1">Ukuran Kertas</label>
+                            <select id="ml_paper_size" onchange="syncModalLayoutFromControls()" class="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-semibold">
+                                <option value="F4">F4 (215×330mm)</option>
+                                <option value="A4">A4 (210×297mm)</option>
+                            </select>
+                        </div>
+                        <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 pt-5 cursor-pointer">
+                            <input type="checkbox" id="ml_ttd_show_date" onchange="syncModalLayoutFromControls()" class="w-4 h-4 rounded">
+                            <span>Tgl di Atas TTD</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Drawer Live Preview di dalam Modal -->
+                <div id="wrap_modal_preview" class="hidden pt-3 border-t border-indigo-200/70">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-extrabold text-slate-800">Pratinjau Tampilan Surat Keluar</span>
+                        <button type="button" onclick="toggleSuratModalPreview()" class="text-xs font-bold text-rose-600 cursor-pointer">Tutup Pratinjau</button>
+                    </div>
+                    <div id="modalPreviewBox" class="bg-slate-200 p-3 rounded-xl max-h-[420px] overflow-y-auto border border-slate-300 flex justify-center">
+                        <div id="modalPreviewPaper" class="bg-white shadow-md text-slate-900 origin-top" style="width:215mm;min-height:280mm;box-sizing:border-box;"></div>
+                    </div>
+                </div>
+            </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Unit *</label>
-                    <select name="unit_nama" id="surat_unit" onchange="autoGenerateNomorIfKeluar()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
+                    <select name="unit_nama" id="surat_unit" onchange="autoGenerateNomorIfKeluar(); refreshModalPreviewIfOpen();" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
                         <?php foreach ($units as $u): ?>
                             <option value="<?= e($u) ?>"><?= e($u) ?></option>
                         <?php endforeach; ?>
@@ -678,7 +840,7 @@
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Nomor Surat *</label>
                     <div class="flex gap-2">
-                        <input type="text" name="nomor_surat" id="surat_nomor" required placeholder="Contoh: 001/SK/SD-BIP/XI/2026"
+                        <input type="text" name="nomor_surat" id="surat_nomor" required oninput="refreshModalPreviewIfOpen()" placeholder="Contoh: 001/SK/SD-BIP/XI/2026"
                                class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-mono font-bold outline-none">
                         <button type="button" id="btnGenNomor" onclick="autoGenerateNomorIfKeluar(true)"
                                 class="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-sm font-bold cursor-pointer">
@@ -694,7 +856,7 @@
                             ? date('Y-m-d')
                             : sprintf('%04d-01-01', (int)($tahunAktif ?? date('Y')));
                         ?>
-                        <input type="date" name="tanggal_surat" id="surat_tanggal" value="<?= $defaultTglModal ?>" required onchange="autoGenerateNomorIfKeluar()"
+                        <input type="date" name="tanggal_surat" id="surat_tanggal" value="<?= $defaultTglModal ?>" required onchange="autoGenerateNomorIfKeluar(); refreshModalPreviewIfOpen();"
                                class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
                     </div>
                     <div id="wrap_tgl_terima">
@@ -713,24 +875,24 @@
                 </div>
                 <div id="wrap_tujuan">
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Tujuan / Penerima</label>
-                    <input type="text" name="tujuan" id="surat_tujuan" placeholder="Tujuan Surat"
+                    <input type="text" name="tujuan" id="surat_tujuan" oninput="refreshModalPreviewIfOpen()" placeholder="Tujuan Surat"
                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
                 </div>
             </div>
 
             <div>
                 <label class="block text-sm font-semibold text-slate-700 mb-1.5">Perihal *</label>
-                <input type="text" name="perihal" id="surat_perihal" required placeholder="Perihal / Judul Surat"
+                <input type="text" name="perihal" id="surat_perihal" required placeholder="Perihal / Judul Surat" oninput="refreshModalPreviewIfOpen()"
                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-semibold outline-none">
             </div>
 
             <div>
                 <label class="block text-sm font-semibold text-slate-700 mb-1.5">Isi Ringkas / Redaksi Surat</label>
-                <textarea name="isi_ringkas" id="surat_isi" rows="3" placeholder="Ringkasan isi surat (untuk surat keluar akan tampil di halaman cetak)..."
+                <textarea name="isi_ringkas" id="surat_isi" rows="5" oninput="refreshModalPreviewIfOpen()" placeholder="Ringkasan isi surat (untuk surat keluar akan tampil di halaman cetak). Gunakan Nama :: Nilai untuk titik dua rata."
                           class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none"></textarea>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div id="wrap_disposisi">
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Disposisi</label>
                     <input type="text" name="disposisi" id="surat_disposisi" placeholder="Diteruskan ke..."
@@ -738,7 +900,12 @@
                 </div>
                 <div id="wrap_penandatangan">
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Penandatangan</label>
-                    <input type="text" name="penandatangan" id="surat_penandatangan" placeholder="Nama Pejabat TTD"
+                    <input type="text" name="penandatangan" id="surat_penandatangan" placeholder="Nama Pejabat TTD" oninput="refreshModalPreviewIfOpen()"
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
+                </div>
+                <div id="wrap_lampiran">
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Lampiran</label>
+                    <input type="text" name="lampiran_ket" id="surat_lampiran" placeholder="-" oninput="refreshModalPreviewIfOpen()"
                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
                 </div>
                 <div>
@@ -751,7 +918,7 @@
                         <option value="Arsip">Arsip</option>
                     </select>
                 </div>
-                <div class="sm:col-span-3">
+                <div class="sm:col-span-4">
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">File Lampiran (PDF/Foto)</label>
                     <input type="file" name="file_lampiran" accept=".pdf,image/*,.doc,.docx" class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200">
                 </div>
@@ -766,7 +933,342 @@
 </div>
 
 <script>
-function openSuratModal(arah, data = null) {
+const PERSURATAN_MODAL_KOP = <?= json_encode($modalKopMap, JSON_UNESCAPED_UNICODE) ?>;
+const PERSURATAN_TEMPLATES = <?= json_encode($modalTemplatesPayload, JSON_UNESCAPED_UNICODE) ?>;
+const PERSURATAN_DEFAULT_LAYOUT = <?= json_encode(PersuratanModel::defaultLayoutConfig(), JSON_UNESCAPED_UNICODE) ?>;
+
+let modalCurrentTemplate = null;
+let modalTemplateValues = {};
+let modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
+let modalHasCustomLayout = false;
+
+if (typeof window.buildLetterPaperHTML !== 'function') {
+    const _esc = (str) => String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const _fmtInline = (str) => _esc(str)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/__(.+?)__/g, '<u>$1</u>')
+        .replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, '<span style="background:#fef3c7;color:#92400e;padding:0 3px;border-radius:3px;font-family:monospace;font-size:0.9em;">{{$1}}</span>');
+    const _renderBody = (text) => {
+        const lines = String(text || '').split(/\r\n|\r|\n/);
+        let html = '', kvBuf = [];
+        const flushKv = () => {
+            if (!kvBuf.length) return;
+            html += '<table style="width:100%;border-collapse:collapse;margin:8px 0 10px 18px;">';
+            kvBuf.forEach(([k, v]) => {
+                html += `<tr><td style="width:170px;vertical-align:top;padding:2px 6px 2px 0;">${_fmtInline(k)}</td><td style="width:14px;vertical-align:top;padding:2px 4px;">:</td><td style="vertical-align:top;padding:2px 0;">${_fmtInline(v)}</td></tr>`;
+            });
+            html += '</table>';
+            kvBuf = [];
+        };
+        lines.forEach(line => {
+            const idx = line.indexOf('::');
+            if (idx !== -1 && line.slice(0, idx).trim() !== '') {
+                kvBuf.push([line.slice(0, idx).trim(), line.slice(idx + 2).trim()]);
+                return;
+            }
+            flushKv();
+            html += line.trim() === '' ? '<div style="height:10px;"></div>' : `<div style="text-align:justify;">${_fmtInline(line)}</div>`;
+        });
+        flushKv();
+        return html;
+    };
+    window.buildLetterPaperHTML = function(layout, kop, suratData) {
+        const fontCss = layout.font_family === 'sans' ? 'Arial, Helvetica, sans-serif' : (layout.font_family === 'georgia' ? "Georgia, 'Times New Roman', serif" : "'Times New Roman', Times, serif");
+        const kopBorderCss = layout.kop_border === 'solid' ? '2px solid #0f172a' : (layout.kop_border === 'none' ? 'none' : '3px double #0f172a');
+        const logoPos = layout.logo_position || 'kiri_kanan';
+        const logoSize = parseInt(layout.logo_size || 70, 10);
+        const kopAlign = layout.kop_align || 'center';
+        const kota = layout.kota_surat || 'Palu';
+        const tglStr = suratData.tanggal_indo || '30 November 2026';
+
+        let kopHtml = '';
+        if (layout.kop_source !== 'none') {
+            if (logoPos === 'banner' && kop.kop_gambar_url) {
+                kopHtml = `<div style="border-bottom:${kopBorderCss};padding-bottom:8px;margin-bottom:18px;"><img src="${_esc(kop.kop_gambar_url)}" style="width:100%;max-height:155px;object-fit:contain;display:block;"></div>`;
+            } else if (logoPos === 'atas_tengah') {
+                kopHtml = `<div style="text-align:${kopAlign};border-bottom:${kopBorderCss};padding-bottom:10px;margin-bottom:18px;">
+                    ${kop.logo_kiri_url ? `<div style="margin-bottom:6px;"><img src="${_esc(kop.logo_kiri_url)}" style="width:${logoSize}px;height:${logoSize}px;object-fit:contain;display:inline-block;"></div>` : ''}
+                    <div style="font-size:12pt;font-weight:700;text-transform:uppercase;">${_esc(kop.baris_1)}</div>
+                    <div style="font-size:15pt;font-weight:800;text-transform:uppercase;">${_esc(kop.baris_2)}</div>
+                    ${kop.sub_judul ? `<div style="font-size:10pt;font-style:italic;margin-top:2px;">${_esc(kop.sub_judul)}</div>` : ''}
+                    ${kop.alamat ? `<div style="font-size:9.5pt;color:#334155;margin-top:2px;">${_esc(kop.alamat)}</div>` : ''}
+                    ${kop.kontak ? `<div style="font-size:9.5pt;color:#334155;margin-top:1px;">${_esc(kop.kontak)}</div>` : ''}
+                </div>`;
+            } else {
+                const showLeft = ['kiri_kanan', 'kiri', 'banner'].includes(logoPos) && kop.logo_kiri_url;
+                const rightSrc = logoPos === 'kanan' ? (kop.logo_kanan_url || kop.logo_kiri_url) : kop.logo_kanan_url;
+                const showRight = ((logoPos === 'kiri_kanan' && kop.logo_kanan_url) || (logoPos === 'kanan' && rightSrc));
+                kopHtml = `<div style="display:flex;align-items:center;gap:14px;border-bottom:${kopBorderCss};padding-bottom:10px;margin-bottom:18px;">
+                    ${showLeft ? `<img src="${_esc(kop.logo_kiri_url)}" style="width:${logoSize}px;height:${logoSize}px;object-fit:contain;flex-shrink:0;">` : ''}
+                    <div style="flex:1;text-align:${kopAlign};">
+                        <div style="font-size:12pt;font-weight:700;text-transform:uppercase;">${_esc(kop.baris_1)}</div>
+                        <div style="font-size:15pt;font-weight:800;text-transform:uppercase;">${_esc(kop.baris_2)}</div>
+                        ${kop.sub_judul ? `<div style="font-size:10pt;font-style:italic;margin-top:2px;">${_esc(kop.sub_judul)}</div>` : ''}
+                        ${kop.alamat ? `<div style="font-size:9.5pt;color:#334155;margin-top:2px;">${_esc(kop.alamat)}</div>` : ''}
+                        ${kop.kontak ? `<div style="font-size:9.5pt;color:#334155;margin-top:1px;">${_esc(kop.kontak)}</div>` : ''}
+                    </div>
+                    ${showRight ? `<img src="${_esc(rightSrc)}" style="width:${logoSize}px;height:${logoSize}px;object-fit:contain;flex-shrink:0;">` : ''}
+                </div>`;
+            }
+        }
+
+        const nomor = suratData.nomor_surat || '001/SRT/BIP/XI/2026';
+        const lamp = suratData.lampiran_ket || '-';
+        const perihal = suratData.perihal || 'Perihal Surat Keluar';
+        let headerHtml = '';
+        if (layout.header_mode === 'judul_tengah') {
+            const judul = (layout.judul_surat || '').trim() || perihal.toUpperCase();
+            headerHtml = `<div style="text-align:center;margin-bottom:18px;"><div style="font-size:13.5pt;font-weight:800;letter-spacing:.6px;text-transform:uppercase;${layout.judul_underline ? 'text-decoration:underline;' : ''}">${_esc(judul)}</div><div style="font-size:11pt;margin-top:2px;">Nomor: <strong>${_esc(nomor)}</strong></div></div>`;
+        } else if (layout.header_mode === 'nomor_atas') {
+            headerHtml = `<div style="text-align:right;margin-bottom:10px;">${_esc(kota)}, ${_esc(tglStr)}</div><div style="margin-bottom:16px;"><table style="border-collapse:collapse;"><tr><td style="padding:1px 8px 1px 0;">Nomor</td><td style="padding:1px 6px;">:</td><td><strong>${_esc(nomor)}</strong></td></tr><tr><td style="padding:1px 8px 1px 0;">Lampiran</td><td style="padding:1px 6px;">:</td><td>${_esc(lamp)}</td></tr><tr><td style="padding:1px 8px 1px 0;">Perihal</td><td style="padding:1px 6px;">:</td><td><strong>${_esc(perihal)}</strong></td></tr></table></div>`;
+        } else {
+            headerHtml = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px;"><table style="border-collapse:collapse;"><tr><td style="padding:1px 8px 1px 0;">Nomor</td><td style="padding:1px 6px;">:</td><td><strong>${_esc(nomor)}</strong></td></tr><tr><td style="padding:1px 8px 1px 0;">Lampiran</td><td style="padding:1px 6px;">:</td><td>${_esc(lamp)}</td></tr><tr><td style="padding:1px 8px 1px 0;">Perihal</td><td style="padding:1px 6px;">:</td><td><strong>${_esc(perihal)}</strong></td></tr></table><div style="white-space:nowrap;">${_esc(kota)}, ${_esc(tglStr)}</div></div>`;
+        }
+
+        const kepadaHtml = (layout.show_kepada && suratData.tujuan) ? `<div style="margin-bottom:16px;">Kepada Yth.<br><strong>${_esc(suratData.tujuan)}</strong><br>di Tempat</div>` : '';
+        const isiHtml = `<div style="min-height:85mm;margin:12px 0 24px 0;">${_renderBody(suratData.isi || '')}</div>`;
+        const ttdJustify = layout.ttd_position === 'kiri' ? 'flex-start' : (layout.ttd_position === 'tengah' ? 'center' : (layout.ttd_position === 'dua_kolom' ? 'space-between' : 'flex-end'));
+        const capPosCss = layout.cap_position === 'tengah' ? 'left:50%;transform:translateX(-50%);' : (layout.cap_position === 'kanan' ? 'right:-10px;left:auto;' : 'left:-18px;');
+        const spaceH = parseInt(layout.ttd_space_height || 76, 10);
+
+        let ttd2Html = '';
+        if (layout.ttd_position === 'dua_kolom') {
+            ttd2Html = `<div style="width:240px;text-align:${layout.ttd_align};">${layout.ttd2_prefix ? `<div>${_esc(layout.ttd2_prefix)}</div>` : ''}<div>${_esc(layout.ttd2_jabatan || 'Mengetahui,')}</div><div style="height:${spaceH}px;margin:4px 0;"></div><div style="font-weight:700;text-decoration:underline;">${_esc(layout.ttd2_nama || '........................................')}</div>${layout.ttd2_niy ? `<div>NIY. ${_esc(layout.ttd2_niy)}</div>` : ''}</div>`;
+        }
+        const capHtml = (kop.cap_gambar_url && layout.cap_position !== 'none') ? `<img src="${_esc(kop.cap_gambar_url)}" style="position:absolute;${capPosCss}top:0;height:${spaceH}px;opacity:.7;pointer-events:none;">` : '';
+        const ttd1Html = `<div style="width:260px;text-align:${layout.ttd_align};transform:translateX(${parseInt(layout.ttd_offset_x || 0, 10)}px);">${layout.ttd_show_date ? `<div>${_esc(kota)}, ${_esc(tglStr)}</div>` : ''}${layout.ttd_prefix_text ? `<div>${_esc(layout.ttd_prefix_text)}</div>` : ''}<div>${_esc(kop.penandatangan_jabatan || 'Pimpinan')}</div><div style="position:relative;height:${spaceH}px;margin:4px 0;border:1px dashed #cbd5e1;border-radius:8px;display:flex;align-items:center;justify-content:center;">${capHtml}<span style="font-family:sans-serif;font-size:10px;color:#94a3b8;position:relative;z-index:2;">Area TTD &amp; Cap</span></div><div style="font-weight:700;text-decoration:underline;">${_esc(suratData.penandatangan || kop.penandatangan_nama || 'Nama Penandatangan')}</div>${kop.penandatangan_niy ? `<div>NIY. ${_esc(kop.penandatangan_niy)}</div>` : ''}</div>`;
+
+        return `<div style="font-family:${fontCss};font-size:${layout.font_size}pt;line-height:${layout.line_height};padding:${layout.margin_top}mm ${layout.margin_right}mm ${layout.margin_bottom}mm ${layout.margin_left}mm;">${kopHtml}${headerHtml}${kepadaHtml}${isiHtml}<div style="display:flex;justify-content:${ttdJustify};align-items:flex-end;gap:24px;margin-top:${parseInt(layout.ttd_margin_top || 24, 10)}px;">${ttd2Html}${ttd1Html}</div></div>`;
+    };
+}
+
+function useTemplateToCreateSurat(tplId) {
+    openSuratModal('keluar', null, tplId);
+}
+
+function findTemplateById(id) {
+    return PERSURATAN_TEMPLATES.find(t => String(t.id) === String(id)) || null;
+}
+
+function formatTanggalIndoJS(ymd) {
+    if (!ymd) return '';
+    const d = new Date(ymd + 'T00:00:00');
+    if (isNaN(d.getTime())) return ymd;
+    const bln = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    return `${d.getDate()} ${bln[d.getMonth()] || ''} ${d.getFullYear()}`;
+}
+
+function syncModalLayoutControlsFromState() {
+    document.getElementById('ml_logo_position').value = modalCurrentLayout.logo_position || 'kiri_kanan';
+    document.getElementById('ml_ttd_position').value = modalCurrentLayout.ttd_position || 'kanan';
+    document.getElementById('ml_ttd_offset_x').value = parseInt(modalCurrentLayout.ttd_offset_x || 0, 10);
+    document.getElementById('ml_cap_position').value = modalCurrentLayout.cap_position || 'kiri';
+    document.getElementById('ml_header_mode').value = modalCurrentLayout.header_mode || 'resmi_kanan';
+    document.getElementById('ml_judul_surat').value = modalCurrentLayout.judul_surat || '';
+    document.getElementById('ml_paper_size').value = modalCurrentLayout.paper_size || 'F4';
+    document.getElementById('ml_ttd_show_date').checked = !!modalCurrentLayout.ttd_show_date;
+    document.getElementById('surat_custom_layout_json').value = modalHasCustomLayout ? JSON.stringify(modalCurrentLayout) : '';
+}
+
+function syncModalLayoutFromControls() {
+    modalHasCustomLayout = true;
+    modalCurrentLayout.logo_position = document.getElementById('ml_logo_position').value;
+    modalCurrentLayout.ttd_position = document.getElementById('ml_ttd_position').value;
+    modalCurrentLayout.ttd_offset_x = parseInt(document.getElementById('ml_ttd_offset_x').value || 0, 10);
+    modalCurrentLayout.cap_position = document.getElementById('ml_cap_position').value;
+    modalCurrentLayout.header_mode = document.getElementById('ml_header_mode').value;
+    modalCurrentLayout.judul_surat = document.getElementById('ml_judul_surat').value;
+    modalCurrentLayout.paper_size = document.getElementById('ml_paper_size').value;
+    modalCurrentLayout.ttd_show_date = document.getElementById('ml_ttd_show_date').checked;
+    document.getElementById('surat_custom_layout_json').value = JSON.stringify(modalCurrentLayout);
+    refreshModalPreviewIfOpen();
+}
+
+function resetModalLayoutOverride() {
+    modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, modalCurrentTemplate ? (modalCurrentTemplate.layout || {}) : {});
+    modalHasCustomLayout = !!modalCurrentTemplate;
+    syncModalLayoutControlsFromState();
+    refreshModalPreviewIfOpen();
+}
+
+function toggleCustomLayoutModalPanel() {
+    document.getElementById('wrap_modal_layout_override').classList.toggle('hidden');
+}
+
+function toggleSuratModalPreview() {
+    const wrap = document.getElementById('wrap_modal_preview');
+    wrap.classList.toggle('hidden');
+    if (!wrap.classList.contains('hidden')) {
+        refreshModalPreviewIfOpen();
+    }
+}
+
+function refreshModalPreviewIfOpen() {
+    const wrap = document.getElementById('wrap_modal_preview');
+    if (!wrap || wrap.classList.contains('hidden')) return;
+    const paper = document.getElementById('modalPreviewPaper');
+    const box = document.getElementById('modalPreviewBox');
+    const unit = document.getElementById('surat_unit').value;
+    const kop = PERSURATAN_MODAL_KOP[unit] || Object.values(PERSURATAN_MODAL_KOP)[0] || {};
+    const isA4 = modalCurrentLayout.paper_size === 'A4';
+    paper.style.width = isA4 ? '210mm' : '215mm';
+    paper.style.minHeight = isA4 ? '297mm' : '330mm';
+    paper.innerHTML = window.buildLetterPaperHTML(modalCurrentLayout, kop, {
+        nomor_surat: document.getElementById('surat_nomor').value,
+        lampiran_ket: document.getElementById('surat_lampiran').value,
+        perihal: document.getElementById('surat_perihal').value,
+        tujuan: document.getElementById('surat_tujuan').value,
+        isi: document.getElementById('surat_isi').value,
+        penandatangan: document.getElementById('surat_penandatangan').value,
+        tanggal_indo: formatTanggalIndoJS(document.getElementById('surat_tanggal').value),
+    });
+    paper.style.transform = 'scale(1)';
+    const scale = Math.min(1, Math.max(0.35, (box.clientWidth - 24) / (paper.offsetWidth || 812)));
+    paper.style.transform = `scale(${scale})`;
+    paper.style.marginBottom = `-${Math.round((paper.offsetHeight || 1100) * (1 - scale))}px`;
+}
+
+function renderModalDynamicFields(fields, presetValues = {}) {
+    const wrap = document.getElementById('wrap_template_fields');
+    const container = document.getElementById('templateDynamicInputs');
+    container.innerHTML = '';
+    modalTemplateValues = {};
+
+    if (!fields || !fields.length) {
+        wrap.classList.add('hidden');
+        document.getElementById('surat_template_values_json').value = '';
+        return;
+    }
+
+    wrap.classList.remove('hidden');
+    fields.forEach(f => {
+        const key = f.key;
+        const initVal = (presetValues && Object.prototype.hasOwnProperty.call(presetValues, key))
+            ? presetValues[key]
+            : (f.default_value || '');
+        modalTemplateValues[key] = initVal;
+
+        const fieldDiv = document.createElement('div');
+        if (f.type === 'textarea') fieldDiv.className = 'sm:col-span-2';
+
+        const lbl = document.createElement('label');
+        lbl.className = 'block text-xs font-bold text-slate-700 mb-1';
+        lbl.textContent = f.label + (f.required ? ' *' : '');
+        fieldDiv.appendChild(lbl);
+
+        let inputEl;
+        if (f.type === 'textarea') {
+            inputEl = document.createElement('textarea');
+            inputEl.rows = 2;
+        } else if (f.type === 'select') {
+            inputEl = document.createElement('select');
+            const emptyOpt = document.createElement('option');
+            emptyOpt.value = '';
+            emptyOpt.textContent = '-- Pilih ' + f.label + ' --';
+            inputEl.appendChild(emptyOpt);
+            String(f.options || '').split(',').map(s => s.trim()).filter(Boolean).forEach(optTxt => {
+                const o = document.createElement('option');
+                o.value = optTxt;
+                o.textContent = optTxt;
+                inputEl.appendChild(o);
+            });
+        } else {
+            inputEl = document.createElement('input');
+            inputEl.type = f.type === 'date' ? 'date' : 'text';
+            if (f.placeholder) inputEl.placeholder = f.placeholder;
+        }
+
+        inputEl.className = 'w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500';
+        inputEl.value = initVal;
+        inputEl.addEventListener('input', function() {
+            modalTemplateValues[key] = this.value;
+            document.getElementById('surat_template_values_json').value = JSON.stringify(modalTemplateValues);
+            applyTemplateFieldsToBody(false);
+        });
+        inputEl.addEventListener('change', function() {
+            modalTemplateValues[key] = this.value;
+            document.getElementById('surat_template_values_json').value = JSON.stringify(modalTemplateValues);
+            applyTemplateFieldsToBody(false);
+        });
+
+        fieldDiv.appendChild(inputEl);
+        container.appendChild(fieldDiv);
+    });
+    document.getElementById('surat_template_values_json').value = JSON.stringify(modalTemplateValues);
+}
+
+function resolvePlaceholders(str, valuesMap) {
+    const sysMap = {
+        nomor_surat: document.getElementById('surat_nomor').value || '',
+        tanggal_surat: formatTanggalIndoJS(document.getElementById('surat_tanggal').value || ''),
+        unit: document.getElementById('surat_unit').value || '',
+        perihal: document.getElementById('surat_perihal').value || '',
+        tujuan: document.getElementById('surat_tujuan').value || '',
+        penandatangan: document.getElementById('surat_penandatangan').value || '',
+    };
+    return String(str || '').replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (full, k) => {
+        if (Object.prototype.hasOwnProperty.call(valuesMap, k) && String(valuesMap[k]).trim() !== '') {
+            return valuesMap[k];
+        }
+        if (Object.prototype.hasOwnProperty.call(sysMap, k) && String(sysMap[k]).trim() !== '') {
+            return sysMap[k];
+        }
+        return full;
+    });
+}
+
+function applyTemplateFieldsToBody(overwritePerihal = false) {
+    if (!modalCurrentTemplate) return;
+    document.getElementById('surat_isi').value = resolvePlaceholders(modalCurrentTemplate.isi_template || '', modalTemplateValues);
+    if (modalCurrentTemplate.default_perihal && (overwritePerihal || modalCurrentTemplate.default_perihal.includes('{{'))) {
+        document.getElementById('surat_perihal').value = resolvePlaceholders(modalCurrentTemplate.default_perihal, modalTemplateValues);
+    }
+    refreshModalPreviewIfOpen();
+}
+
+function onSelectSuratTemplate(isEditRestore = false, presetValues = {}) {
+    const tplId = document.getElementById('surat_template_id').value;
+    const tpl = findTemplateById(tplId);
+    modalCurrentTemplate = tpl;
+
+    if (!tpl) {
+        renderModalDynamicFields([], {});
+        if (!isEditRestore) {
+            modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
+            modalHasCustomLayout = false;
+            syncModalLayoutControlsFromState();
+        }
+        refreshModalPreviewIfOpen();
+        return;
+    }
+
+    if (!isEditRestore) {
+        if (tpl.unit_nama) {
+            document.getElementById('surat_unit').value = tpl.unit_nama;
+        }
+        if (tpl.jenis_id) {
+            document.getElementById('surat_jenis').value = tpl.jenis_id;
+        }
+        if (tpl.default_lampiran) {
+            document.getElementById('surat_lampiran').value = tpl.default_lampiran;
+        }
+        if (tpl.default_perihal) {
+            document.getElementById('surat_perihal').value = tpl.default_perihal;
+        }
+        modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, tpl.layout || {});
+        modalHasCustomLayout = true;
+        syncModalLayoutControlsFromState();
+        autoGenerateNomorIfKeluar();
+    }
+
+    renderModalDynamicFields(tpl.fields || [], presetValues);
+    if (!isEditRestore) {
+        applyTemplateFieldsToBody(true);
+    }
+    refreshModalPreviewIfOpen();
+}
+
+function openSuratModal(arah, data = null, presetTemplateId = null) {
     const modal = document.getElementById('modalSurat');
     document.getElementById('surat_arah').value = arah;
     document.getElementById('surat_id').value = data ? (data.id || '') : '';
@@ -778,7 +1280,11 @@ function openSuratModal(arah, data = null) {
     document.getElementById('wrap_disposisi').style.display = isMasuk ? '' : 'none';
     document.getElementById('wrap_tujuan').style.display = isMasuk ? 'none' : '';
     document.getElementById('wrap_penandatangan').style.display = isMasuk ? 'none' : '';
+    document.getElementById('wrap_lampiran').style.display = isMasuk ? 'none' : '';
     document.getElementById('btnGenNomor').style.display = isMasuk ? 'none' : '';
+    document.getElementById('wrap_template_picker').classList.toggle('hidden', isMasuk);
+    document.getElementById('wrap_modal_layout_override').classList.add('hidden');
+    document.getElementById('wrap_modal_preview').classList.add('hidden');
 
     if (data) {
         document.getElementById('surat_unit').value = data.unit_nama || '<?= e($units[0] ?? 'Yayasan') ?>';
@@ -793,7 +1299,25 @@ function openSuratModal(arah, data = null) {
         document.getElementById('surat_isi').value = data.isi_ringkas || '';
         document.getElementById('surat_disposisi').value = data.disposisi || '';
         document.getElementById('surat_penandatangan').value = data.penandatangan || '';
+        document.getElementById('surat_lampiran').value = data.lampiran_ket || '-';
         document.getElementById('surat_status').value = data.status_surat || (isMasuk ? 'Diterima' : 'Terkirim');
+
+        let parsedLayout = null;
+        try { parsedLayout = data.custom_layout_json ? JSON.parse(data.custom_layout_json) : null; } catch (e) {}
+        let parsedVals = {};
+        try { parsedVals = data.template_values_json ? JSON.parse(data.template_values_json) : {}; } catch (e) {}
+
+        document.getElementById('surat_template_id').value = data.template_id || '';
+        if (parsedLayout && typeof parsedLayout === 'object') {
+            modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, parsedLayout);
+            modalHasCustomLayout = true;
+        } else {
+            const tplObj = data.template_id ? findTemplateById(data.template_id) : null;
+            modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, tplObj ? (tplObj.layout || {}) : {});
+            modalHasCustomLayout = !!tplObj;
+        }
+        syncModalLayoutControlsFromState();
+        onSelectSuratTemplate(true, parsedVals || {});
     } else {
         document.getElementById('surat_nomor').value = '';
         document.getElementById('surat_pengirim').value = '';
@@ -802,8 +1326,19 @@ function openSuratModal(arah, data = null) {
         document.getElementById('surat_isi').value = '';
         document.getElementById('surat_disposisi').value = '';
         document.getElementById('surat_penandatangan').value = '';
+        document.getElementById('surat_lampiran').value = '-';
         document.getElementById('surat_status').value = isMasuk ? 'Diterima' : 'Terkirim';
-        if (!isMasuk) autoGenerateNomorIfKeluar(true);
+        document.getElementById('surat_template_id').value = presetTemplateId ? String(presetTemplateId) : '';
+        modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
+        modalHasCustomLayout = false;
+        syncModalLayoutControlsFromState();
+
+        if (!isMasuk && presetTemplateId) {
+            onSelectSuratTemplate(false, {});
+        } else {
+            onSelectSuratTemplate(false, {});
+            if (!isMasuk) autoGenerateNomorIfKeluar(true);
+        }
     }
 
     modal.classList.remove('hidden');
@@ -827,6 +1362,7 @@ function autoGenerateNomorIfKeluar(force = false) {
         .then(res => {
             if (res && res.success && res.nomor_surat) {
                 document.getElementById('surat_nomor').value = res.nomor_surat;
+                refreshModalPreviewIfOpen();
             }
         }).catch(() => {});
 }

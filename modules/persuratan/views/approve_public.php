@@ -74,61 +74,11 @@ $logoKanan = !empty($kop['logo_kanan']) ? url('public/' . ltrim($kop['logo_kanan
             <?php endif; ?>
 
             <!-- Pratinjau Tampilan Surat -->
-            <div class="bg-white rounded-2xl p-6 sm:p-10 shadow-md border border-slate-200" style="font-family: 'Times New Roman', Times, serif;">
-                <?php if ($kopGambar): ?>
-                    <div class="mb-5 pb-3 border-b-2 border-slate-800">
-                        <img src="<?= htmlspecialchars($kopGambar) ?>" alt="KOP Surat" class="w-full max-h-40 object-contain mx-auto">
-                    </div>
-                <?php else: ?>
-                    <div class="flex items-center gap-4 border-b-4 border-double border-slate-900 pb-3 mb-5">
-                        <?php if ($logoKiri): ?><img src="<?= htmlspecialchars($logoKiri) ?>" alt="Logo" class="w-16 h-16 object-contain shrink-0"><?php endif; ?>
-                        <div class="flex-1 text-center">
-                            <div class="text-sm font-bold uppercase"><?= htmlspecialchars($kop['baris_1'] ?? '') ?></div>
-                            <div class="text-lg font-extrabold uppercase"><?= htmlspecialchars($kop['baris_2'] ?? '') ?></div>
-                            <?php if (!empty($kop['sub_judul'])): ?><div class="text-xs italic"><?= htmlspecialchars($kop['sub_judul']) ?></div><?php endif; ?>
-                            <?php if (!empty($kop['alamat'])): ?><div class="text-xs text-slate-600"><?= htmlspecialchars($kop['alamat']) ?></div><?php endif; ?>
-                            <?php if (!empty($kop['kontak'])): ?><div class="text-xs text-slate-600"><?= htmlspecialchars($kop['kontak']) ?></div><?php endif; ?>
-                        </div>
-                        <?php if ($logoKanan): ?><img src="<?= htmlspecialchars($logoKanan) ?>" alt="Logo" class="w-16 h-16 object-contain shrink-0"><?php endif; ?>
-                    </div>
-                <?php endif; ?>
-
-                <div class="flex flex-col sm:flex-row sm:justify-between gap-2 text-sm mb-4">
-                    <table>
-                        <tr><td class="pr-2">Nomor</td><td class="pr-2">:</td><td><strong><?= htmlspecialchars($surat['nomor_surat']) ?></strong></td></tr>
-                        <tr><td class="pr-2">Lampiran</td><td class="pr-2">:</td><td><?= htmlspecialchars($surat['lampiran_ket'] ?: '-') ?></td></tr>
-                        <tr><td class="pr-2">Perihal</td><td class="pr-2">:</td><td><strong><?= htmlspecialchars($surat['perihal']) ?></strong></td></tr>
-                    </table>
-                    <div class="text-sm">Palu, <?= htmlspecialchars($tglIndo) ?></div>
-                </div>
-
-                <?php if (!empty($surat['tujuan'])): ?>
-                    <div class="text-sm mb-4">
-                        Kepada Yth.<br>
-                        <strong><?= htmlspecialchars($surat['tujuan']) ?></strong><br>
-                        di Tempat
-                    </div>
-                <?php endif; ?>
-
-                <div class="text-sm whitespace-pre-line text-justify leading-relaxed mb-8 min-h-[140px]"><?= htmlspecialchars($surat['isi_ringkas'] ?: "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nDengan hormat, bersama surat ini kami sampaikan hal sebagaimana tercantum pada perihal di atas.\n\nDemikian surat ini kami sampaikan, atas perhatian dan kerja samanya kami ucapkan terima kasih.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.") ?></div>
-
-                <div class="flex justify-end">
-                    <div class="w-64 text-sm text-left">
-                        <div><?= htmlspecialchars($surat['approver_jabatan'] ?: ($kop['penandatangan_jabatan'] ?: 'Kepala Sekolah ' . $surat['unit_nama'])) ?></div>
-                        <div class="relative h-24 my-1 flex items-center justify-center border border-dashed border-slate-300 rounded-xl bg-slate-50/70">
-                            <?php if ($capGambar): ?>
-                                <img src="<?= htmlspecialchars($capGambar) ?>" alt="Cap Unit" class="h-20 object-contain opacity-80 pointer-events-none">
-                            <?php endif; ?>
-                            <span class="text-[11px] font-sans text-slate-400">Preview TTD &amp; Cap</span>
-                        </div>
-                        <div class="font-bold underline">
-                            <?= htmlspecialchars($surat['approver_nama'] ?: ($surat['penandatangan'] ?: ($kop['penandatangan_nama'] ?: 'Kepala Sekolah'))) ?>
-                        </div>
-                        <?php if (!empty($surat['approver_niy']) || !empty($kop['penandatangan_niy'])): ?>
-                            <div class="text-xs">NIY. <?= htmlspecialchars($surat['approver_niy'] ?: $kop['penandatangan_niy']) ?></div>
-                        <?php endif; ?>
-                    </div>
-                </div>
+            <div class="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+                <?php
+                $isApprovePreview = true;
+                include BASE_PATH . '/modules/persuratan/views/_surat_render.php';
+                ?>
             </div>
 
             <!-- Form Tanda Tangan Langsung & Approve -->

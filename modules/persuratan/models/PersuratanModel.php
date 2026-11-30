@@ -95,24 +95,43 @@ class PersuratanModel
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
-        // Kolom tambahan idempoten untuk KOP gambar, Cap unit, dan Approval + TTD Kepala Sekolah
+        // Pastikan tabel pengaturan tersedia sebelum pengecekan kolom tambahan
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `persuratan_pengaturan` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `scope` ENUM('yayasan','sekolah') NOT NULL,
+                `tahun_aktif` INT(4) NOT NULL DEFAULT 2026,
+                `templates_seeded` TINYINT(1) NOT NULL DEFAULT 0,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_pengaturan_scope` (`scope`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        // Kolom tambahan idempoten untuk KOP gambar, Cap unit, Template Surat Keluar, dan Approval + TTD Kepala Sekolah
         $extraCols = [
             'persuratan_kop' => [
                 'kop_gambar' => 'VARCHAR(255) DEFAULT NULL AFTER `logo_kanan`',
                 'cap_gambar' => 'VARCHAR(255) DEFAULT NULL AFTER `kop_gambar`',
             ],
             'persuratan_surat' => [
-                'approval_status'     => "ENUM('none','pending','approved','rejected') NOT NULL DEFAULT 'none' AFTER `status_surat`",
-                'approval_token'      => 'VARCHAR(80) DEFAULT NULL AFTER `approval_status`',
-                'approver_pegawai_id' => 'INT(11) DEFAULT NULL AFTER `approval_token`',
-                'approver_nama'       => 'VARCHAR(150) DEFAULT NULL AFTER `approver_pegawai_id`',
-                'approver_jabatan'    => 'VARCHAR(150) DEFAULT NULL AFTER `approver_nama`',
-                'approver_niy'        => 'VARCHAR(60) DEFAULT NULL AFTER `approver_jabatan`',
-                'ttd_gambar'          => 'VARCHAR(255) DEFAULT NULL AFTER `approver_niy`',
-                'approved_at'         => 'DATETIME DEFAULT NULL AFTER `ttd_gambar`',
-                'wa_notified_at'      => 'DATETIME DEFAULT NULL AFTER `approved_at`',
-                'wa_notify_status'    => 'VARCHAR(150) DEFAULT NULL AFTER `wa_notified_at`',
-                'approval_note'       => 'VARCHAR(255) DEFAULT NULL AFTER `wa_notify_status`',
+                'template_id'          => 'INT(11) DEFAULT NULL AFTER `jenis_id`',
+                'template_values_json' => 'LONGTEXT DEFAULT NULL AFTER `isi_ringkas`',
+                'custom_layout_json'   => 'LONGTEXT DEFAULT NULL AFTER `template_values_json`',
+                'approval_status'      => "ENUM('none','pending','approved','rejected') NOT NULL DEFAULT 'none' AFTER `status_surat`",
+                'approval_token'       => 'VARCHAR(80) DEFAULT NULL AFTER `approval_status`',
+                'approver_pegawai_id'  => 'INT(11) DEFAULT NULL AFTER `approval_token`',
+                'approver_nama'        => 'VARCHAR(150) DEFAULT NULL AFTER `approver_pegawai_id`',
+                'approver_jabatan'     => 'VARCHAR(150) DEFAULT NULL AFTER `approver_nama`',
+                'approver_niy'         => 'VARCHAR(60) DEFAULT NULL AFTER `approver_jabatan`',
+                'ttd_gambar'           => 'VARCHAR(255) DEFAULT NULL AFTER `approver_niy`',
+                'approved_at'          => 'DATETIME DEFAULT NULL AFTER `ttd_gambar`',
+                'wa_notified_at'       => 'DATETIME DEFAULT NULL AFTER `approved_at`',
+                'wa_notify_status'     => 'VARCHAR(150) DEFAULT NULL AFTER `wa_notified_at`',
+                'approval_note'        => 'VARCHAR(255) DEFAULT NULL AFTER `wa_notify_status`',
+            ],
+            'persuratan_pengaturan' => [
+                'templates_seeded' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `tahun_aktif`',
             ],
         ];
         foreach ($extraCols as $tbl => $cols) {
@@ -127,13 +146,25 @@ class PersuratanModel
         }
 
         $pdo->exec("
-            CREATE TABLE IF NOT EXISTS `persuratan_pengaturan` (
+            CREATE TABLE IF NOT EXISTS `persuratan_template` (
                 `id` INT(11) NOT NULL AUTO_INCREMENT,
-                `scope` ENUM('yayasan','sekolah') NOT NULL,
-                `tahun_aktif` INT(4) NOT NULL DEFAULT 2026,
+                `scope` ENUM('yayasan','sekolah') NOT NULL DEFAULT 'sekolah',
+                `unit_nama` VARCHAR(50) DEFAULT NULL,
+                `jenis_id` INT(11) DEFAULT NULL,
+                `nama_template` VARCHAR(150) NOT NULL,
+                `deskripsi` VARCHAR(255) DEFAULT NULL,
+                `default_perihal` VARCHAR(255) DEFAULT NULL,
+                `default_lampiran` VARCHAR(150) DEFAULT NULL,
+                `isi_template` MEDIUMTEXT NOT NULL,
+                `fields_json` LONGTEXT DEFAULT NULL,
+                `layout_json` LONGTEXT DEFAULT NULL,
+                `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                `created_by` INT(11) DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY (`id`),
-                UNIQUE KEY `uniq_pengaturan_scope` (`scope`)
+                KEY `idx_tpl_scope` (`scope`),
+                KEY `idx_tpl_active` (`is_active`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
@@ -215,6 +246,8 @@ class PersuratanModel
                 $stmtJenis->execute([$sc, $jd[0], $jd[1], $jd[2], $jd[3]]);
             }
         }
+
+        self::seedDefaultTemplates();
     }
 
     public static function ensureModulesAndPermissions(): void
@@ -624,25 +657,62 @@ class PersuratanModel
 
         $uploadedFile = self::uploadFile($file, 'persuratan');
 
+        $templateId = !empty($data['template_id']) ? (int)$data['template_id'] : null;
+        $templateValuesJson = null;
+        if (isset($data['template_values_json']) && trim((string)$data['template_values_json']) !== '') {
+            $decodedVal = json_decode((string)$data['template_values_json'], true);
+            if (is_array($decodedVal)) {
+                $templateValuesJson = json_encode($decodedVal, JSON_UNESCAPED_UNICODE);
+            }
+        }
+
+        $customLayoutJson = null;
+        if (isset($data['custom_layout_json']) && trim((string)$data['custom_layout_json']) !== '') {
+            $decodedLayout = json_decode((string)$data['custom_layout_json'], true);
+            if (is_array($decodedLayout)) {
+                $customLayoutJson = json_encode(self::normalizeLayoutConfig($decodedLayout), JSON_UNESCAPED_UNICODE);
+            }
+        } elseif ($templateId) {
+            $tplRow = self::getTemplateById($templateId, $scope);
+            if ($tplRow && !empty($tplRow['layout_json'])) {
+                $customLayoutJson = $tplRow['layout_json'];
+            }
+        }
+
         if ($id && $id > 0) {
             $existing = self::getSuratById($id);
             $filePath = $uploadedFile ?: ($existing['file_lampiran'] ?? null);
+            if ($templateId === null && array_key_exists('template_id', $data) && $data['template_id'] === '') {
+                $finalTplId = null;
+            } else {
+                $finalTplId = $templateId ?? ($existing['template_id'] ?? null);
+            }
+            $finalTplValues = array_key_exists('template_values_json', $data)
+                ? $templateValuesJson
+                : ($existing['template_values_json'] ?? null);
+            $finalCustomLayout = array_key_exists('custom_layout_json', $data)
+                ? $customLayoutJson
+                : ($existing['custom_layout_json'] ?? null);
+
             self::db()->query("
                 UPDATE `persuratan_surat` SET
-                    `arah` = ?, `unit_nama` = ?, `jenis_id` = ?, `kode_surat` = ?,
+                    `arah` = ?, `unit_nama` = ?, `jenis_id` = ?, `template_id` = ?, `kode_surat` = ?,
                     `nomor_surat` = ?, `tanggal_surat` = ?, `tanggal_diterima` = ?,
                     `pengirim` = ?, `tujuan` = ?, `perihal` = ?, `sifat_surat` = ?,
-                    `isi_ringkas` = ?, `disposisi` = ?, `penandatangan` = ?,
+                    `isi_ringkas` = ?, `template_values_json` = ?, `custom_layout_json` = ?,
+                    `disposisi` = ?, `penandatangan` = ?,
                     `lampiran_ket` = ?, `file_lampiran` = ?, `status_surat` = ?
                 WHERE `id` = ? AND `scope` = ?
             ", [
-                $arah, $unitNama, $jenisId, $kodeSurat ?: null,
+                $arah, $unitNama, $jenisId, $finalTplId, $kodeSurat ?: null,
                 $nomorSurat, $tanggalSurat, $tanggalDiterima,
                 trim((string)($data['pengirim'] ?? '')) ?: null,
                 trim((string)($data['tujuan'] ?? '')) ?: null,
                 trim((string)($data['perihal'] ?? '')),
                 $sifat,
                 trim((string)($data['isi_ringkas'] ?? '')) ?: null,
+                $finalTplValues,
+                $finalCustomLayout,
                 trim((string)($data['disposisi'] ?? '')) ?: null,
                 trim((string)($data['penandatangan'] ?? '')) ?: null,
                 trim((string)($data['lampiran_ket'] ?? '')) ?: null,
@@ -655,18 +725,20 @@ class PersuratanModel
 
         self::db()->query("
             INSERT INTO `persuratan_surat` (
-                `scope`, `arah`, `unit_nama`, `jenis_id`, `kode_surat`, `nomor_urut`, `nomor_surat`,
+                `scope`, `arah`, `unit_nama`, `jenis_id`, `template_id`, `kode_surat`, `nomor_urut`, `nomor_surat`,
                 `tanggal_surat`, `tanggal_diterima`, `pengirim`, `tujuan`, `perihal`, `sifat_surat`,
-                `isi_ringkas`, `disposisi`, `penandatangan`, `lampiran_ket`, `file_lampiran`, `status_surat`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `isi_ringkas`, `template_values_json`, `custom_layout_json`, `disposisi`, `penandatangan`, `lampiran_ket`, `file_lampiran`, `status_surat`, `created_by`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
-            $scope, $arah, $unitNama, $jenisId, $kodeSurat ?: null, $nomorUrut, $nomorSurat,
+            $scope, $arah, $unitNama, $jenisId, $templateId, $kodeSurat ?: null, $nomorUrut, $nomorSurat,
             $tanggalSurat, $tanggalDiterima,
             trim((string)($data['pengirim'] ?? '')) ?: null,
             trim((string)($data['tujuan'] ?? '')) ?: null,
             trim((string)($data['perihal'] ?? '')),
             $sifat,
             trim((string)($data['isi_ringkas'] ?? '')) ?: null,
+            $templateValuesJson,
+            $customLayoutJson,
             trim((string)($data['disposisi'] ?? '')) ?: null,
             trim((string)($data['penandatangan'] ?? '')) ?: null,
             trim((string)($data['lampiran_ket'] ?? '')) ?: null,
@@ -1037,5 +1109,462 @@ class PersuratanModel
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
         return $scheme . '://' . $host . '/' . $clean;
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // TEMPLATE SURAT KELUAR & CUSTOM LAYOUT (LOGO, KOP, TTD)
+    // ═══════════════════════════════════════════════════════════
+
+    public static function defaultLayoutConfig(): array
+    {
+        return [
+            'paper_size'       => 'F4',
+            'font_family'      => 'times',
+            'font_size'        => 12,
+            'line_height'      => 1.5,
+            'margin_top'       => 16,
+            'margin_bottom'    => 16,
+            'margin_left'      => 20,
+            'margin_right'     => 20,
+            'kop_source'       => 'unit',
+            'logo_position'    => 'kiri_kanan',
+            'logo_size'        => 70,
+            'kop_align'        => 'center',
+            'kop_border'       => 'double',
+            'header_mode'      => 'resmi_kanan',
+            'judul_surat'      => '',
+            'judul_underline'  => true,
+            'kota_surat'       => 'Palu',
+            'show_kepada'      => true,
+            'ttd_position'     => 'kanan',
+            'ttd_offset_x'     => 0,
+            'ttd_margin_top'   => 24,
+            'ttd_space_height' => 76,
+            'ttd_align'        => 'left',
+            'ttd_show_date'    => false,
+            'ttd_prefix_text'  => '',
+            'cap_position'     => 'kiri',
+            'ttd2_prefix'      => 'Mengetahui,',
+            'ttd2_jabatan'     => '',
+            'ttd2_nama'        => '',
+            'ttd2_niy'         => '',
+        ];
+    }
+
+    public static function normalizeLayoutConfig(array $input): array
+    {
+        $def = self::defaultLayoutConfig();
+        $m = array_merge($def, $input);
+
+        return [
+            'paper_size'       => in_array($m['paper_size'], ['F4', 'A4'], true) ? $m['paper_size'] : 'F4',
+            'font_family'      => in_array($m['font_family'], ['times', 'sans', 'georgia'], true) ? $m['font_family'] : 'times',
+            'font_size'        => max(9, min(14, (int)$m['font_size'])),
+            'line_height'      => max(1.1, min(2.0, round((float)$m['line_height'], 2))),
+            'margin_top'       => max(8, min(35, (int)$m['margin_top'])),
+            'margin_bottom'    => max(8, min(35, (int)$m['margin_bottom'])),
+            'margin_left'      => max(10, min(35, (int)$m['margin_left'])),
+            'margin_right'     => max(10, min(35, (int)$m['margin_right'])),
+            'kop_source'       => in_array($m['kop_source'], ['unit', 'none'], true) ? $m['kop_source'] : 'unit',
+            'logo_position'    => in_array($m['logo_position'], ['kiri_kanan', 'kiri', 'kanan', 'atas_tengah', 'banner', 'none'], true) ? $m['logo_position'] : 'kiri_kanan',
+            'logo_size'        => max(40, min(120, (int)$m['logo_size'])),
+            'kop_align'        => in_array($m['kop_align'], ['center', 'left', 'right'], true) ? $m['kop_align'] : 'center',
+            'kop_border'       => in_array($m['kop_border'], ['double', 'solid', 'none'], true) ? $m['kop_border'] : 'double',
+            'header_mode'      => in_array($m['header_mode'], ['resmi_kanan', 'judul_tengah', 'nomor_atas'], true) ? $m['header_mode'] : 'resmi_kanan',
+            'judul_surat'      => substr(trim((string)$m['judul_surat']), 0, 120),
+            'judul_underline'  => !empty($m['judul_underline']),
+            'kota_surat'       => substr(trim((string)$m['kota_surat']) ?: 'Palu', 0, 60),
+            'show_kepada'      => !empty($m['show_kepada']),
+            'ttd_position'     => in_array($m['ttd_position'], ['kanan', 'kiri', 'tengah', 'dua_kolom'], true) ? $m['ttd_position'] : 'kanan',
+            'ttd_offset_x'     => max(-140, min(140, (int)$m['ttd_offset_x'])),
+            'ttd_margin_top'   => max(8, min(80, (int)$m['ttd_margin_top'])),
+            'ttd_space_height' => max(40, min(130, (int)$m['ttd_space_height'])),
+            'ttd_align'        => in_array($m['ttd_align'], ['left', 'center', 'right'], true) ? $m['ttd_align'] : 'left',
+            'ttd_show_date'    => !empty($m['ttd_show_date']),
+            'ttd_prefix_text'  => substr(trim((string)$m['ttd_prefix_text']), 0, 120),
+            'cap_position'     => in_array($m['cap_position'], ['kiri', 'tengah', 'kanan', 'none'], true) ? $m['cap_position'] : 'kiri',
+            'ttd2_prefix'      => substr(trim((string)$m['ttd2_prefix']), 0, 120),
+            'ttd2_jabatan'     => substr(trim((string)$m['ttd2_jabatan']), 0, 120),
+            'ttd2_nama'        => substr(trim((string)$m['ttd2_nama']), 0, 120),
+            'ttd2_niy'         => substr(trim((string)$m['ttd2_niy']), 0, 60),
+        ];
+    }
+
+    public static function getSuratLayout(array $surat): array
+    {
+        self::ensureSchema();
+        $raw = [];
+        if (!empty($surat['custom_layout_json'])) {
+            $decoded = json_decode((string)$surat['custom_layout_json'], true);
+            if (is_array($decoded)) {
+                $raw = $decoded;
+            }
+        } elseif (!empty($surat['template_id'])) {
+            $tpl = self::getTemplateById((int)$surat['template_id']);
+            if ($tpl && !empty($tpl['layout_json'])) {
+                $decoded = json_decode((string)$tpl['layout_json'], true);
+                if (is_array($decoded)) {
+                    $raw = $decoded;
+                }
+            }
+        }
+        return self::normalizeLayoutConfig($raw);
+    }
+
+    public static function getTemplateList(string $scope, bool $onlyActive = false): array
+    {
+        self::ensureSchema();
+        $sql = "
+            SELECT t.*, j.kode_surat, j.nama_jenis
+            FROM `persuratan_template` t
+            LEFT JOIN `persuratan_jenis` j ON j.id = t.jenis_id
+            WHERE t.scope = ?
+        " . ($onlyActive ? " AND t.is_active = 1" : "") . " ORDER BY t.is_active DESC, t.id DESC";
+        $rows = self::db()->findAll($sql, [$scope]);
+        foreach ($rows as &$r) {
+            $r['fields'] = !empty($r['fields_json']) ? (json_decode((string)$r['fields_json'], true) ?: []) : [];
+            $decodedLayout = !empty($r['layout_json']) ? (json_decode((string)$r['layout_json'], true) ?: []) : [];
+            $r['layout'] = self::normalizeLayoutConfig($decodedLayout);
+        }
+        return $rows;
+    }
+
+    public static function getTemplateById(int $id, ?string $scope = null): ?array
+    {
+        self::ensureSchema();
+        $sql = "SELECT t.*, j.kode_surat, j.nama_jenis FROM `persuratan_template` t LEFT JOIN `persuratan_jenis` j ON j.id = t.jenis_id WHERE t.id = ?";
+        $params = [$id];
+        if ($scope !== null) {
+            $sql .= " AND t.scope = ?";
+            $params[] = $scope;
+        }
+        $sql .= " LIMIT 1";
+        $row = self::db()->find($sql, $params);
+        if (!$row) {
+            return null;
+        }
+        $row['fields'] = !empty($row['fields_json']) ? (json_decode((string)$row['fields_json'], true) ?: []) : [];
+        $decodedLayout = !empty($row['layout_json']) ? (json_decode((string)$row['layout_json'], true) ?: []) : [];
+        $row['layout'] = self::normalizeLayoutConfig($decodedLayout);
+        return $row;
+    }
+
+    public static function saveTemplate(string $scope, array $data, ?int $id = null): int
+    {
+        self::ensureSchema();
+        $nama = trim((string)($data['nama_template'] ?? ''));
+        if ($nama === '') {
+            throw new Exception('Nama template surat wajib diisi.');
+        }
+        $isi = trim((string)($data['isi_template'] ?? ''));
+        if ($isi === '') {
+            throw new Exception('Isi redaksi template surat tidak boleh kosong.');
+        }
+
+        $unitNama = trim((string)($data['unit_nama'] ?? '')) ?: null;
+        $jenisId = !empty($data['jenis_id']) ? (int)$data['jenis_id'] : null;
+        $deskripsi = trim((string)($data['deskripsi'] ?? '')) ?: null;
+        $defPerihal = trim((string)($data['default_perihal'] ?? '')) ?: null;
+        $defLampiran = trim((string)($data['default_lampiran'] ?? '')) ?: null;
+        $isActive = !empty($data['is_active']) ? 1 : 0;
+
+        $fieldsRaw = json_decode((string)($data['fields_json'] ?? '[]'), true);
+        $cleanFields = [];
+        $seenKeys = [];
+        if (is_array($fieldsRaw)) {
+            foreach ($fieldsRaw as $f) {
+                if (!is_array($f)) continue;
+                $rawKey = strtolower(preg_replace('/[^a-zA-Z0-9_]+/', '_', trim((string)($f['key'] ?? ''))));
+                $rawKey = trim($rawKey, '_');
+                if ($rawKey === '' || isset($seenKeys[$rawKey])) continue;
+                $seenKeys[$rawKey] = true;
+                $type = in_array($f['type'] ?? '', ['text', 'textarea', 'date', 'select'], true) ? $f['type'] : 'text';
+                $cleanFields[] = [
+                    'key'           => $rawKey,
+                    'label'         => trim((string)($f['label'] ?? '')) ?: ucwords(str_replace('_', ' ', $rawKey)),
+                    'type'          => $type,
+                    'placeholder'   => trim((string)($f['placeholder'] ?? '')),
+                    'default_value' => trim((string)($f['default_value'] ?? '')),
+                    'options'       => trim((string)($f['options'] ?? '')),
+                    'required'      => !empty($f['required']),
+                ];
+            }
+        }
+        $fieldsJson = json_encode($cleanFields, JSON_UNESCAPED_UNICODE);
+
+        $layoutRaw = json_decode((string)($data['layout_json'] ?? '{}'), true);
+        $layoutClean = self::normalizeLayoutConfig(is_array($layoutRaw) ? $layoutRaw : []);
+        $layoutJson = json_encode($layoutClean, JSON_UNESCAPED_UNICODE);
+
+        if ($id && $id > 0) {
+            self::db()->query("
+                UPDATE `persuratan_template` SET
+                    `unit_nama` = ?, `jenis_id` = ?, `nama_template` = ?, `deskripsi` = ?,
+                    `default_perihal` = ?, `default_lampiran` = ?, `isi_template` = ?,
+                    `fields_json` = ?, `layout_json` = ?, `is_active` = ?
+                WHERE `id` = ? AND `scope` = ?
+            ", [
+                $unitNama, $jenisId, $nama, $deskripsi,
+                $defPerihal, $defLampiran, $isi,
+                $fieldsJson, $layoutJson, $isActive,
+                $id, $scope
+            ]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `persuratan_template` (
+                `scope`, `unit_nama`, `jenis_id`, `nama_template`, `deskripsi`,
+                `default_perihal`, `default_lampiran`, `isi_template`, `fields_json`,
+                `layout_json`, `is_active`, `created_by`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ", [
+            $scope, $unitNama, $jenisId, $nama, $deskripsi,
+            $defPerihal, $defLampiran, $isi, $fieldsJson,
+            $layoutJson, $isActive, class_exists('Auth') ? (int)(Auth::id() ?? 0) : null
+        ]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function duplicateTemplate(string $scope, int $id): int
+    {
+        $tpl = self::getTemplateById($id, $scope);
+        if (!$tpl) {
+            throw new Exception('Template tidak ditemukan.');
+        }
+        return self::saveTemplate($scope, [
+            'unit_nama'        => $tpl['unit_nama'],
+            'jenis_id'         => $tpl['jenis_id'],
+            'nama_template'    => $tpl['nama_template'] . ' (Salinan)',
+            'deskripsi'        => $tpl['deskripsi'],
+            'default_perihal'  => $tpl['default_perihal'],
+            'default_lampiran' => $tpl['default_lampiran'],
+            'isi_template'     => $tpl['isi_template'],
+            'fields_json'      => $tpl['fields_json'] ?: '[]',
+            'layout_json'      => $tpl['layout_json'] ?: '{}',
+            'is_active'        => 1,
+        ]);
+    }
+
+    public static function deleteTemplate(string $scope, int $id): bool
+    {
+        self::ensureSchema();
+        self::db()->query("DELETE FROM `persuratan_template` WHERE id = ? AND scope = ?", [$id, $scope]);
+        return true;
+    }
+
+    /**
+     * Render teks isi surat secara aman ke HTML:
+     * - Mendukung tabel biodata / rincian rata titik dua dengan sintaks `Label :: Nilai`
+     * - Mendukung format tebal `**teks**` dan garis bawah `__teks__`
+     */
+    public static function renderBodyHtml(string $text): string
+    {
+        $lines = preg_split("/\r\n|\r|\n/", $text);
+        if ($lines === false) {
+            return nl2br(htmlspecialchars($text));
+        }
+
+        $formatInline = static function (string $s): string {
+            $esc = htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+            $esc = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $esc);
+            $esc = preg_replace('/__(.+?)__/s', '<u>$1</u>', $esc);
+            return $esc;
+        };
+
+        $html = '';
+        $kvBuffer = [];
+        $flushKv = static function () use (&$kvBuffer, &$html, $formatInline): void {
+            if (empty($kvBuffer)) return;
+            $html .= '<table class="surat-kv-table" style="width:100%;border-collapse:collapse;margin:8px 0 10px 18px;">';
+            foreach ($kvBuffer as [$k, $v]) {
+                $html .= '<tr>'
+                       . '<td style="width:170px;vertical-align:top;padding:2px 6px 2px 0;">' . $formatInline($k) . '</td>'
+                       . '<td style="width:14px;vertical-align:top;padding:2px 4px;">:</td>'
+                       . '<td style="vertical-align:top;padding:2px 0;">' . $formatInline($v) . '</td>'
+                       . '</tr>';
+            }
+            $html .= '</table>';
+            $kvBuffer = [];
+        };
+
+        foreach ($lines as $line) {
+            if (strpos($line, '::') !== false) {
+                [$k, $v] = array_map('trim', explode('::', $line, 2));
+                if ($k !== '') {
+                    $kvBuffer[] = [$k, $v];
+                    continue;
+                }
+            }
+            $flushKv();
+            if (trim($line) === '') {
+                $html .= '<div style="height:10px;"></div>';
+            } else {
+                $html .= '<div style="text-align:justify;">' . $formatInline($line) . '</div>';
+            }
+        }
+        $flushKv();
+
+        return $html;
+    }
+
+    private static function seedDefaultTemplates(): void
+    {
+        foreach (['yayasan', 'sekolah'] as $sc) {
+            $cfg = self::db()->find("SELECT templates_seeded FROM `persuratan_pengaturan` WHERE scope = ? LIMIT 1", [$sc]);
+            if ($cfg && (int)($cfg['templates_seeded'] ?? 0) === 1) {
+                continue;
+            }
+            $existingCnt = self::db()->find("SELECT COUNT(*) as c FROM `persuratan_template` WHERE scope = ?", [$sc]);
+            if ((int)($existingCnt['c'] ?? 0) > 0) {
+                self::db()->query("UPDATE `persuratan_pengaturan` SET templates_seeded = 1 WHERE scope = ?", [$sc]);
+                continue;
+            }
+
+            $jenisRows = self::db()->findAll("SELECT id, kode_surat FROM `persuratan_jenis` WHERE scope = ?", [$sc]);
+            $jenisMap = [];
+            foreach ($jenisRows as $jr) {
+                $jenisMap[$jr['kode_surat']] = (int)$jr['id'];
+            }
+
+            $starters = ($sc === 'sekolah') ? [
+                [
+                    'nama_template'    => 'Surat Keterangan Siswa Aktif',
+                    'deskripsi'        => 'Judul tengah + tabel biodata siswa + tanggal & TTD di kanan bawah.',
+                    'jenis_id'         => $jenisMap['KET'] ?? null,
+                    'default_perihal'  => 'Surat Keterangan Siswa Aktif a.n. {{nama_siswa}}',
+                    'default_lampiran' => '-',
+                    'isi_template'     => "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nYang bertanda tangan di bawah ini Kepala {{unit_sekolah}}, menerangkan dengan sesungguhnya bahwa:\n\nNama Lengkap :: **{{nama_siswa}}**\nNIS / NISN :: {{nis_nisn}}\nTempat, Tanggal Lahir :: {{ttl}}\nKelas :: {{kelas}}\nNama Orang Tua / Wali :: {{nama_ortu}}\n\nAdalah benar peserta didik aktif pada {{unit_sekolah}} Tahun Pelajaran {{tahun_pelajaran}} dan berkelakuan baik.\n\nSurat keterangan ini dibuat untuk keperluan **{{keperluan}}**. Demikian untuk dapat dipergunakan sebagaimana mestinya.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.",
+                    'fields' => [
+                        ['key' => 'unit_sekolah', 'label' => 'Nama Unit Sekolah', 'type' => 'text', 'default_value' => 'SDIT Bina Insan Palu', 'required' => true],
+                        ['key' => 'nama_siswa', 'label' => 'Nama Siswa', 'type' => 'text', 'placeholder' => 'Nama lengkap siswa', 'required' => true],
+                        ['key' => 'nis_nisn', 'label' => 'NIS / NISN', 'type' => 'text', 'placeholder' => 'Contoh: 1234 / 0098765432', 'required' => false],
+                        ['key' => 'ttl', 'label' => 'Tempat, Tanggal Lahir', 'type' => 'text', 'placeholder' => 'Palu, 12 Mei 2015', 'required' => false],
+                        ['key' => 'kelas', 'label' => 'Kelas', 'type' => 'text', 'placeholder' => 'Contoh: V (Lima)', 'required' => true],
+                        ['key' => 'nama_ortu', 'label' => 'Nama Orang Tua / Wali', 'type' => 'text', 'placeholder' => 'Nama ayah/ibu/wali', 'required' => false],
+                        ['key' => 'tahun_pelajaran', 'label' => 'Tahun Pelajaran', 'type' => 'text', 'default_value' => '2026/2027', 'required' => true],
+                        ['key' => 'keperluan', 'label' => 'Keperluan Surat', 'type' => 'text', 'placeholder' => 'Contoh: Pengajuan Beasiswa / Mutasi', 'required' => true],
+                    ],
+                    'layout' => [
+                        'header_mode'   => 'judul_tengah',
+                        'judul_surat'   => 'SURAT KETERANGAN',
+                        'show_kepada'   => false,
+                        'ttd_position'  => 'kanan',
+                        'ttd_show_date' => true,
+                        'logo_position' => 'kiri_kanan',
+                    ],
+                ],
+                [
+                    'nama_template'    => 'Surat Tugas Guru / Pegawai',
+                    'deskripsi'        => 'Format Surat Tugas dengan judul tengah dan rincian kegiatan.',
+                    'jenis_id'         => $jenisMap['ST'] ?? null,
+                    'default_perihal'  => 'Surat Tugas {{nama_kegiatan}}',
+                    'default_lampiran' => '-',
+                    'isi_template'     => "Yang bertanda tangan di bawah ini Kepala Sekolah memberikan tugas kepada:\n\nNama Pegawai :: **{{nama_pegawai}}**\nJabatan / Unit :: {{jabatan}}\n\nUntuk melaksanakan tugas mengikuti kegiatan **{{nama_kegiatan}}**, yang insyaAllah akan dilaksanakan pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nWaktu :: {{waktu}}\nTempat :: {{tempat}}\n\nDemikian surat tugas ini dibuat agar dilaksanakan dengan penuh tanggung jawab dan melaporkan hasilnya setelah kegiatan selesai.",
+                    'fields' => [
+                        ['key' => 'nama_pegawai', 'label' => 'Nama Guru / Pegawai', 'type' => 'text', 'placeholder' => 'Bisa lebih dari satu nama', 'required' => true],
+                        ['key' => 'jabatan', 'label' => 'Jabatan / Amanah', 'type' => 'text', 'default_value' => 'Guru Kelas / Bidang Studi', 'required' => true],
+                        ['key' => 'nama_kegiatan', 'label' => 'Nama Kegiatan', 'type' => 'text', 'placeholder' => 'Contoh: Workshop Kurikulum Merdeka', 'required' => true],
+                        ['key' => 'hari_tanggal', 'label' => 'Hari / Tanggal', 'type' => 'text', 'placeholder' => 'Senin, 15 Desember 2026', 'required' => true],
+                        ['key' => 'waktu', 'label' => 'Waktu', 'type' => 'text', 'default_value' => '08.00 WITA – Selesai', 'required' => true],
+                        ['key' => 'tempat', 'label' => 'Tempat Pelaksanaan', 'type' => 'text', 'placeholder' => 'Aula / Lokasi kegiatan', 'required' => true],
+                    ],
+                    'layout' => [
+                        'header_mode'   => 'judul_tengah',
+                        'judul_surat'   => 'SURAT TUGAS',
+                        'show_kepada'   => false,
+                        'ttd_position'  => 'kanan',
+                        'ttd_show_date' => true,
+                        'logo_position' => 'kiri',
+                    ],
+                ],
+                [
+                    'nama_template'    => 'Surat Undangan Resmi',
+                    'deskripsi'        => 'Format surat resmi standar: Nomor kiri, Tanggal kanan atas, Kepada Yth.',
+                    'jenis_id'         => $jenisMap['UND'] ?? null,
+                    'default_perihal'  => 'Undangan {{nama_agenda}}',
+                    'default_lampiran' => '-',
+                    'isi_template'     => "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nPuji syukur ke hadirat Allah SWT atas segala limpahan rahmat dan hidayah-Nya. Sehubungan dengan akan dilaksanakannya kegiatan **{{nama_agenda}}**, kami mengundang Bapak/Ibu untuk berkenan hadir pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nWaktu :: {{waktu}}\nTempat :: {{tempat}}\nAgenda :: {{nama_agenda}}\n\nDemikian undangan ini kami sampaikan. Atas perhatian dan kehadiran Bapak/Ibu kami ucapkan terima kasih.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.",
+                    'fields' => [
+                        ['key' => 'nama_agenda', 'label' => 'Nama Rapat / Agenda', 'type' => 'text', 'placeholder' => 'Contoh: Rapat Evaluasi Semester Ganjil', 'required' => true],
+                        ['key' => 'hari_tanggal', 'label' => 'Hari / Tanggal', 'type' => 'text', 'placeholder' => 'Sabtu, 20 Desember 2026', 'required' => true],
+                        ['key' => 'waktu', 'label' => 'Waktu', 'type' => 'text', 'default_value' => '08.30 WITA – Selesai', 'required' => true],
+                        ['key' => 'tempat', 'label' => 'Tempat', 'type' => 'text', 'placeholder' => 'Ruang Rapat Utama', 'required' => true],
+                    ],
+                    'layout' => [
+                        'header_mode'   => 'resmi_kanan',
+                        'show_kepada'   => true,
+                        'ttd_position'  => 'kanan',
+                        'ttd_show_date' => false,
+                        'logo_position' => 'kiri_kanan',
+                    ],
+                ],
+            ] : [
+                [
+                    'nama_template'    => 'Surat Tugas Yayasan',
+                    'deskripsi'        => 'Format Surat Tugas pengurus Yayasan dengan judul tengah.',
+                    'jenis_id'         => $jenisMap['ST'] ?? null,
+                    'default_perihal'  => 'Surat Tugas {{nama_kegiatan}}',
+                    'default_lampiran' => '-',
+                    'isi_template'     => "Pengurus Yayasan Bina Insan Palu menugaskan kepada:\n\nNama :: **{{nama_pegawai}}**\nJabatan / Unit :: {{jabatan}}\n\nUntuk melaksanakan tugas: **{{nama_kegiatan}}** pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nTempat :: {{tempat}}\n\nDemikian surat tugas ini dibuat untuk dilaksanakan dengan sebaik-baiknya.",
+                    'fields' => [
+                        ['key' => 'nama_pegawai', 'label' => 'Nama Pegawai / Pengurus', 'type' => 'text', 'required' => true],
+                        ['key' => 'jabatan', 'label' => 'Jabatan / Unit', 'type' => 'text', 'required' => true],
+                        ['key' => 'nama_kegiatan', 'label' => 'Uraian Tugas / Kegiatan', 'type' => 'text', 'required' => true],
+                        ['key' => 'hari_tanggal', 'label' => 'Hari / Tanggal', 'type' => 'text', 'required' => true],
+                        ['key' => 'tempat', 'label' => 'Tempat', 'type' => 'text', 'required' => true],
+                    ],
+                    'layout' => [
+                        'header_mode'   => 'judul_tengah',
+                        'judul_surat'   => 'SURAT TUGAS',
+                        'show_kepada'   => false,
+                        'ttd_position'  => 'kanan',
+                        'ttd_show_date' => true,
+                        'logo_position' => 'kiri_kanan',
+                    ],
+                ],
+                [
+                    'nama_template'    => 'Surat Undangan Yayasan (2 TTD)',
+                    'deskripsi'        => 'Contoh layout 2 kolom tanda tangan (Sekretaris & Ketua Yayasan).',
+                    'jenis_id'         => $jenisMap['UND'] ?? null,
+                    'default_perihal'  => 'Undangan {{nama_agenda}}',
+                    'default_lampiran' => '-',
+                    'isi_template'     => "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nDengan hormat, kami mengundang Bapak/Ibu untuk menghadiri **{{nama_agenda}}** yang insyaAllah dilaksanakan pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nWaktu :: {{waktu}}\nTempat :: {{tempat}}\n\nDemikian undangan ini disampaikan. Atas kehadirannya kami ucapkan jazakumullahu khairan.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.",
+                    'fields' => [
+                        ['key' => 'nama_agenda', 'label' => 'Agenda / Kegiatan', 'type' => 'text', 'required' => true],
+                        ['key' => 'hari_tanggal', 'label' => 'Hari / Tanggal', 'type' => 'text', 'required' => true],
+                        ['key' => 'waktu', 'label' => 'Waktu', 'type' => 'text', 'default_value' => '09.00 WITA – Selesai', 'required' => true],
+                        ['key' => 'tempat', 'label' => 'Tempat', 'type' => 'text', 'required' => true],
+                    ],
+                    'layout' => [
+                        'header_mode'   => 'resmi_kanan',
+                        'show_kepada'   => true,
+                        'ttd_position'  => 'dua_kolom',
+                        'ttd2_prefix'   => 'Mengetahui,',
+                        'ttd2_jabatan'  => 'Sekretaris Yayasan',
+                        'ttd2_nama'     => '',
+                        'logo_position' => 'kiri_kanan',
+                    ],
+                ],
+            ];
+
+            foreach ($starters as $st) {
+                try {
+                    self::saveTemplate($sc, [
+                        'jenis_id'         => $st['jenis_id'],
+                        'nama_template'    => $st['nama_template'],
+                        'deskripsi'        => $st['deskripsi'],
+                        'default_perihal'  => $st['default_perihal'],
+                        'default_lampiran' => $st['default_lampiran'],
+                        'isi_template'     => $st['isi_template'],
+                        'fields_json'      => json_encode($st['fields'], JSON_UNESCAPED_UNICODE),
+                        'layout_json'      => json_encode($st['layout'], JSON_UNESCAPED_UNICODE),
+                        'is_active'        => 1,
+                    ]);
+                } catch (Throwable $e) {}
+            }
+
+            self::db()->query("UPDATE `persuratan_pengaturan` SET templates_seeded = 1 WHERE scope = ?", [$sc]);
+        }
     }
 }

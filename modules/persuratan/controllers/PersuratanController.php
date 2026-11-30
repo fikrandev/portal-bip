@@ -38,7 +38,7 @@ class PersuratanController
         PersuratanModel::ensureSchema();
 
         $activeTab = trim((string)($_GET['tab'] ?? 'dashboard'));
-        $allowedTabs = ['dashboard', 'masuk', 'keluar', 'data', 'pengaturan'];
+        $allowedTabs = ['dashboard', 'masuk', 'keluar', 'data', 'template', 'pengaturan'];
         if (!in_array($activeTab, $allowedTabs, true)) {
             $activeTab = 'dashboard';
         }
@@ -60,11 +60,20 @@ class PersuratanController
         ];
 
         $stats = PersuratanModel::getDashboardStats($scope, $tahunAktif);
-        $suratList = ($activeTab === 'dashboard') ? [] : PersuratanModel::getSuratList($scope, $filters);
+        $suratList = in_array($activeTab, ['dashboard', 'template', 'pengaturan'], true)
+            ? []
+            : PersuratanModel::getSuratList($scope, $filters);
         $jenisList = PersuratanModel::getJenisList($scope, false);
         $jenisAktif = PersuratanModel::getJenisList($scope, true);
         $kopList = PersuratanModel::getKopList($scope);
         $tahunList = PersuratanModel::getTahunList($scope);
+        $templateList = PersuratanModel::getTemplateList($scope, false);
+        $templateAktif = array_values(array_filter($templateList, fn($t) => (int)($t['is_active'] ?? 1) === 1));
+        $tplAction = trim((string)($_GET['tpl_action'] ?? ''));
+        $editingTemplate = null;
+        if ($activeTab === 'template' && !empty($_GET['tpl_id'])) {
+            $editingTemplate = PersuratanModel::getTemplateById((int)$_GET['tpl_id'], $scope);
+        }
         $activeKopUnit = trim((string)($_GET['kop_unit'] ?? ($units[0] ?? 'Yayasan')));
         if (!in_array($activeKopUnit, $units, true)) {
             $activeKopUnit = $units[0] ?? 'Yayasan';
@@ -77,6 +86,7 @@ class PersuratanController
                 'masuk'      => 'Surat Masuk',
                 'keluar'     => 'Surat Keluar',
                 'data'       => 'Data Surat',
+                'template'   => 'Template Surat',
                 'pengaturan' => 'Pengaturan Surat',
                 default      => 'Dashboard',
             }]
@@ -144,6 +154,7 @@ class PersuratanController
             exit;
         }
         $kop = PersuratanModel::getKopByUnit($surat['scope'], $surat['unit_nama']);
+        $layout = PersuratanModel::getSuratLayout($surat);
         include BASE_PATH . '/modules/persuratan/views/cetak.php';
     }
 
@@ -341,6 +352,7 @@ class PersuratanController
         }
         $notFound = false;
         $kop = PersuratanModel::getKopByUnit($surat['scope'], $surat['unit_nama']);
+        $layout = PersuratanModel::getSuratLayout($surat);
         include BASE_PATH . '/modules/persuratan/views/approve_public.php';
     }
 
@@ -358,8 +370,55 @@ class PersuratanController
             $surat = PersuratanModel::getSuratByToken($token);
             $notFound = !$surat;
             $kop = $surat ? PersuratanModel::getKopByUnit($surat['scope'], $surat['unit_nama']) : [];
+            $layout = $surat ? PersuratanModel::getSuratLayout($surat) : PersuratanModel::defaultLayoutConfig();
             $errorMsg = $e->getMessage();
             include BASE_PATH . '/modules/persuratan/views/approve_public.php';
         }
+    }
+
+    public static function storeTemplate(): void
+    {
+        CSRF::validate();
+        $scope = self::detectScopeFromRequest();
+        $base = self::baseUrlForScope($scope);
+        $id = !empty($_POST['id']) ? (int)$_POST['id'] : null;
+
+        try {
+            $savedId = PersuratanModel::saveTemplate($scope, $_POST, $id);
+            $redirect = url($base . '?tab=template&tpl_action=edit&tpl_id=' . $savedId);
+            Response::redirect($redirect, 'Template surat keluar berhasil disimpan.', 'success');
+        } catch (Throwable $e) {
+            $redirect = url($base . '?tab=template' . ($id ? '&tpl_action=edit&tpl_id=' . $id : '&tpl_action=create'));
+            Response::redirect($redirect, 'Gagal menyimpan template: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function duplicateTemplate(): void
+    {
+        CSRF::validate();
+        $scope = self::detectScopeFromRequest();
+        $base = self::baseUrlForScope($scope);
+        $id = (int)($_POST['id'] ?? 0);
+
+        try {
+            $newId = PersuratanModel::duplicateTemplate($scope, $id);
+            Response::redirect(url($base . '?tab=template&tpl_action=edit&tpl_id=' . $newId), 'Template berhasil diduplikasi.', 'success');
+        } catch (Throwable $e) {
+            Response::redirect(url($base . '?tab=template'), 'Gagal menduplikasi template: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function deleteTemplate(): void
+    {
+        CSRF::validate();
+        $scope = self::detectScopeFromRequest();
+        $redirect = url(self::baseUrlForScope($scope) . '?tab=template');
+        $id = (int)($_POST['id'] ?? 0);
+
+        if ($id > 0) {
+            PersuratanModel::deleteTemplate($scope, $id);
+            Response::redirect($redirect, 'Template surat berhasil dihapus.', 'success');
+        }
+        Response::redirect($redirect, 'ID template tidak valid.', 'error');
     }
 }
