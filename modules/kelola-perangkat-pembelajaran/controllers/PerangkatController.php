@@ -419,6 +419,7 @@ class PerangkatController
     {
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/kaldik'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/kaldik/detail/{$id}")) { return; }
         
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/kaldik/cetak.php';
@@ -673,6 +674,7 @@ class PerangkatController
     {
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/hes'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/hes/detail/{$id}")) { return; }
         
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/hes/cetak.php';
@@ -958,6 +960,7 @@ class PerangkatController
     {
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/heb'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/heb/detail/{$id}")) { return; }
         
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/heb/cetak.php';
@@ -1540,6 +1543,7 @@ class PerangkatController
         require_once BASE_PATH . '/modules/kelola-perangkat-pembelajaran/models/HariEfektifEngine.php';
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/cpatp'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/cpatp/detail/{$id}")) { return; }
 
         $engine = new HariEfektifEngine();
         $unitProfile = $engine->getUnitProfile($item['unit'] ?? 'SD');
@@ -1619,7 +1623,7 @@ class PerangkatController
 
         self::view('prota/group_create', array_merge($filters, [
             'prosem_groups' => $prosemGroups
-        ]), 'Buat Wadah Grup Program Tahunan (Prota)', [
+        ]), 'Buat Folder Grup Program Tahunan (Prota)', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'Prota', 'url' => url('kelola-perangkat-pembelajaran/prota')],
             ['label' => 'Buat Grup']
@@ -1631,7 +1635,7 @@ class PerangkatController
         if (!CSRF::validate()) { Response::withError(url('kelola-perangkat-pembelajaran/prota'), 'Token CSRF tidak valid.'); return; }
 
         $validator = Validator::make($_POST)
-            ->required('judul', 'Judul Wadah Prota')
+            ->required('judul', 'Judul Folder Prota')
             ->required('unit', 'Unit Sekolah')
             ->required('tahun_akademik_id', 'Tahun Ajaran');
 
@@ -1747,7 +1751,7 @@ class PerangkatController
             'totalPages' => $totalPages,
             'can_approve' => PerangkatModel::canApprove(),
             'currentGuruId' => $currentGuruId
-        ]), 'Detail Wadah Program Tahunan: ' . $group['judul'], [
+        ]), 'Detail Folder Program Tahunan: ' . $group['judul'], [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'Prota', 'url' => url('kelola-perangkat-pembelajaran/prota')],
             ['label' => 'Detail Grup']
@@ -2261,6 +2265,7 @@ class PerangkatController
     {
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/prota'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/prota/detail/{$id}")) { return; }
 
         $unitProfile = self::getUnitProfile($item['unit'] ?? 'SD');
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
@@ -2272,7 +2277,7 @@ class PerangkatController
     {
         $group = PerangkatModel::getById($groupId);
         if (!$group || $group['tipe'] !== 'prota_group') {
-            Response::withError(url('kelola-perangkat-pembelajaran/prota'), 'Wadah grup tidak ditemukan.');
+            Response::withError(url('kelola-perangkat-pembelajaran/prota'), 'Folder grup tidak ditemukan.');
             return;
         }
 
@@ -2284,9 +2289,17 @@ class PerangkatController
             : '';
         $items = $db->findAll("
             SELECT p.* FROM perangkat_pembelajaran p
-            WHERE p.tipe = 'prota' AND p.unit = ? AND p.tahun_akademik_id = ?{$csPersonalCond}
+            WHERE p.tipe = 'prota' AND p.status = 'disetujui' AND p.unit = ? AND p.tahun_akademik_id = ?{$csPersonalCond}
             ORDER BY p.mata_pelajaran ASC, p.tingkat_kelas ASC, p.guru_nama ASC
         ", $csParams);
+
+        if (empty($items)) {
+            Response::withWarning(
+                url("kelola-perangkat-pembelajaran/prota/group/{$groupId}"),
+                'Belum ada dokumen Prota berstatus Disetujui di dalam folder ini untuk dicetak.'
+            );
+            return;
+        }
 
         include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/prota/cetak_semua.php';
         exit;
@@ -2467,7 +2480,7 @@ class PerangkatController
             'totalPages' => $totalPages,
             'can_approve' => PerangkatModel::canApprove(),
             'currentGuruId' => $currentGuruId
-        ]), 'Detail Wadah Program Semester: ' . $group['judul'], [
+        ]), 'Detail Folder Program Semester: ' . $group['judul'], [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'Prosem', 'url' => url('kelola-perangkat-pembelajaran/prosem')],
             ['label' => 'Detail Grup']
@@ -2964,6 +2977,7 @@ class PerangkatController
     {
         $item = PerangkatModel::getById($id);
         if (!$item) { Response::withError(url('kelola-perangkat-pembelajaran/prosem'), 'Data tidak ditemukan.'); return; }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/prosem/detail/{$id}")) { return; }
         
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $unitProfile = self::getUnitProfile($item['unit'] ?? 'SD');
@@ -2988,9 +3002,17 @@ class PerangkatController
             SELECT p.*, ta.nama_tahun 
             FROM perangkat_pembelajaran p
             JOIN tahun_akademik ta ON ta.id = p.tahun_akademik_id
-            WHERE p.tipe = 'prosem' AND p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?{$csPersonalCond}
+            WHERE p.tipe = 'prosem' AND p.status = 'disetujui' AND p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?{$csPersonalCond}
             ORDER BY p.mata_pelajaran ASC, p.tingkat_kelas ASC
         ", $csParams);
+
+        if (empty($items)) {
+            Response::withWarning(
+                url("kelola-perangkat-pembelajaran/prosem/group/{$id}"),
+                'Belum ada dokumen Prosem berstatus Disetujui di dalam folder ini untuk dicetak.'
+            );
+            return;
+        }
 
         $unitProfile = self::getUnitProfile($group['unit']);
         include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/prosem/cetak_semua.php';
@@ -3015,7 +3037,7 @@ class PerangkatController
         Response::withSuccess($redirectUrl, 'Dokumen Program Semester berhasil dihapus.');
     }
 
-    // ── 6. RPP / MODUL AJAR (WADAH GRUP & JSIT TERPADU) ───
+    // ── 6. RPP / MODUL AJAR (FOLDER GRUP & JSIT TERPADU) ───
     public static function rpp(): void
     {
         $filters = self::getCommonFilters();
@@ -3122,7 +3144,7 @@ class PerangkatController
         }
 
         $validator = Validator::make($_POST)
-            ->required('judul', 'Judul Wadah RPP')
+            ->required('judul', 'Judul Folder RPP')
             ->required('unit', 'Unit Satuan Pendidikan')
             ->required('tahun_akademik_id', 'Tahun Ajaran')
             ->required('semester', 'Semester');
@@ -3140,7 +3162,7 @@ class PerangkatController
 
         $kontenJson = [
             'cpatp_group_id' => $cpatpGroupId,
-            'keterangan' => 'Wadah Grup Dokumen RPP / Modul Ajar JSIT'
+            'keterangan' => 'Folder Grup Dokumen RPP / Modul Ajar JSIT'
         ];
 
         $groupData = [
@@ -3168,7 +3190,7 @@ class PerangkatController
             $generatedCount = self::executeGenerateRppFromCpatp($rppGroupId, $cpatpGroupId);
         }
 
-        $msg = "Wadah Grup RPP berhasil dibuat.";
+        $msg = "Folder Grup RPP berhasil dibuat.";
         if ($generatedCount > 0) {
             $msg .= " Berhasil menyusun {$generatedCount} dokumen RPP JSIT dari Grup CP & ATP.";
         }
@@ -3197,7 +3219,7 @@ class PerangkatController
         ", ['%"rpp_group_id":' . $id . '%', $group['unit'], $group['tahun_akademik_id'], $group['semester']]);
 
         PerangkatModel::delete($id);
-        Response::withSuccess(url('kelola-perangkat-pembelajaran/rpp'), 'Wadah Grup RPP beserta seluruh dokumen di dalamnya berhasil dihapus.');
+        Response::withSuccess(url('kelola-perangkat-pembelajaran/rpp'), 'Folder Grup RPP beserta seluruh dokumen di dalamnya berhasil dihapus.');
     }
 
     public static function rppDetailGroup(int $id): void
@@ -3236,10 +3258,10 @@ class PerangkatController
             'konten' => $konten,
             'cpatp_group' => $cpatpGroup,
             'items' => $items
-        ]), 'Detail Wadah RPP / Modul Ajar', [
+        ]), 'Detail Folder RPP / Modul Ajar', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'RPP & Modul Ajar', 'url' => url('kelola-perangkat-pembelajaran/rpp')],
-            ['label' => 'Detail Wadah Grup']
+            ['label' => 'Detail Folder Grup']
         ]);
     }
 
@@ -3274,7 +3296,7 @@ class PerangkatController
         }
 
         if (!$cpatpGroupId) {
-            Response::withError(url("kelola-perangkat-pembelajaran/rpp/group/{$id}"), 'Wadah RPP ini belum ditautkan dengan Grup CP & ATP.');
+            Response::withError(url("kelola-perangkat-pembelajaran/rpp/group/{$id}"), 'Folder RPP ini belum ditautkan dengan Grup CP & ATP.');
             return;
         }
 
@@ -3835,6 +3857,7 @@ class PerangkatController
             Response::withError(url('kelola-perangkat-pembelajaran/rpp'), 'Data tidak ditemukan.'); 
             return; 
         }
+        if (!self::ensureApprovedForPrint($item, "kelola-perangkat-pembelajaran/rpp/detail/{$id}")) { return; }
         
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $unitProfile = self::getUnitProfile($item['unit'] ?? 'SD');
@@ -3883,10 +3906,19 @@ class PerangkatController
             LEFT JOIN tahun_akademik ta ON ta.id = p.tahun_akademik_id
             LEFT JOIN users u ON p.approved_by = u.id
             WHERE p.tipe = 'rpp' 
+              AND p.status = 'disetujui'
               AND (p.konten_json LIKE ? OR (p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?))
               {$csRppPersonalCond}
             ORDER BY p.guru_nama ASC, p.mata_pelajaran ASC, p.id ASC
         ", $csRppParams);
+
+        if (empty($items)) {
+            Response::withWarning(
+                url("kelola-perangkat-pembelajaran/rpp/group/{$id}"),
+                'Belum ada dokumen RPP berstatus Disetujui di dalam folder ini untuk dicetak.'
+            );
+            return;
+        }
 
         $unitProfile = self::getUnitProfile($group['unit'] ?? 'SD');
 
@@ -3983,6 +4015,115 @@ class PerangkatController
         ]);
     }
 
+    /**
+     * Pastikan dokumen sudah disetujui sebelum boleh dicetak
+     */
+    private static function ensureApprovedForPrint(array $item, string $redirectPath): bool
+    {
+        if (($item['status'] ?? '') === 'disetujui') {
+            return true;
+        }
+        $statusMap = [
+            'draft'    => 'Draft',
+            'diajukan' => 'Menunggu Review',
+            'ditolak'  => 'Perlu Revisi / Ditolak',
+        ];
+        $stLabel = $statusMap[$item['status'] ?? 'draft'] ?? ucfirst((string)($item['status'] ?? 'Draft'));
+        Response::withWarning(
+            url($redirectPath),
+            "Dokumen \"{$item['judul']}\" belum dapat dicetak karena masih berstatus {$stLabel}. Ajukan dan tunggu persetujuan terlebih dahulu."
+        );
+        return false;
+    }
+
+    /**
+     * Kirim notifikasi push real-time ke Portal Web & Portal Mobile penyusun terkait hasil verifikasi
+     */
+    private static function notifyDocumentDecision(int $perangkatId, string $decision, string $catatan = ''): void
+    {
+        try {
+            $item = PerangkatModel::getById($perangkatId);
+            if (!$item) {
+                return;
+            }
+
+            $db = Database::getInstance();
+            $targetUserIds = [];
+            $targetPegawaiIds = [];
+
+            if (!empty($item['created_by'])) {
+                $targetUserIds[] = (int)$item['created_by'];
+            }
+            if (!empty($item['guru_id'])) {
+                $pid = (int)$item['guru_id'];
+                $targetPegawaiIds[] = $pid;
+                try {
+                    $peg = $db->find("SELECT email, nama FROM pegawai WHERE id = ? LIMIT 1", [$pid]);
+                    if ($peg) {
+                        if (!empty($peg['email'])) {
+                            $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND is_active = 1", [trim((string)$peg['email'])]);
+                            foreach ($uRows as $ur) {
+                                $targetUserIds[] = (int)$ur['id'];
+                            }
+                        }
+                        if (!empty($peg['nama'])) {
+                            $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(full_name) = LOWER(?) AND is_active = 1", [trim((string)$peg['nama'])]);
+                            foreach ($uRows as $ur) {
+                                $targetUserIds[] = (int)$ur['id'];
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {}
+            }
+
+            if (empty($targetUserIds) && empty($targetPegawaiIds)) {
+                return;
+            }
+
+            $tipeMap = [
+                'kaldik' => 'Kalender Pendidikan',
+                'hes'    => 'Hari Efektif Sekolah',
+                'heb'    => 'Hari Efektif Belajar',
+                'cpatp'  => 'CP & ATP',
+                'prota'  => 'Program Tahunan (Prota)',
+                'prosem' => 'Program Semester (Prosem)',
+                'rpp'    => 'RPP / Modul Ajar',
+            ];
+            $tipeLabel = $tipeMap[$item['tipe'] ?? ''] ?? 'Perangkat Pembelajaran';
+            $judulDoc = trim((string)($item['judul'] ?? 'Dokumen'));
+            $approverName = class_exists('Auth') ? (Auth::name() ?: 'Tim Kurikulum / Verifikator') : 'Tim Kurikulum / Verifikator';
+            $detailUrl = "kelola-perangkat-pembelajaran/{$item['tipe']}/detail/{$perangkatId}";
+
+            if ($decision === 'disetujui') {
+                $notifTitle = "✅ {$tipeLabel} Disetujui";
+                $notifBody = "Dokumen \"{$judulDoc}\" telah disetujui oleh {$approverName} dan siap dicetak.";
+                $prioritas = 'success';
+            } elseif ($decision === 'revisi') {
+                $notifTitle = "📝 {$tipeLabel} Perlu Revisi";
+                $notifBody = "Dokumen \"{$judulDoc}\" dikembalikan untuk revisi oleh {$approverName}" . ($catatan !== '' ? ": {$catatan}" : '.');
+                $prioritas = 'warning';
+            } else {
+                $notifTitle = "❌ {$tipeLabel} Ditolak";
+                $notifBody = "Dokumen \"{$judulDoc}\" ditolak oleh {$approverName}" . ($catatan !== '' ? ": {$catatan}" : '.');
+                $prioritas = 'urgent';
+            }
+
+            require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            PusatNotifikasiModel::sendPersonalNotification($targetUserIds, $targetPegawaiIds, [
+                'judul'           => $notifTitle,
+                'pesan'           => $notifBody,
+                'link_url'        => '/' . ltrim($detailUrl, '/'),
+                'link_label'      => 'Lihat Dokumen',
+                'prioritas'       => $prioritas,
+                'topic'           => 'perangkat_approval_' . $decision,
+                'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                'created_by_name' => $approverName,
+            ]);
+        } catch (\Throwable $e) {
+            error_log('notifyDocumentDecision error: ' . $e->getMessage());
+        }
+    }
+
     public static function approve(int $id): void
     {
         if (!CSRF::validate()) { Response::withError(url('kelola-perangkat-pembelajaran/verifikasi'), 'Token CSRF tidak valid.'); return; }
@@ -3992,10 +4133,11 @@ class PerangkatController
         }
 
         $catatan = trim($_POST['catatan'] ?? 'Dokumen telah diperiksa dan disetujui.');
-        PerangkatModel::updateStatus($id, 'disetujui', $catatan, Auth::id(), Auth::name());
+        PerangkatModel::updateStatus($id, 'disetujui', $catatan, Auth::id(), Auth::name(), 'setujui');
+        self::notifyDocumentDecision($id, 'disetujui', $catatan);
 
         $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran/verifikasi');
-        Response::withSuccess($referer, 'Dokumen berhasil disetujui.');
+        Response::withSuccess($referer, 'Dokumen berhasil disetujui & notifikasi terkirim ke penyusun.');
     }
 
     public static function reject(int $id): void
@@ -4006,15 +4148,23 @@ class PerangkatController
             return;
         }
 
+        $keputusan = strtolower(trim((string)($_POST['keputusan'] ?? 'revisi')));
+        $aksi = ($keputusan === 'tolak') ? 'tolak' : 'revisi';
         $catatan = trim($_POST['catatan_revisi'] ?? $_POST['catatan'] ?? '');
         if (empty($catatan)) {
-            $catatan = 'Mohon periksa kembali dan lakukan perbaikan sesuai arahan kurikulum.';
+            $catatan = ($aksi === 'tolak')
+                ? 'Pengajuan dokumen ditolak. Silakan perbaiki atau susun ulang sesuai ketentuan.'
+                : 'Mohon periksa kembali dan lakukan perbaikan sesuai arahan verifikator.';
         }
 
-        PerangkatModel::updateStatus($id, 'ditolak', $catatan, Auth::id(), Auth::name());
+        PerangkatModel::updateStatus($id, 'ditolak', $catatan, Auth::id(), Auth::name(), $aksi);
+        self::notifyDocumentDecision($id, $aksi, $catatan);
 
         $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran/verifikasi');
-        Response::withWarning($referer, 'Dokumen ditolak / diminta perbaikan.');
+        $msg = ($aksi === 'tolak')
+            ? 'Dokumen ditolak & notifikasi terkirim ke penyusun.'
+            : 'Dokumen dikembalikan untuk revisi & notifikasi terkirim ke penyusun.';
+        Response::withWarning($referer, $msg);
     }
 
     public static function submitReview(int $id): void

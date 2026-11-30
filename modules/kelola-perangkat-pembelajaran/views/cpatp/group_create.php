@@ -1,6 +1,6 @@
 <?php
 /**
- * Buat Grup CP & ATP (Wadah)
+ * Buat Grup CP & ATP (Folder)
  */
 $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
 ?>
@@ -8,7 +8,7 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight">Buat Grup CP & ATP</h1>
-            <p class="text-xs sm:text-sm text-slate-500">Buat wadah grup dokumen berdasarkan unit (tanpa guru pengampu spesifik)</p>
+            <p class="text-xs sm:text-sm text-slate-500">Buat folder grup dokumen berdasarkan unit (tanpa guru pengampu spesifik)</p>
         </div>
         <a href="<?= url('kelola-perangkat-pembelajaran/cpatp') ?>" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors">
             &larr; Kembali

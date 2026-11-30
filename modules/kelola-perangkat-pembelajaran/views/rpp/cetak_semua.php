@@ -160,7 +160,7 @@
 
     <?php if (empty($items)): ?>
         <div class="rpp-container" style="text-align: center; padding: 40px;">
-            <p>Tidak ada dokumen RPP yang ditemukan dalam wadah grup ini.</p>
+            <p>Tidak ada dokumen RPP yang ditemukan dalam folder grup ini.</p>
         </div>
     <?php else: ?>
         <?php foreach ($items as $item): 

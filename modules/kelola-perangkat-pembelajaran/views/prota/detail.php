@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Prota - Detail View
  * Menampilkan Matriks Program Tahunan Persis Sesuai Format Kurikulum Merdeka
@@ -75,16 +75,22 @@ if (!isset($unitProfile) || empty($unitProfile)) {
         <!-- 3 Tombol Aksi di Bawah Tulisan Judul & Penyusun (Sebelah Kanan Ujung) -->
         <div class="flex items-center justify-end gap-2.5 pt-1 flex-wrap">
             <a href="<?= $targetGroupId ? url("kelola-perangkat-pembelajaran/prota/group/{$targetGroupId}") : url('kelola-perangkat-pembelajaran/prota') ?>" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors inline-flex items-center gap-1.5 shadow-sm">
-                <span>&larr;</span> Kembali ke Wadah
+                <span>&larr;</span> Kembali ke Folder
             </a>
             <a href="<?= url("kelola-perangkat-pembelajaran/prota/edit/{$item['id']}") ?>" class="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 font-bold rounded-xl text-xs border border-amber-200 transition-colors inline-flex items-center gap-1.5 shadow-sm">
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" /></svg>
                 <span>Edit Prota</span>
             </a>
+            <?php if (($item['status'] ?? '') === 'disetujui'): ?>
             <a href="<?= url("kelola-perangkat-pembelajaran/prota/cetak/{$item['id']}") ?>" target="_blank" class="inline-flex items-center gap-2 px-5 py-2 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl text-xs shadow-md shadow-primary-500/20 transition-all">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
                 <span>Cetak Landscape A4</span>
             </a>
+            <?php else: ?>
+            <span class="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 text-slate-400 font-bold rounded-xl text-xs border border-slate-200 cursor-not-allowed" title="Dokumen harus disetujui sebelum dapat dicetak">
+                🔒 Belum Disetujui
+            </span>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -268,4 +274,6 @@ if (!isset($unitProfile) || empty($unitProfile)) {
             </table>
         </div>
     </div>
+
+    <?php include MODULES_PATH . '/kelola-perangkat-pembelajaran/views/partials/approval_panel.php'; ?>
 </div>

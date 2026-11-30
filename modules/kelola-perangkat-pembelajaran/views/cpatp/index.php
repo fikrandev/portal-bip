@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * CP & ATP - List View
  * Capaian Pembelajaran & Alur Tujuan Pembelajaran
@@ -118,7 +118,7 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
                     <tr>
                         <th class="py-3.5 px-4 w-12 text-center">No</th>
                         <th class="py-3.5 px-4">Unit / Fase</th>
-                        <th class="py-3.5 px-4">Judul Dokumen / Wadah</th>
+                        <th class="py-3.5 px-4">Judul Dokumen / Folder</th>
                         <th class="py-3.5 px-4">Tahun Ajaran & Smt</th>
                         <th class="py-3.5 px-4 text-center">Status</th>
                         <th class="py-3.5 px-4 text-right">Aksi</th>
@@ -165,7 +165,7 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
                                         </a>
                                     </div>
                                     <div class="text-[11px] font-semibold text-slate-500 mt-0.5">
-                                        Wadah Dokumen
+                                        Folder Dokumen
                                     </div>
                                 </td>
                                 <td class="py-3.5 px-4">
@@ -173,7 +173,7 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
                                     <div class="text-[11px] text-slate-500">Semester <?= e($row['semester']) ?></div>
                                 </td>
                                 <td class="py-3.5 px-4 text-center">
-                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Wadah Dokumen</span>
+                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Folder Dokumen</span>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
                                     <div class="flex items-center justify-end gap-1.5">

@@ -578,7 +578,7 @@ class PerangkatModel
     /**
      * Update status (Approval / Reject / Submit / Draft)
      */
-    public static function updateStatus(int $id, string $status, ?string $catatan = null, ?int $userId = null, ?string $userNama = null): bool
+    public static function updateStatus(int $id, string $status, ?string $catatan = null, ?int $userId = null, ?string $userNama = null, ?string $aksiOverride = null): bool
     {
         self::ensureTables();
         $db = Database::getInstance();
@@ -606,7 +606,7 @@ class PerangkatModel
             'disetujui' => 'setujui',
             'ditolak' => 'tolak'
         ];
-        $aksi = $aksiMap[$status] ?? 'revisi';
+        $aksi = $aksiOverride ?: ($aksiMap[$status] ?? 'revisi');
 
         self::addLog($id, $userId, $userNama, $aksi, $catatan);
         return true;

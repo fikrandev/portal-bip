@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Prosem - Cetak Semua Dokumen dalam Grup (A4 Landscape Multi-Page)
  */
@@ -140,7 +140,7 @@ $unitProfile = $unitProfile ?? [
     <div class="screen-wrapper">
         <?php if (empty($items)): ?>
             <div class="page-sheet text-center py-12">
-                <p class="text-base font-bold text-slate-500">Tidak ada dokumen Program Semester di dalam wadah ini untuk dicetak.</p>
+                <p class="text-base font-bold text-slate-500">Tidak ada dokumen Program Semester di dalam folder ini untuk dicetak.</p>
             </div>
         <?php else: ?>
             <?php foreach ($items as $item): ?>

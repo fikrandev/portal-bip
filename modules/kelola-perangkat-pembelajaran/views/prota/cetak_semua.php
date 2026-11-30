@@ -1,6 +1,6 @@
 <?php
 /**
- * Prota - Cetak Semua Dokumen dalam Wadah Grup (A4 Landscape Multi-Page)
+ * Prota - Cetak Semua Dokumen dalam Folder Grup (A4 Landscape Multi-Page)
  * Kop mengikuti format resmi Prosem (Header Box Logo + Mapel + Info Pengajar)
  * Format Matriks Kurikulum Merdeka (NO, TP, ATP, JML JP, SMT)
  */
@@ -151,7 +151,7 @@ $namaSekolah = $unitProfile['nama'] ?? 'BINA INSAN PALU';
     <div class="screen-wrapper">
         <?php if (empty($items)): ?>
             <div class="page-sheet text-center py-12">
-                <p class="text-base font-bold text-slate-500">Tidak ada dokumen Program Tahunan (Prota) di dalam wadah ini untuk dicetak.</p>
+                <p class="text-base font-bold text-slate-500">Tidak ada dokumen Program Tahunan (Prota) di dalam folder ini untuk dicetak.</p>
             </div>
         <?php else: ?>
             <?php foreach ($items as $item): ?>

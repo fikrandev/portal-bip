@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Detail Grup CP & ATP
  */
@@ -7,7 +7,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight">
-                <?= e($group['judul'] ?: 'Detail Wadah CP & ATP') ?>
+                <?= e($group['judul'] ?: 'Detail Folder CP & ATP') ?>
             </h1>
             <p class="text-xs sm:text-sm text-slate-500 mt-1">
                 Kumpulan elemen CP dan ATP untuk Unit <strong><?= e($group['unit']) ?></strong>
@@ -30,7 +30,7 @@
     <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
-                <p class="text-[11px] font-bold text-slate-400 uppercase mb-1">Judul Wadah</p>
+                <p class="text-[11px] font-bold text-slate-400 uppercase mb-1">Judul Folder</p>
                 <p class="font-bold text-slate-800 text-sm"><?= e($group['judul'] ?: 'Kumpulan CP ATP') ?></p>
             </div>
             <div>
@@ -125,9 +125,13 @@
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$row['id']}") ?>" title="Edit Data" class="p-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
                                         </a>
+                                        <?php if (($row['status'] ?? '') === 'disetujui'): ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/cetak/{$row['id']}") ?>" target="_blank" title="Cetak Dokumen" class="p-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-700 transition-colors">
-                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
+                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
                                         </a>
+                                        <?php else: ?>
+                                        <span class="p-1.5 rounded-xl bg-slate-100 text-slate-400 cursor-not-allowed" title="Menunggu persetujuan sebelum dapat dicetak">🔒</span>
+                                        <?php endif; ?>
                                         <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/cpatp/delete/{$row['id']}") ?>" onsubmit="return confirm('Hapus dokumen ini?');" class="inline">
                                             <?= CSRF::field() ?>
                                             <button type="submit" title="Hapus Data" class="p-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 transition-colors">

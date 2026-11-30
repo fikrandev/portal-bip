@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * CP & ATP - Detail View
  * Format 5 Kolom: Elemen, Capaian Pembelajaran, Tujuan Pembelajaran, KKTP, Bulan
@@ -28,10 +28,24 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
+            <?php if (($item['status'] ?? '') === 'disetujui'): ?>
             <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/cetak/{$item['id']}") ?>" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-md shadow-sky-500/20 transition-all">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
-                Cetak CP & ATP
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
+                Cetak CP &amp; ATP
             </a>
+            <?php else: ?>
+            <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-slate-100 text-slate-400 font-bold text-xs border border-slate-200 cursor-not-allowed" title="Dokumen harus disetujui sebelum dapat dicetak">
+                🔒 Belum Disetujui
+            </span>
+            <?php endif; ?>
+            <?php if (in_array($item['status'] ?? 'draft', ['draft', 'ditolak'], true)): ?>
+            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$item['id']}") ?>" class="inline">
+                <?= CSRF::field() ?>
+                <button type="submit" onclick="return confirm('Ajukan dokumen CP & ATP ini untuk diverifikasi?')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md transition-all">
+                    📤 Ajukan Verifikasi
+                </button>
+            </form>
+            <?php endif; ?>
             <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$item['id']}") ?>" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-md transition-all">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
                 Edit Dokumen
@@ -118,13 +132,13 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
     </div>
 
     <!-- History Log & Verifikasi Box (Untuk Kepala Sekolah / Kurikulum) -->
-    <?php if ($can_approve && $item['status'] === 'diajukan'): ?>
+    <?php if ($can_approve && in_array($item['status'] ?? '', ['diajukan', 'draft'], true)): ?>
         <div class="bg-white rounded-3xl p-6 border-2 border-indigo-200 shadow-md space-y-4">
             <h2 class="text-sm font-bold text-indigo-900 uppercase tracking-wider flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
                 Persetujuan & Verifikasi Dokumen
             </h2>
-            <p class="text-xs text-slate-600">Sebagai Verifikator / Kepala Sekolah, Anda dapat menyetujui atau meminta revisi atas dokumen CP & ATP ini.</p>
+            <p class="text-xs text-slate-600">Sebagai Verifikator / Kepala Sekolah, Anda dapat menyetujui, meminta revisi, atau menolak dokumen CP & ATP ini.</p>
             
             <div class="flex items-center gap-3 pt-2">
                 <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/approve/{$item['id']}") ?>">
@@ -135,16 +149,20 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
                 </form>
 
                 <button type="button" onclick="document.getElementById('reject-box').classList.toggle('hidden')" class="px-5 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-md shadow-rose-500/20 transition-all">
-                    ✕ Minta Revisi
+                    ✕ Revisi / Tolak
                 </button>
             </div>
 
             <div id="reject-box" class="hidden pt-3">
                 <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/reject/{$item['id']}") ?>" class="space-y-3">
                     <?= CSRF::field() ?>
-                    <textarea name="catatan_revisi" rows="2" required placeholder="Tuliskan catatan perbaikan atau revisi..." class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"></textarea>
+                    <select name="keputusan" class="w-full sm:w-64 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50">
+                        <option value="revisi">📝 Perlu Revisi</option>
+                        <option value="tolak">❌ Tolak Pengajuan</option>
+                    </select>
+                    <textarea name="catatan_revisi" rows="2" required placeholder="Tuliskan catatan perbaikan atau alasan penolakan..." class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"></textarea>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs transition-colors">
-                        Kirim Catatan Revisi
+                        Kirim Keputusan &amp; Notifikasi
                     </button>
                 </form>
             </div>

@@ -594,6 +594,12 @@ class PusatNotifikasiModel
                     return false;
                 }
                 break;
+            case 'users':
+                $targetUsers = array_values(array_filter(array_map('intval', explode(',', (string)($notif['target_role_ids'] ?? '')))));
+                if (empty($targetUsers) || !in_array((int)($profile['user_id'] ?? 0), $targetUsers, true)) {
+                    return false;
+                }
+                break;
             default:
                 break;
         }
@@ -1102,6 +1108,105 @@ class PusatNotifikasiModel
             'total_devices' => $totalDevices,
             'message'       => "Notifikasi berhasil dikirim ke {$targets['total_users']} akun target"
                 . ($pushSent > 0 ? " (Web Push real-time terkirim ke {$pushSent} perangkat)." : ' (tampil instan di aplikasi saat dibuka/aktif).'),
+        ];
+    }
+
+    /**
+     * Kirim notifikasi personal real-time (Portal Web + Portal Mobile + Inbox) ke user/pegawai tertentu
+     */
+    public static function sendPersonalNotification(array $userIds, array $pegawaiIds, array $data): array
+    {
+        self::ensureSchema();
+        $uIds = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn($v) => $v > 0)));
+        $pIds = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+
+        if (empty($uIds) && empty($pIds)) {
+            return ['success' => false, 'push_sent' => 0, 'message' => 'Tidak ada penerima target.'];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $judul = mb_substr(trim((string)($data['judul'] ?? 'Pemberitahuan Portal BIP')), 0, 180);
+        $pesan = trim((string)($data['pesan'] ?? ''));
+        $rawLink = trim((string)($data['link_url'] ?? ''));
+        $linkLabel = trim((string)($data['link_label'] ?? 'Buka Dokumen')) ?: 'Buka Dokumen';
+        $prioritas = in_array($data['prioritas'] ?? 'info', ['info', 'success', 'warning', 'urgent'], true)
+            ? $data['prioritas']
+            : 'info';
+        $topic = trim((string)($data['topic'] ?? 'personal_notif'));
+
+        $notifId = 0;
+        if (!empty($uIds)) {
+            try {
+                $notifId = (int)self::db()->insert('pusat_notifikasi', [
+                    'judul'                => $judul,
+                    'pesan'                => $pesan,
+                    'link_url'             => $rawLink !== '' ? $rawLink : null,
+                    'link_label'           => $linkLabel,
+                    'tipe'                 => 'push',
+                    'prioritas'            => $prioritas,
+                    'target_platform'      => 'both',
+                    'target_jenis_akun'    => 'users',
+                    'target_role_ids'      => implode(',', $uIds),
+                    'target_units'         => 'ALL',
+                    'popup_interval_menit' => 5,
+                    'pakai_suara'          => 1,
+                    'status'               => 'aktif',
+                    'mulai_at'             => $now,
+                    'sent_at'              => $now,
+                    'sent_count'           => count($uIds),
+                    'created_by'           => !empty($data['created_by']) ? (int)$data['created_by'] : null,
+                    'created_by_name'      => trim((string)($data['created_by_name'] ?? 'Sistem')) ?: 'Sistem',
+                ]);
+            } catch (\Throwable $e) {
+                error_log('sendPersonalNotification insert error: ' . $e->getMessage());
+            }
+        }
+
+        $targetLink = $rawLink;
+        if ($targetLink === '') {
+            $targetLink = function_exists('url') ? url('dashboard') : '/dashboard';
+        } elseif (!preg_match('#^https?://#i', $targetLink) && function_exists('url')) {
+            $targetLink = url(ltrim($targetLink, '/'));
+        }
+
+        $pushSent = 0;
+        $pushFailed = 0;
+        try {
+            require_once BASE_PATH . '/core/WebPushService.php';
+            $payload = [
+                'title'       => $judul,
+                'body'        => $pesan,
+                'url'         => $targetLink,
+                'tag'         => $notifId > 0 ? ('pusat-notif-' . $notifId) : ($topic . '-' . time()),
+                'notif_id'    => $notifId,
+                'sent_at'     => $now,
+                'platform'    => 'both',
+                'tipe'        => 'push',
+                'pakai_suara' => true,
+                'icon'        => self::getSystemLogoUrl(),
+                'badge'       => self::getSystemBadgeUrl(),
+            ];
+            $pushRes = WebPushService::sendBroadcastToTargets($uIds, $pIds, $payload, [
+                'topic'      => $topic,
+                'tanggal'    => date('Y-m-d'),
+                'slot_waktu' => date('H:i'),
+                'created_by' => $data['created_by'] ?? null,
+            ]);
+            $pushSent = (int)($pushRes['sent'] ?? 0);
+            $pushFailed = (int)($pushRes['failed'] ?? 0);
+            if ($notifId > 0 && $pushSent > 0) {
+                self::db()->update('pusat_notifikasi', ['push_device_sent' => $pushSent], 'id = ?', [$notifId]);
+            }
+        } catch (\Throwable $e) {
+            error_log('sendPersonalNotification push error: ' . $e->getMessage());
+        }
+
+        return [
+            'success'     => true,
+            'notif_id'    => $notifId,
+            'sent_users'  => count($uIds),
+            'push_sent'   => $pushSent,
+            'push_failed' => $pushFailed,
         ];
     }
 

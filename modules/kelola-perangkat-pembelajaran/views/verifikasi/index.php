@@ -174,21 +174,28 @@ $currentTipe = $filter_tipe ?? ($_GET['tipe'] ?? 'semua');
                                             Periksa
                                         </a>
 
-                                        <?php if ($row['status'] === 'diajukan'): ?>
+                                        <?php if ($row['status'] === 'diajukan' || $row['status'] === 'draft'): ?>
                                             <!-- Approve Button -->
                                             <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/approve/{$row['id']}") ?>" class="inline">
                                                 <?= CSRF::field() ?>
                                                 <input type="hidden" name="catatan" value="Disetujui dari Pusat Approval.">
-                                                <button type="submit" onclick="return confirm('Setujui dokumen <?= addslashes(e($row['judul'])) ?>?')" class="px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center gap-1">
+                                                <button type="submit" onclick="return confirm('Setujui dokumen <?= addslashes(e($row['judul'])) ?>? Notifikasi akan dikirim ke penyusun.')" class="px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center gap-1">
                                                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
                                                     Setujui
                                                 </button>
                                             </form>
 
-                                            <!-- Reject Trigger -->
-                                            <button type="button" onclick="bukaModalTolak(<?= $row['id'] ?>, '<?= addslashes(e($row['judul'])) ?>')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors">
+                                            <!-- Revisi / Tolak Triggers -->
+                                            <button type="button" onclick="bukaModalTolak(<?= $row['id'] ?>, '<?= addslashes(e($row['judul'])) ?>', 'revisi')" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition-colors">
+                                                Revisi
+                                            </button>
+                                            <button type="button" onclick="bukaModalTolak(<?= $row['id'] ?>, '<?= addslashes(e($row['judul'])) ?>', 'tolak')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors">
                                                 Tolak
                                             </button>
+                                        <?php elseif ($row['status'] === 'disetujui'): ?>
+                                            <a href="<?= url("kelola-perangkat-pembelajaran/{$row['tipe']}/cetak/{$row['id']}") ?>" target="_blank" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs transition-colors">
+                                                🖨️ Cetak
+                                            </a>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -216,22 +223,29 @@ $currentTipe = $filter_tipe ?? ($_GET['tipe'] ?? 'semua');
     </div>
 </div>
 
-<!-- Modal Tolak Dokumen -->
+<!-- Modal Tolak / Revisi Dokumen -->
 <div id="modal-reject-hub" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
-        <h3 class="text-base font-bold text-slate-800">Catatan Perbaikan / Tolak Pengajuan</h3>
+        <h3 id="reject-modal-heading" class="text-base font-bold text-slate-800">Catatan Revisi / Penolakan Pengajuan</h3>
         <p class="text-xs text-slate-500" id="reject-modal-doc-title"></p>
         
         <form id="form-reject-hub" method="POST" action="" class="space-y-4">
             <?= CSRF::field() ?>
-            <textarea name="catatan_revisi" rows="4" required placeholder="Tuliskan catatan perbaikan atau instruksi revisi untuk guru penyusun..." class="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-rose-500 focus:outline-none bg-slate-50"></textarea>
+            <div>
+                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Tindakan Keputusan</label>
+                <select id="reject-modal-keputusan" name="keputusan" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <option value="revisi">📝 Perlu Revisi (Kembalikan untuk perbaikan)</option>
+                    <option value="tolak">❌ Tolak Pengajuan</option>
+                </select>
+            </div>
+            <textarea name="catatan_revisi" rows="4" required placeholder="Tuliskan catatan perbaikan atau alasan penolakan untuk guru penyusun..." class="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-rose-500 focus:outline-none bg-slate-50"></textarea>
             
             <div class="flex items-center justify-end gap-2 pt-2">
                 <button type="button" onclick="document.getElementById('modal-reject-hub').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
                     Batal
                 </button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors">
-                    Kirim Catatan & Tolak
+                <button id="reject-modal-submit" type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors">
+                    Kirim &amp; Notifikasi Guru
                 </button>
             </div>
         </form>
@@ -239,13 +253,21 @@ $currentTipe = $filter_tipe ?? ($_GET['tipe'] ?? 'semua');
 </div>
 
 <script>
-function bukaModalTolak(id, judul) {
+function bukaModalTolak(id, judul, mode = 'revisi') {
     const modal = document.getElementById('modal-reject-hub');
     const form = document.getElementById('form-reject-hub');
     const titleSpan = document.getElementById('reject-modal-doc-title');
+    const keputusanSel = document.getElementById('reject-modal-keputusan');
+    const heading = document.getElementById('reject-modal-heading');
 
     form.action = '<?= url('kelola-perangkat-pembelajaran/reject/') ?>' + id;
     titleSpan.innerText = 'Dokumen: ' + judul;
+    if (keputusanSel) {
+        keputusanSel.value = (mode === 'tolak') ? 'tolak' : 'revisi';
+    }
+    if (heading) {
+        heading.innerText = (mode === 'tolak') ? 'Tolak Pengajuan Dokumen' : 'Kembalikan untuk Revisi';
+    }
     modal.classList.remove('hidden');
 }
 </script>

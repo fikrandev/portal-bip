@@ -1,6 +1,6 @@
-﻿<?php
+<?php
 /**
- * Prota - Index View with Wadah Grup & Filter Unit
+ * Prota - Index View with Folder Grup & Filter Unit
  */
 ?>
 <div class="space-y-6">
@@ -9,7 +9,7 @@
         <div>
             <div class="flex items-center gap-2">
                 <span class="px-3 py-1 rounded-xl text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    Wadah Dokumen Program Tahunan
+                    Folder Dokumen Program Tahunan
                 </span>
             </div>
             <h1 class="text-xl sm:text-2xl font-bold text-slate-800 tracking-tight mt-1.5">Program Tahunan (Prota)</h1>
@@ -66,7 +66,7 @@
             <div>
                 <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Pencarian</label>
                 <div class="flex items-center gap-2">
-                    <input type="text" name="search" value="<?= e($search) ?>" placeholder="Cari judul wadah Prota..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                    <input type="text" name="search" value="<?= e($search) ?>" placeholder="Cari judul folder Prota..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                     <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs transition-colors">
                         Cari
                     </button>
@@ -83,7 +83,7 @@
                     <tr>
                         <th class="py-3.5 px-4 w-12 text-center">No</th>
                         <th class="py-3.5 px-4">Unit Sekolah</th>
-                        <th class="py-3.5 px-4">Judul Dokumen / Wadah</th>
+                        <th class="py-3.5 px-4">Judul Dokumen / Folder</th>
                         <th class="py-3.5 px-4">Tahun Ajaran</th>
                         <th class="py-3.5 px-4 text-center">Isi Dokumen Prota</th>
                         <th class="py-3.5 px-4 text-center">Status</th>
@@ -98,7 +98,7 @@
                                     <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>
                                 </div>
                                 Belum ada data Grup Program Tahunan (Prota) <?= !empty($filter_unit) ? "untuk Unit {$filter_unit}" : '' ?>.<br>
-                                <span class="text-xs text-indigo-600 font-semibold">Klik "+ Buat Grup Prota Baru" untuk membuat wadah dan menyusun dari Program Semester.</span>
+                                <span class="text-xs text-indigo-600 font-semibold">Klik "+ Buat Grup Prota Baru" untuk membuat folder dan menyusun dari Program Semester.</span>
                             </td>
                         </tr>
                     <?php else: ?>
@@ -125,7 +125,7 @@
                                         </a>
                                     </div>
                                     <div class="text-[11px] font-semibold text-slate-400 mt-0.5">
-                                        Wadah Dokumen Program Tahunan (Prota)
+                                        Folder Dokumen Program Tahunan (Prota)
                                     </div>
                                 </td>
                                 <td class="py-3.5 px-4">
@@ -138,14 +138,14 @@
                                     </span>
                                 </td>
                                 <td class="py-3.5 px-4 text-center">
-                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Wadah Dokumen</span>
+                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Folder Dokumen</span>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
                                     <div class="flex items-center justify-end gap-1.5">
                                         <a href="<?= url("kelola-perangkat-pembelajaran/prota/group/{$row['id']}") ?>" title="Buka Grup" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition-colors">
                                             Buka <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
                                         </a>
-                                        <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/prota/group/delete/{$row['id']}") ?>" onsubmit="return confirm('Hapus wadah grup ini beserta seluruh dokumen Program Tahunan di dalamnya?');" class="inline">
+                                        <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/prota/group/delete/{$row['id']}") ?>" onsubmit="return confirm('Hapus folder grup ini beserta seluruh dokumen Program Tahunan di dalamnya?');" class="inline">
                                             <?= CSRF::field() ?>
                                             <button type="submit" title="Hapus Grup" class="p-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 transition-colors">
                                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>

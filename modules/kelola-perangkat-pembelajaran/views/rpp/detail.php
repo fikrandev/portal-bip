@@ -48,9 +48,15 @@ $kktpRows = $konten['kktp_rows'] ?? [];
             <a href="<?= url("kelola-perangkat-pembelajaran/rpp/edit/{$item['id']}") ?>" class="px-4 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 transition-colors">
                 ✏️ Edit RPP
             </a>
+            <?php if (($item['status'] ?? '') === 'disetujui'): ?>
             <a href="<?= url("kelola-perangkat-pembelajaran/rpp/cetak/{$item['id']}") ?>" target="_blank" class="px-4 py-2 rounded-2xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-md shadow-primary-500/20 transition-all">
-                🖨️ Cetak Portrait A4
+                🖨️ Cetak Dokumen
             </a>
+            <?php else: ?>
+            <span class="px-4 py-2 rounded-2xl bg-slate-100 text-slate-400 font-bold text-xs border border-slate-200 cursor-not-allowed" title="Dokumen harus disetujui sebelum dapat dicetak">
+                🔒 Belum Disetujui
+            </span>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -486,4 +492,6 @@ $kktpRows = $konten['kktp_rows'] ?? [];
             </div>
         </div>
     <?php endif; ?>
+
+    <?php include MODULES_PATH . '/kelola-perangkat-pembelajaran/views/partials/approval_panel.php'; ?>
 </div>
