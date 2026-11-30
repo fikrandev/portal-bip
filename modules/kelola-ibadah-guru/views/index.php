@@ -5,12 +5,13 @@
  */
 $activeTab = $activeTab ?? 'dashboard';
 $myGender = $myTeacher['gender'] ?? 'P';
+$pt = $prayerTimesToday ?? [];
 $waktus = [
-    'subuh' => ['label' => 'Subuh', 'jam' => '04.45'],
-    'dzuhur' => ['label' => 'Dzuhur', 'jam' => '12.10'],
-    'ashar' => ['label' => 'Ashar', 'jam' => '15.30'],
-    'maghrib' => ['label' => 'Maghrib', 'jam' => '18.15'],
-    'isya' => ['label' => 'Isya', 'jam' => '19.25'],
+    'subuh'   => ['label' => 'Subuh',   'jam' => str_replace(':', '.', $pt['subuh'] ?? '04:45')],
+    'dzuhur'  => ['label' => 'Dzuhur',  'jam' => str_replace(':', '.', $pt['dzuhur'] ?? '12:10')],
+    'ashar'   => ['label' => 'Ashar',   'jam' => str_replace(':', '.', $pt['ashar'] ?? '15:30')],
+    'maghrib' => ['label' => 'Maghrib', 'jam' => str_replace(':', '.', $pt['maghrib'] ?? '18:15')],
+    'isya'    => ['label' => 'Isya',    'jam' => str_replace(':', '.', $pt['isya'] ?? '19:25')],
 ];
 
 $cetakQueryHarian = http_build_query([
@@ -113,6 +114,14 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                     class="ibadah-tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all <?= $activeTab === 'rekap' ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80' ?>">
                 <span>📈</span>
                 <span>Rekap Periode & Matriks</span>
+            </button>
+
+            <button type="button"
+                    onclick="switchIbadahTab('pengingat')"
+                    data-ibadah-tab-btn="pengingat"
+                    class="ibadah-tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all <?= $activeTab === 'pengingat' ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80' ?>">
+                <span>🔔</span>
+                <span>Pengingat Ibadah</span>
             </button>
             <?php endif; ?>
         </div>
@@ -809,6 +818,142 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         </div>
         <?php endif; ?>
     </div>
+
+    <!-- ========================================================================= -->
+    <!-- TAB 5: PENGINGAT PUSH OTOMATIS IBADAH HARIAN -->
+    <!-- ========================================================================= -->
+    <?php
+        $ibRem = $ibadahReminderSettings ?? [];
+        $leadMin = (int)($ibRem['lead_minutes'] ?? 10);
+        $ibCronUrl = ($ibRem['effective_base_url'] ?? '') . '/cron/ibadah-reminder?key=' . ($ibRem['ibadah_reminder_cron_key'] ?? '');
+    ?>
+    <div id="tab-panel-pengingat" class="ibadah-tab-panel space-y-6 <?= $activeTab === 'pengingat' ? '' : 'hidden' ?>">
+        <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-primary-950 to-emerald-950 text-white p-6 shadow-xl border border-emerald-500/20">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 mb-2">
+                        🔔 Real-Time Push Notification Ibadah Harian
+                    </span>
+                    <h2 class="text-lg sm:text-xl font-black">Pengingat Sholat (<?= $leadMin ?> Menit Sebelum Adzan), Dzikir, Tilawah &amp; Tadabbur</h2>
+                    <p class="text-xs text-slate-300 mt-1">
+                        Mengirim push notification otomatis ke seluruh perangkat guru &amp; staf yang belum mencentang ibadah harian hari ini.
+                    </p>
+                </div>
+                <?php if ($canManage): ?>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" onclick="triggerIbadahPush('', false, this)"
+                            class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow-lg transition-all cursor-pointer">
+                        🚀 Cek &amp; Kirim Sekarang
+                    </button>
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <!-- Jadwal Waktu Sholat Kota Palu Hari Ini -->
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5">
+                <?php foreach ($waktus as $wKey => $wInfo):
+                    $rawJam = $pt[$wKey] ?? str_replace('.', ':', $wInfo['jam']);
+                    $notifyJam = date('H:i', strtotime(date('Y-m-d') . ' ' . $rawJam . ':00') - ($leadMin * 60));
+                ?>
+                <div class="rounded-2xl bg-white/10 border border-white/15 p-3">
+                    <div class="text-[11px] font-bold text-emerald-200 uppercase"><?= e($wInfo['label']) ?></div>
+                    <div class="text-lg font-black font-mono mt-0.5"><?= e($rawJam) ?> <span class="text-[10px] font-normal text-slate-300">WITA</span></div>
+                    <div class="text-[10.5px] text-amber-300 font-semibold mt-1">🔔 Kirim: <?= e($notifyJam) ?> WITA</div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+
+            <?php if ($canManage): ?>
+            <div class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-white/10 text-xs">
+                <span class="text-slate-300 font-semibold">Uji Kirim Manual Push:</span>
+                <button type="button" onclick="triggerIbadahPush('sholat', true, this)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold transition-all cursor-pointer">🕌 Tes Sholat</button>
+                <button type="button" onclick="triggerIbadahPush('dzikir', true, this)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold transition-all cursor-pointer">📿 Tes Dzikir</button>
+                <button type="button" onclick="triggerIbadahPush('tilawah', true, this)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold transition-all cursor-pointer">📖 Tes Tilawah</button>
+                <button type="button" onclick="triggerIbadahPush('tadabbur', true, this)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold transition-all cursor-pointer">🌿 Tes Tadabbur</button>
+            </div>
+            <div id="ibadah-push-run-result" class="hidden mt-3 p-3 rounded-xl text-xs bg-black/35 border border-white/15"></div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Form Pengaturan Jadwal Ibadah -->
+        <form method="POST" action="<?= url('kelola-ibadah-guru/pengingat/save') ?>" class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 space-y-5">
+            <?= CSRF::field() ?>
+            <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                    <h3 class="text-base font-black text-slate-900">Pengaturan Jadwal Pengingat Ibadah</h3>
+                    <p class="text-xs text-slate-500">Notifikasi hanya dikirim ke guru/staf yang belum mencentang komponen tersebut pada hari itu.</p>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" name="ibadah_reminder_enabled" value="1" <?= ($ibRem['ibadah_reminder_enabled'] ?? '1') === '1' ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-600">
+                    <span class="text-xs font-bold text-slate-800">Aktifkan Pengingat Ibadah</span>
+                </label>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-extrabold text-slate-800">🕌 Sholat 5 Waktu</span>
+                        <input type="checkbox" name="ibadah_sholat_enabled" value="1" <?= ($ibRem['ibadah_sholat_enabled'] ?? '1') === '1' ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-600">
+                    </div>
+                    <label class="block text-xs font-semibold text-slate-600">
+                        Kirim berapa menit sebelum waktu sholat masuk:
+                        <input type="number" name="ibadah_sholat_lead_minutes" min="1" max="60" value="<?= (int)($ibRem['lead_minutes'] ?? 10) ?>"
+                               class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold">
+                    </label>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-extrabold text-slate-800">📿 Dzikir Harian</span>
+                        <input type="checkbox" name="ibadah_dzikir_enabled" value="1" <?= ($ibRem['ibadah_dzikir_enabled'] ?? '1') === '1' ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-600">
+                    </div>
+                    <label class="block text-xs font-semibold text-slate-600">
+                        Jam Pengingat (pisahkan koma, WITA):
+                        <input type="text" name="ibadah_dzikir_schedules" value="<?= e($ibRem['ibadah_dzikir_schedules'] ?? '08:30,16:30') ?>"
+                               class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold" placeholder="08:30,16:30">
+                    </label>
+                    <p class="text-[11px] text-slate-500">Pesan: <em>"Kau belum dzikir hari ini, yuk berdzikir"</em></p>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-extrabold text-slate-800">📖 Tilawah Al-Qur'an</span>
+                        <input type="checkbox" name="ibadah_tilawah_enabled" value="1" <?= ($ibRem['ibadah_tilawah_enabled'] ?? '1') === '1' ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-600">
+                    </div>
+                    <label class="block text-xs font-semibold text-slate-600">
+                        Jam Pengingat (pisahkan koma, WITA):
+                        <input type="text" name="ibadah_tilawah_schedules" value="<?= e($ibRem['ibadah_tilawah_schedules'] ?? '10:30,19:45') ?>"
+                               class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold" placeholder="10:30,19:45">
+                    </label>
+                    <p class="text-[11px] text-slate-500">Pesan: <em>"Kamu belum tilawah hari ini, yuk tilawah"</em></p>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-extrabold text-slate-800">🌿 Tadabbur Harian</span>
+                        <input type="checkbox" name="ibadah_tadabbur_enabled" value="1" <?= ($ibRem['ibadah_tadabbur_enabled'] ?? '1') === '1' ? 'checked' : '' ?> class="w-4 h-4 rounded text-emerald-600">
+                    </div>
+                    <label class="block text-xs font-semibold text-slate-600">
+                        Jam Pengingat (pisahkan koma, WITA):
+                        <input type="text" name="ibadah_tadabbur_schedules" value="<?= e($ibRem['ibadah_tadabbur_schedules'] ?? '14:00,20:15') ?>"
+                               class="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold" placeholder="14:00,20:15">
+                    </label>
+                    <p class="text-[11px] text-slate-500">Pesan: <em>"Kamu belum tadabbur hari ini, yuk tadabbur"</em></p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div class="text-[11px] text-slate-400 font-mono truncate max-w-xl" title="<?= e($ibCronUrl) ?>">
+                    Cron Endpoint: <?= e($ibCronUrl) ?>
+                </div>
+                <?php if ($canManage): ?>
+                <button type="submit" class="px-5 py-2.5 rounded-2xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold shadow-md shadow-primary-600/20 transition-all cursor-pointer">
+                    💾 Simpan Pengaturan Ibadah
+                </button>
+                <?php endif; ?>
+            </div>
+        </form>
+    </div>
     <?php endif; ?>
 
 </div>
@@ -1046,5 +1191,46 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
     function closeAdminIbadahModal() {
         const modal = document.getElementById('modal-admin-ibadah');
         if (modal) modal.classList.add('hidden');
+    }
+
+    function triggerIbadahPush(category, force, btn) {
+        const resBox = document.getElementById('ibadah-push-run-result');
+        const orig = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Mengirim...';
+        }
+        const body = new URLSearchParams();
+        body.set('<?= CSRF_TOKEN_NAME ?>', '<?= e(CSRF::token()) ?>');
+        if (category) body.set('category', category);
+        if (force) body.set('force', '1');
+
+        fetch('<?= url("kelola-ibadah-guru/pengingat/run") ?>', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: body.toString()
+        })
+        .then(r => r.json())
+        .then(data => {
+            if (resBox) {
+                resBox.classList.remove('hidden');
+                resBox.textContent = (data && (data.message || data.reason)) || 'Selesai.';
+            }
+        })
+        .catch(err => {
+            if (resBox) {
+                resBox.classList.remove('hidden');
+                resBox.textContent = 'Gagal mengirim: ' + err.message;
+            }
+        })
+        .finally(() => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
     }
 </script>

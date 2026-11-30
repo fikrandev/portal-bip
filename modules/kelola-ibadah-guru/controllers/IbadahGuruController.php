@@ -156,7 +156,7 @@ class IbadahGuruController
 
         $defaultTab = $canViewAll ? 'dashboard' : 'ibadah_saya';
         $activeTab = trim((string)($_GET['tab'] ?? $defaultTab));
-        if (!in_array($activeTab, ['ibadah_saya', 'dashboard', 'harian', 'rekap'], true)) {
+        if (!in_array($activeTab, ['ibadah_saya', 'dashboard', 'harian', 'rekap', 'pengingat'], true)) {
             $activeTab = $defaultTab;
         }
         if (!$canViewAll && $activeTab !== 'ibadah_saya') {
@@ -448,6 +448,11 @@ class IbadahGuruController
         // Preview Guru List untuk Super Admin
         $previewGuruList = Auth::isSuperAdmin() ? $allTeachers : [];
 
+        // Pengaturan & Jadwal Sholat untuk Pengingat Otomatis Ibadah
+        require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
+        $ibadahReminderSettings = IbadahReminderService::getSettings();
+        $prayerTimesToday = IbadahReminderService::getTodayPrayerTimes(date('Y-m-d'));
+
         return [
             'activeTab' => $activeTab,
             'canViewAll' => $canViewAll,
@@ -473,6 +478,8 @@ class IbadahGuruController
             'matrixMap' => $matrixMap,
             'rekapRows' => $rekapRows,
             'previewGuruList' => $previewGuruList,
+            'ibadahReminderSettings' => $ibadahReminderSettings,
+            'prayerTimesToday' => $prayerTimesToday,
         ];
     }
 
@@ -672,5 +679,121 @@ class IbadahGuruController
         }
         extract($ctx);
         include MODULES_PATH . '/kelola-ibadah-guru/views/cetak.php';
+    }
+
+    /**
+     * Endpoint Cron Token-Protected untuk Pengingat Push Notification Ibadah (Sholat -10m, Dzikir, Tilawah, Tadabbur)
+     */
+    public static function cronReminder(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
+        $ibSettings = IbadahReminderService::getSettings();
+
+        $submittedKey = trim((string)($_GET['key'] ?? ($_POST['key'] ?? ($_SERVER['HTTP_X_CRON_KEY'] ?? ''))));
+        $validKeys = [trim((string)($ibSettings['ibadah_reminder_cron_key'] ?? ''))];
+        try {
+            $rowKey = Database::getInstance()->find("SELECT setting_value FROM settings WHERE setting_key = 'jurnal_staff_wa_cron_key' LIMIT 1");
+            if (!empty($rowKey['setting_value'])) {
+                $validKeys[] = trim((string)$rowKey['setting_value']);
+            }
+        } catch (Throwable $e) {}
+
+        $authorized = false;
+        if ($submittedKey !== '') {
+            foreach ($validKeys as $vk) {
+                if ($vk !== '' && hash_equals($vk, $submittedKey)) {
+                    $authorized = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$authorized) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak: Cron key tidak valid.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $date = trim((string)($_GET['date'] ?? ($_POST['date'] ?? '')));
+        $source = trim((string)($_GET['source'] ?? ($_POST['source'] ?? 'cron')));
+        $category = trim((string)($_GET['category'] ?? ($_POST['category'] ?? '')));
+        $force = !empty($_GET['force']) || !empty($_POST['force']);
+
+        $result = IbadahReminderService::runScheduledDispatch(
+            $date !== '' ? $date : null,
+            $source !== '' ? $source : 'cron',
+            $force,
+            $category !== '' ? $category : null
+        );
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /**
+     * Simpan pengaturan jadwal pengingat Ibadah Harian
+     */
+    public static function savePengingatSettings(): void
+    {
+        $backUrl = url('kelola-ibadah-guru?tab=pengingat');
+        if (!CSRF::validate($_POST[CSRF_TOKEN_NAME] ?? ($_POST['csrf_token'] ?? ''))) {
+            Response::redirect($backUrl, 'Token keamanan tidak valid.', 'error');
+            return;
+        }
+        $canManage = RBAC::hasPermission('ibadah_guru.create')
+            || RBAC::hasPermission('ibadah_guru.update')
+            || RBAC::hasPermission('ibadah_guru.approve')
+            || Auth::isSuperAdmin();
+        if (!$canManage) {
+            Response::redirect($backUrl, 'Anda tidak memiliki izin mengubah pengaturan pengingat ibadah.', 'error');
+            return;
+        }
+
+        try {
+            require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
+            IbadahReminderService::saveSettings($_POST);
+            Response::redirect($backUrl, 'Pengaturan pengingat ibadah real-time berhasil disimpan.', 'success');
+        } catch (Throwable $e) {
+            Response::redirect($backUrl, 'Gagal menyimpan pengaturan: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    /**
+     * Jalankan atau uji coba pengiriman Push Notification Pengingat Ibadah (AJAX)
+     */
+    public static function runPengingatNow(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.']);
+            exit;
+        }
+        $canManage = RBAC::hasPermission('ibadah_guru.create')
+            || RBAC::hasPermission('ibadah_guru.update')
+            || RBAC::hasPermission('ibadah_guru.approve')
+            || Auth::isSuperAdmin();
+        if (!$canManage) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Tidak memiliki izin menjalankan pengingat ibadah.']);
+            exit;
+        }
+
+        try {
+            require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
+            $category = trim((string)($_POST['category'] ?? ''));
+            $force = !empty($_POST['force']);
+            $res = IbadahReminderService::runScheduledDispatch(
+                date('Y-m-d'),
+                'manual',
+                $force,
+                in_array($category, ['sholat', 'dzikir', 'tilawah', 'tadabbur'], true) ? $category : null
+            );
+            echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal memproses pengingat ibadah: ' . $e->getMessage()]);
+        }
+        exit;
     }
 }

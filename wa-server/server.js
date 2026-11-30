@@ -29,6 +29,7 @@ const SCHEDULER_CONFIG_PATH = path.join(__dirname, 'scheduler-config.json');
 
 // Built-in Reminder Scheduler State
 const lastTriggeredSlots = new Set();
+let lastIbadahMinuteKey = '';
 let schedulerLastResult = null;
 let schedulerIntervalHandle = null;
 
@@ -596,6 +597,46 @@ function triggerCliFallback(slotLabel) {
     });
 }
 
+function triggerIbadahCliFallback() {
+    return new Promise((resolve) => {
+        const scriptPath = path.resolve(__dirname, '..', 'cron', 'ibadah_reminder.php');
+        if (!fs.existsSync(scriptPath)) {
+            resolve({ ok: false });
+            return;
+        }
+        execFile('php', [scriptPath], { timeout: 90000 }, (err, stdout) => {
+            let parsed = null;
+            try {
+                if (stdout) parsed = JSON.parse(stdout.trim());
+            } catch (e) {}
+            if (parsed && (parsed.sent || 0) > 0) {
+                console.log(`[Scheduler Ibadah][CLI]`, parsed.message || 'Terkirim');
+            }
+            resolve({ ok: !err && parsed && parsed.success !== false });
+        });
+    });
+}
+
+function triggerIbadahCron(cfg, wita) {
+    const minuteKey = `${wita.date}_${wita.time}`;
+    if (lastIbadahMinuteKey === minuteKey || wita.time < '04:00' || wita.time > '22:30') {
+        return;
+    }
+    lastIbadahMinuteKey = minuteKey;
+
+    if (cfg && cfg.portal_url && cfg.cron_key) {
+        const ibadahEndpoint = String(cfg.portal_url).replace(/\/+$/, '') + '/cron/ibadah-reminder';
+        triggerCronEndpoint(ibadahEndpoint, cfg.cron_key, wita.time).then((res) => {
+            const httpOk = res && res.http_code === 200 && (!res.response || res.response.success !== false);
+            if (!httpOk) {
+                triggerIbadahCliFallback();
+            }
+        });
+    } else {
+        triggerIbadahCliFallback();
+    }
+}
+
 function startReminderScheduler() {
     if (schedulerIntervalHandle) {
         clearInterval(schedulerIntervalHandle);
@@ -603,11 +644,15 @@ function startReminderScheduler() {
 
     const tick = () => {
         const cfg = loadSchedulerConfig();
+        const wita = getWitaDateParts();
+
+        // Jalankan pengecekan Ibadah Harian (Sholat -10m, Dzikir, Tilawah, Tadabbur) setiap menit
+        triggerIbadahCron(cfg, wita);
+
         if (cfg && cfg.enabled === false && cfg.push_enabled === false) {
             return;
         }
 
-        const wita = getWitaDateParts();
         const activeDays = (cfg && Array.isArray(cfg.active_days)) ? cfg.active_days.map(Number) : [1, 2, 3, 4, 5, 6];
         const schedules = (cfg && Array.isArray(cfg.schedules))
             ? cfg.schedules.map((s) => String(s).trim()).filter(Boolean).sort()

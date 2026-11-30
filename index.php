@@ -264,8 +264,9 @@ $router->post('/spmb/observasi/{token}/submit', [SpmbController::class, 'observa
 $router->get('/spmb/observasi/{token}/join-group', [SpmbController::class, 'observasiAwalPublicJoinGroup']);
 $router->post('/spmb/observasi/{token}/join-group', [SpmbController::class, 'observasiAwalPublicJoinGroup']);
 
-// -- Token-Protected Cron Webhook: Pengingat WA Jurnal Staff (09:00, 13:00, 17:00 WITA) --
+// -- Token-Protected Cron Webhook: Pengingat WA Jurnal Staff (09:00, 13:00, 17:00 WITA) & Pengingat Ibadah --
 $router->any('/cron/jurnal-staff-reminder', [JurnalStaffAdminController::class, 'cronReminder']);
+$router->any('/cron/ibadah-reminder', [IbadahGuruController::class, 'cronReminder']);
 
 // -- Dashboard (requires auth) --
 $router->get('/', function() {
@@ -615,7 +616,7 @@ $router->post('/kelola-jurnal-staff/pengingat/recipients', [JurnalStaffAdminCont
 $router->get('/kelola-jurnal-staff/pengingat/preview', [JurnalStaffAdminController::class, 'apiPreviewPengingat'], [Middleware::permissionRequired('jurnal_staff.view')]);
 $router->get('/kelola-jurnal-staff/pengingat/auto-check', [JurnalStaffAdminController::class, 'apiAutoCheckPengingat']);
 
-// Background Auto-Scheduler Hook untuk Pengingat WA Jurnal Staff (berjalan otomatis saat jam jadwal tiba)
+// Background Auto-Scheduler Hook untuk Pengingat Jurnal Staff & Ibadah Harian (Sholat -10m, Dzikir, Tilawah, Tadabbur)
 register_shutdown_function(static function (): void {
     try {
         $uri = $_SERVER['REQUEST_URI'] ?? '';
@@ -623,16 +624,33 @@ register_shutdown_function(static function (): void {
             return;
         }
         $lockDir = defined('STORAGE_PATH') ? (STORAGE_PATH . DIRECTORY_SEPARATOR . 'logs') : sys_get_temp_dir();
-        $lockFile = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'jurnal_staff_autocheck.json';
-        if (is_file($lockFile) && (time() - (int)@filemtime($lockFile)) < 15) {
+        $jurnalLock = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'jurnal_staff_autocheck.json';
+        $ibadahLock = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'ibadah_autocheck.json';
+
+        $needJurnal = !is_file($jurnalLock) || (time() - (int)@filemtime($jurnalLock)) >= 15;
+        $needIbadah = !is_file($ibadahLock) || (time() - (int)@filemtime($ibadahLock)) >= 25;
+        if (!$needJurnal && !$needIbadah) {
             return;
         }
+
         @ignore_user_abort(true);
         if (function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
         }
-        require_once MODULES_PATH . '/kelola-jurnal-staff/services/JurnalStaffReminderService.php';
-        JurnalStaffReminderService::autoDispatchDueSlotIfNeeded(true);
+
+        if ($needJurnal) {
+            try {
+                require_once MODULES_PATH . '/kelola-jurnal-staff/services/JurnalStaffReminderService.php';
+                JurnalStaffReminderService::autoDispatchDueSlotIfNeeded(true);
+            } catch (Throwable $e) {}
+        }
+
+        if ($needIbadah) {
+            try {
+                require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
+                IbadahReminderService::autoDispatchIfNeeded();
+            } catch (Throwable $e) {}
+        }
     } catch (Throwable $e) {}
 });
 
@@ -764,6 +782,8 @@ $router->get('/kelola-ibadah-guru', [IbadahGuruController::class, 'index'], [[Mi
 $router->post('/kelola-ibadah-guru/store', [IbadahGuruController::class, 'store'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/delete/{id}', [IbadahGuruController::class, 'delete'], [Middleware::permissionRequired('ibadah_guru.delete')]);
 $router->get('/kelola-ibadah-guru/cetak', [IbadahGuruController::class, 'cetak'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ibadah-guru/pengingat/save', [IbadahGuruController::class, 'savePengingatSettings'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ibadah-guru/pengingat/run', [IbadahGuruController::class, 'runPengingatNow'], [[Middleware::class, 'authRequired']]);
 
 // -- Modul Persuratan Yayasan & Persuratan Sekolah --
 $router->get('/persuratan-yayasan', [PersuratanController::class, 'yayasanIndex'], [[Middleware::class, 'authRequired']]);
