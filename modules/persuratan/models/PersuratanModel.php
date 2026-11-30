@@ -687,13 +687,26 @@ class PersuratanModel
         $penandatanganJabatan = trim((string)($data['penandatangan_jabatan'] ?? ''));
         $penandatanganNiy = trim((string)($data['penandatangan_niy'] ?? ''));
 
-        if ($scope === 'sekolah' && $arah === 'keluar' && $ttdMode === 'kepsek') {
-            $ksInfo = self::getKepalaSekolahFromSettings($unitNama);
-            if (!empty($ksInfo['nama'])) {
-                $penandatanganNama = $ksInfo['nama'];
+        if ($arah === 'keluar' && $ttdMode === 'kepsek') {
+            if ($scope === 'sekolah') {
+                $ksInfo = self::getKepalaSekolahFromSettings($unitNama);
+                if (!empty($ksInfo['nama'])) {
+                    $penandatanganNama = $ksInfo['nama'];
+                }
+                $penandatanganJabatan = $ksInfo['jabatan'] ?: ('Kepala ' . $unitNama);
+                $penandatanganNiy = $ksInfo['nip'] ?: '';
+            } else {
+                $kopUnit = self::getKopByUnit($scope, $unitNama);
+                if ($penandatanganNama === '' && !empty($kopUnit['penandatangan_nama'])) {
+                    $penandatanganNama = trim((string)$kopUnit['penandatangan_nama']);
+                }
+                if ($penandatanganJabatan === '' && !empty($kopUnit['penandatangan_jabatan'])) {
+                    $penandatanganJabatan = trim((string)$kopUnit['penandatangan_jabatan']);
+                }
+                if ($penandatanganNiy === '' && !empty($kopUnit['penandatangan_niy'])) {
+                    $penandatanganNiy = trim((string)$kopUnit['penandatangan_niy']);
+                }
             }
-            $penandatanganJabatan = $ksInfo['jabatan'] ?: ('Kepala ' . $unitNama);
-            $penandatanganNiy = $ksInfo['nip'] ?: '';
         }
 
         $templateId = !empty($data['template_id']) ? (int)$data['template_id'] : null;

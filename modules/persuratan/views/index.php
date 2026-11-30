@@ -37,6 +37,10 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
+            <a href="<?= url($baseRoute . '?tab=template') ?>"
+               class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl <?= $activeTab === 'template' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' ?> text-sm font-bold shadow-xs transition-all">
+                <span>📑 Template Surat</span>
+            </a>
             <button type="button" onclick="openSuratModal('masuk')"
                     class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold shadow-sm transition-all cursor-pointer">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
@@ -981,14 +985,14 @@ $modalTemplatesPayload = array_map(static function ($t) {
                 <div id="wrap_penandatangan" class="sm:col-span-2">
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                         <label class="block text-sm font-semibold text-slate-700">Penandatangan (TTD)</label>
-                        <?php if ($scope === 'sekolah'): ?>
-                            <select name="ttd_mode" id="surat_ttd_mode" onchange="applyTtdModeFromSettings()" class="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-bold text-emerald-800 outline-none">
+                        <select name="ttd_mode" id="surat_ttd_mode" onchange="applyTtdModeFromSettings()" class="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-bold text-emerald-800 outline-none">
+                            <?php if ($scope === 'sekolah'): ?>
                                 <option value="kepsek">Kepala Sekolah (Otomatis Pengaturan Sistem)</option>
-                                <option value="manual">Pejabat Lain (Input Manual)</option>
-                            </select>
-                        <?php else: ?>
-                            <input type="hidden" name="ttd_mode" id="surat_ttd_mode" value="manual">
-                        <?php endif; ?>
+                            <?php else: ?>
+                                <option value="kepsek">Pimpinan Yayasan (Otomatis KOP Yayasan)</option>
+                            <?php endif; ?>
+                            <option value="manual">Pejabat Lain (Input Manual)</option>
+                        </select>
                     </div>
                     <input type="text" name="penandatangan" id="surat_penandatangan" placeholder="Nama Pejabat TTD" oninput="refreshModalPreviewIfOpen()"
                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-semibold outline-none">
@@ -1233,20 +1237,26 @@ function applyTtdModeFromSettings() {
     const inputNiy = document.getElementById('surat_penandatangan_niy');
     const infoEl = document.getElementById('infoKepsekTtd');
 
-    if (IS_SEKOLAH_SCOPE && mode === 'kepsek') {
+    if (mode === 'kepsek') {
         const ksNama = kop.kepsek_nama || kop.penandatangan_nama || '';
-        const ksJab = kop.kepsek_jabatan || ('Kepala ' + unit);
-        const ksNip = kop.kepsek_nip || '';
+        const ksJab = kop.kepsek_jabatan || kop.penandatangan_jabatan || (IS_SEKOLAH_SCOPE ? ('Kepala ' + unit) : 'Ketua Yayasan');
+        const ksNip = kop.kepsek_nip || kop.penandatangan_niy || '';
         inputNama.value = ksNama;
-        inputNama.readOnly = ksNama !== '';
+        inputNama.readOnly = IS_SEKOLAH_SCOPE && ksNama !== '';
         inputNama.classList.toggle('bg-emerald-50/70', ksNama !== '');
         inputJab.value = ksJab;
         inputNiy.value = ksNip;
         if (infoEl) {
             infoEl.classList.remove('hidden');
-            infoEl.textContent = ksNama
-                ? `Otomatis Pengaturan Sistem: ${ksJab} — ${ksNama}` + (ksNip ? ` (NIP/NIY: ${ksNip})` : '')
-                : `Kepala Sekolah unit ${unit} belum diisi di Pengaturan Sistem -> Identitas Sekolah.`;
+            if (IS_SEKOLAH_SCOPE) {
+                infoEl.textContent = ksNama
+                    ? `Otomatis Pengaturan Sistem: ${ksJab} — ${ksNama}` + (ksNip ? ` (NIP/NIY: ${ksNip})` : '')
+                    : `Kepala Sekolah unit ${unit} belum diisi di Pengaturan Sistem -> Identitas Sekolah.`;
+            } else {
+                infoEl.textContent = ksNama
+                    ? `Otomatis Pengaturan KOP Yayasan: ${ksJab} — ${ksNama}` + (ksNip ? ` (NIY: ${ksNip})` : '')
+                    : `Nama Penandatangan Yayasan belum diisi di Pengaturan Surat -> Pengaturan KOP.`;
+            }
         }
     } else {
         inputNama.readOnly = false;
@@ -1532,10 +1542,10 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         document.getElementById('surat_lampiran').value = data.lampiran_ket || '-';
         document.getElementById('surat_status').value = data.status_surat || (isMasuk ? 'Diterima' : 'Terkirim');
         if (document.getElementById('surat_ttd_mode')) {
-            document.getElementById('surat_ttd_mode').value = data.ttd_mode || (IS_SEKOLAH_SCOPE ? 'kepsek' : 'manual');
+            document.getElementById('surat_ttd_mode').value = data.ttd_mode || 'kepsek';
         }
         applyTtdModeFromSettings();
-        if ((data.ttd_mode || '') === 'manual' && data.penandatangan) {
+        if (data.penandatangan && (data.ttd_mode === 'manual' || !IS_SEKOLAH_SCOPE)) {
             document.getElementById('surat_penandatangan').value = data.penandatangan;
         }
 
@@ -1574,7 +1584,7 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         document.getElementById('surat_lampiran').value = '-';
         document.getElementById('surat_status').value = isMasuk ? 'Diterima' : 'Terkirim';
         if (document.getElementById('surat_ttd_mode')) {
-            document.getElementById('surat_ttd_mode').value = IS_SEKOLAH_SCOPE ? 'kepsek' : 'manual';
+            document.getElementById('surat_ttd_mode').value = 'kepsek';
         }
         applyTtdModeFromSettings();
         modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
