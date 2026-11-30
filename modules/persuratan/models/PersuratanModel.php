@@ -102,6 +102,7 @@ class PersuratanModel
                 `scope` ENUM('yayasan','sekolah') NOT NULL,
                 `tahun_aktif` INT(4) NOT NULL DEFAULT 2026,
                 `templates_seeded` TINYINT(1) NOT NULL DEFAULT 0,
+                `kepsek_perm_seeded` TINYINT(1) NOT NULL DEFAULT 0,
                 `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uniq_pengaturan_scope` (`scope`)
@@ -118,6 +119,9 @@ class PersuratanModel
                 'template_id'          => 'INT(11) DEFAULT NULL AFTER `jenis_id`',
                 'template_values_json' => 'LONGTEXT DEFAULT NULL AFTER `isi_ringkas`',
                 'custom_layout_json'   => 'LONGTEXT DEFAULT NULL AFTER `template_values_json`',
+                'ttd_mode'             => "ENUM('kepsek','manual') NOT NULL DEFAULT 'kepsek' AFTER `penandatangan`",
+                'penandatangan_jabatan'=> 'VARCHAR(150) DEFAULT NULL AFTER `ttd_mode`',
+                'penandatangan_niy'    => 'VARCHAR(60) DEFAULT NULL AFTER `penandatangan_jabatan`',
                 'approval_status'      => "ENUM('none','pending','approved','rejected') NOT NULL DEFAULT 'none' AFTER `status_surat`",
                 'approval_token'       => 'VARCHAR(80) DEFAULT NULL AFTER `approval_status`',
                 'approver_pegawai_id'  => 'INT(11) DEFAULT NULL AFTER `approval_token`',
@@ -131,7 +135,8 @@ class PersuratanModel
                 'approval_note'        => 'VARCHAR(255) DEFAULT NULL AFTER `wa_notify_status`',
             ],
             'persuratan_pengaturan' => [
-                'templates_seeded' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `tahun_aktif`',
+                'templates_seeded'   => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `tahun_aktif`',
+                'kepsek_perm_seeded' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER `templates_seeded`',
             ],
         ];
         foreach ($extraCols as $tbl => $cols) {
@@ -321,6 +326,26 @@ class PersuratanModel
                             [(int)$rid, $permId]
                         );
                     }
+                }
+            }
+
+            // Sekali saja: berikan akses melihat Persuratan Sekolah kepada peran Kepala Sekolah agar bisa melihat & approve surat di Portal
+            $cfgSekolah = self::db()->find("SELECT kepsek_perm_seeded FROM `persuratan_pengaturan` WHERE scope = 'sekolah' LIMIT 1");
+            if (!$cfgSekolah || (int)($cfgSekolah['kepsek_perm_seeded'] ?? 0) === 0) {
+                $pView = self::db()->find("SELECT id FROM permissions WHERE slug = 'persuratan_sekolah.view' LIMIT 1");
+                if ($pView) {
+                    $kepsekRoleIds = $pdo->query("
+                        SELECT id FROM roles
+                        WHERE (LOWER(slug) LIKE '%kepala%' OR LOWER(slug) LIKE '%kepsek%' OR LOWER(name) LIKE '%kepala sekolah%' OR LOWER(name) LIKE '%kepala paud%' OR LOWER(name) LIKE '%kepsek%')
+                          AND LOWER(slug) NOT LIKE '%wakil%' AND LOWER(name) NOT LIKE '%wakil%'
+                    ")->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($kepsekRoleIds as $krid) {
+                        self::db()->query(
+                            "INSERT IGNORE INTO role_permissions (role_id, permission_id, granted_at) VALUES (?, ?, NOW())",
+                            [(int)$krid, (int)$pView['id']]
+                        );
+                    }
+                    self::db()->query("UPDATE `persuratan_pengaturan` SET kepsek_perm_seeded = 1 WHERE scope = 'sekolah'");
                 }
             }
         } catch (Throwable $e) {
@@ -657,6 +682,20 @@ class PersuratanModel
 
         $uploadedFile = self::uploadFile($file, 'persuratan');
 
+        $ttdMode = (($data['ttd_mode'] ?? 'kepsek') === 'manual') ? 'manual' : 'kepsek';
+        $penandatanganNama = trim((string)($data['penandatangan'] ?? ''));
+        $penandatanganJabatan = trim((string)($data['penandatangan_jabatan'] ?? ''));
+        $penandatanganNiy = trim((string)($data['penandatangan_niy'] ?? ''));
+
+        if ($scope === 'sekolah' && $arah === 'keluar' && $ttdMode === 'kepsek') {
+            $ksInfo = self::getKepalaSekolahFromSettings($unitNama);
+            if (!empty($ksInfo['nama'])) {
+                $penandatanganNama = $ksInfo['nama'];
+            }
+            $penandatanganJabatan = $ksInfo['jabatan'] ?: ('Kepala ' . $unitNama);
+            $penandatanganNiy = $ksInfo['nip'] ?: '';
+        }
+
         $templateId = !empty($data['template_id']) ? (int)$data['template_id'] : null;
         $templateValuesJson = null;
         if (isset($data['template_values_json']) && trim((string)$data['template_values_json']) !== '') {
@@ -700,7 +739,7 @@ class PersuratanModel
                     `nomor_surat` = ?, `tanggal_surat` = ?, `tanggal_diterima` = ?,
                     `pengirim` = ?, `tujuan` = ?, `perihal` = ?, `sifat_surat` = ?,
                     `isi_ringkas` = ?, `template_values_json` = ?, `custom_layout_json` = ?,
-                    `disposisi` = ?, `penandatangan` = ?,
+                    `disposisi` = ?, `penandatangan` = ?, `ttd_mode` = ?, `penandatangan_jabatan` = ?, `penandatangan_niy` = ?,
                     `lampiran_ket` = ?, `file_lampiran` = ?, `status_surat` = ?
                 WHERE `id` = ? AND `scope` = ?
             ", [
@@ -714,7 +753,10 @@ class PersuratanModel
                 $finalTplValues,
                 $finalCustomLayout,
                 trim((string)($data['disposisi'] ?? '')) ?: null,
-                trim((string)($data['penandatangan'] ?? '')) ?: null,
+                $penandatanganNama ?: null,
+                $ttdMode,
+                $penandatanganJabatan ?: null,
+                $penandatanganNiy ?: null,
                 trim((string)($data['lampiran_ket'] ?? '')) ?: null,
                 $filePath,
                 $status,
@@ -727,8 +769,8 @@ class PersuratanModel
             INSERT INTO `persuratan_surat` (
                 `scope`, `arah`, `unit_nama`, `jenis_id`, `template_id`, `kode_surat`, `nomor_urut`, `nomor_surat`,
                 `tanggal_surat`, `tanggal_diterima`, `pengirim`, `tujuan`, `perihal`, `sifat_surat`,
-                `isi_ringkas`, `template_values_json`, `custom_layout_json`, `disposisi`, `penandatangan`, `lampiran_ket`, `file_lampiran`, `status_surat`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `isi_ringkas`, `template_values_json`, `custom_layout_json`, `disposisi`, `penandatangan`, `ttd_mode`, `penandatangan_jabatan`, `penandatangan_niy`, `lampiran_ket`, `file_lampiran`, `status_surat`, `created_by`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
             $scope, $arah, $unitNama, $jenisId, $templateId, $kodeSurat ?: null, $nomorUrut, $nomorSurat,
             $tanggalSurat, $tanggalDiterima,
@@ -740,7 +782,10 @@ class PersuratanModel
             $templateValuesJson,
             $customLayoutJson,
             trim((string)($data['disposisi'] ?? '')) ?: null,
-            trim((string)($data['penandatangan'] ?? '')) ?: null,
+            $penandatanganNama ?: null,
+            $ttdMode,
+            $penandatanganJabatan ?: null,
+            $penandatanganNiy ?: null,
             trim((string)($data['lampiran_ket'] ?? '')) ?: null,
             $uploadedFile,
             $status,
@@ -822,25 +867,48 @@ class PersuratanModel
             "SELECT * FROM `persuratan_kop` WHERE scope = ? AND unit_nama = ? LIMIT 1",
             [$scope, $unitNama]
         );
-        if ($row) return $row;
+        if (!$row) {
+            $row = [
+                'scope' => $scope,
+                'unit_nama' => $unitNama,
+                'kode_unit' => strtoupper($unitNama) . '-BIP',
+                'baris_1' => 'YAYASAN BINA INSAN PALU',
+                'baris_2' => strtoupper($unitNama) . ' ISLAM TERPADU BINA INSAN PALU',
+                'sub_judul' => '',
+                'alamat' => 'Jl. Banteng No. 1, Kel. Tatura Selatan, Palu Selatan, Kota Palu',
+                'kontak' => 'Telp: (0451) 481-999 | Email: info@binainsanpalu.sch.id',
+                'logo_kiri' => null,
+                'logo_kanan' => null,
+                'kop_gambar' => null,
+                'cap_gambar' => null,
+                'penandatangan_nama' => '',
+                'penandatangan_jabatan' => 'Pimpinan ' . $unitNama,
+                'penandatangan_niy' => '',
+            ];
+        }
 
-        return [
-            'scope' => $scope,
-            'unit_nama' => $unitNama,
-            'kode_unit' => strtoupper($unitNama) . '-BIP',
-            'baris_1' => 'YAYASAN BINA INSAN PALU',
-            'baris_2' => strtoupper($unitNama) . ' ISLAM TERPADU BINA INSAN PALU',
-            'sub_judul' => '',
-            'alamat' => 'Jl. Banteng No. 1, Kel. Tatura Selatan, Palu Selatan, Kota Palu',
-            'kontak' => 'Telp: (0451) 481-999 | Email: info@binainsanpalu.sch.id',
-            'logo_kiri' => null,
-            'logo_kanan' => null,
-            'kop_gambar' => null,
-            'cap_gambar' => null,
-            'penandatangan_nama' => '',
-            'penandatangan_jabatan' => 'Pimpinan ' . $unitNama,
-            'penandatangan_niy' => '',
-        ];
+        if ($scope === 'sekolah') {
+            $ks = self::getKepalaSekolahFromSettings($unitNama);
+            $row['kepsek_nama'] = $ks['nama'] ?? '';
+            $row['kepsek_nip'] = $ks['nip'] ?? '';
+            $row['kepsek_jabatan'] = $ks['jabatan'] ?? ('Kepala ' . $unitNama);
+            $row['logo_unit_setting'] = $ks['logo_unit'] ?? '';
+            if (empty($row['logo_kiri']) && !empty($ks['logo_unit'])) {
+                $row['logo_kiri_setting_url'] = function_exists('url') ? url(ltrim($ks['logo_unit'], '/')) : $ks['logo_unit'];
+            }
+            if (empty(trim((string)($row['penandatangan_nama'] ?? ''))) && !empty($row['kepsek_nama'])) {
+                $row['penandatangan_nama'] = $row['kepsek_nama'];
+            }
+            if (empty(trim((string)($row['penandatangan_niy'] ?? ''))) && !empty($row['kepsek_nip'])) {
+                $row['penandatangan_niy'] = $row['kepsek_nip'];
+            }
+        } else {
+            $row['kepsek_nama'] = $row['penandatangan_nama'] ?? '';
+            $row['kepsek_nip'] = $row['penandatangan_niy'] ?? '';
+            $row['kepsek_jabatan'] = $row['penandatangan_jabatan'] ?? 'Ketua Yayasan';
+        }
+
+        return $row;
     }
 
     public static function saveKop(string $scope, array $data, array $files = []): bool
@@ -948,6 +1016,180 @@ class PersuratanModel
         return $row ?: null;
     }
 
+    /**
+     * Ambil data Kepala Sekolah unit dari Pengaturan Sistem (`settings`) + fallback penugasan pegawai
+     */
+    public static function getKepalaSekolahFromSettings(string $unitNama): array
+    {
+        $u = strtoupper(trim($unitNama));
+        $nama = '';
+        $nip = '';
+        $namaSekolah = '';
+        $logoUnit = '';
+
+        try {
+            $rows = self::db()->findAll(
+                "SELECT setting_key, setting_value FROM `settings` WHERE setting_key IN (?, ?, ?, ?)",
+                ["kepala_sekolah_{$u}", "nip_kepala_sekolah_{$u}", "nama_sekolah_{$u}", "logo_unit_{$u}"]
+            );
+            $kv = [];
+            foreach ($rows as $r) {
+                $kv[$r['setting_key']] = trim((string)($r['setting_value'] ?? ''));
+            }
+            $nama = $kv["kepala_sekolah_{$u}"] ?? '';
+            $nip = $kv["nip_kepala_sekolah_{$u}"] ?? '';
+            $namaSekolah = $kv["nama_sekolah_{$u}"] ?? '';
+            $logoUnit = $kv["logo_unit_{$u}"] ?? '';
+        } catch (Throwable $e) {}
+
+        $pegawaiRow = self::findKepalaSekolahByUnit($unitNama);
+        if ($nama === '' && $pegawaiRow) {
+            $gelar = trim((string)($pegawaiRow['gelar'] ?? ''));
+            $nama = trim((string)($pegawaiRow['nama'] ?? ''))
+                  . ($gelar !== '' && stripos((string)($pegawaiRow['nama'] ?? ''), $gelar) === false ? ', ' . $gelar : '');
+        }
+        if ($nip === '' && $pegawaiRow && !empty($pegawaiRow['niy'])) {
+            $nip = trim((string)$pegawaiRow['niy']);
+        }
+
+        // Cocokkan pegawai berdasarkan nama Kepala Sekolah dari settings bila perlu No. WA
+        $matchedPegawai = null;
+        if ($nama !== '') {
+            $baseName = trim(explode(',', $nama)[0]);
+            if ($baseName !== '') {
+                $matchedPegawai = self::db()->find(
+                    "SELECT id, nama, gelar, niy, no_wa, email FROM `pegawai` WHERE is_active = 1 AND LOWER(nama) LIKE ? ORDER BY id DESC LIMIT 1",
+                    ['%' . strtolower($baseName) . '%']
+                );
+            }
+        }
+        if (!$matchedPegawai) {
+            $matchedPegawai = $pegawaiRow;
+        }
+
+        $jabatan = ($u === 'PAUD')
+            ? 'Kepala PAUD IT Bina Insan Palu'
+            : ("Kepala {$u} IT Bina Insan Palu");
+        if (!empty($pegawaiRow['jabatan_nama'])) {
+            $jabatan = $pegawaiRow['jabatan_nama'];
+        }
+
+        return [
+            'nama'         => $nama,
+            'nip'          => $nip,
+            'jabatan'      => $jabatan,
+            'nama_sekolah' => $namaSekolah,
+            'logo_unit'    => $logoUnit,
+            'pegawai_id'   => $matchedPegawai ? (int)$matchedPegawai['id'] : null,
+            'no_wa'        => $matchedPegawai ? trim((string)($matchedPegawai['no_wa'] ?? '')) : '',
+        ];
+    }
+
+    /**
+     * Cari seluruh user aktif dengan peran akun Kepala Sekolah yang sesuai unit/jenjang surat
+     */
+    public static function findKepalaSekolahUsersByUnit(string $unitNama): array
+    {
+        $unitUpper = strtoupper(trim($unitNama));
+        $unitLower = strtolower($unitUpper);
+        $userIds = [];
+        $pegawaiIds = [];
+
+        try {
+            $rows = self::db()->findAll("
+                SELECT DISTINCT
+                    u.id AS user_id,
+                    u.pegawai_id,
+                    u.full_name,
+                    u.email,
+                    u.allowed_jenjang AS user_jenjang,
+                    r.slug AS role_slug,
+                    r.name AS role_name,
+                    r.allowed_jenjang AS role_jenjang,
+                    p.unit_tugas AS pegawai_unit
+                FROM `users` u
+                JOIN `user_roles` ur ON ur.user_id = u.id
+                JOIN `roles` r ON r.id = ur.role_id
+                LEFT JOIN `pegawai` p ON p.id = u.pegawai_id
+                WHERE u.is_active = 1
+                  AND (
+                      LOWER(r.slug) LIKE '%kepala%'
+                      OR LOWER(r.slug) LIKE '%kepsek%'
+                      OR LOWER(r.name) LIKE '%kepala sekolah%'
+                      OR LOWER(r.name) LIKE '%kepala paud%'
+                      OR LOWER(r.name) LIKE '%kepsek%'
+                  )
+                  AND LOWER(r.slug) NOT LIKE '%wakil%'
+                  AND LOWER(r.name) NOT LIKE '%wakil%'
+                  AND LOWER(r.slug) NOT LIKE '%yayasan%'
+            ");
+
+            $allJenjang = ['PAUD', 'SD', 'SMP', 'SMA'];
+            $unrestrictedUserIds = [];
+            $unrestrictedPegawaiIds = [];
+
+            foreach ($rows as $row) {
+                $combinedScope = strtoupper(trim(
+                    ($row['user_jenjang'] ?? '') . ' ' .
+                    ($row['role_jenjang'] ?? '') . ' ' .
+                    ($row['pegawai_unit'] ?? '')
+                ));
+                $roleLabel = strtolower(($row['role_slug'] ?? '') . ' ' . ($row['role_name'] ?? ''));
+
+                $mentionedUnits = [];
+                foreach ($allJenjang as $jj) {
+                    if (preg_match('/\b' . $jj . '\b/i', $combinedScope) || preg_match('/(?:^|[\s_-])' . strtolower($jj) . '(?:$|[\s_-])/i', $roleLabel)) {
+                        $mentionedUnits[] = $jj;
+                    }
+                }
+
+                if ($unitUpper === '' || in_array($unitUpper, $mentionedUnits, true)) {
+                    $userIds[] = (int)$row['user_id'];
+                    if (!empty($row['pegawai_id'])) {
+                        $pegawaiIds[] = (int)$row['pegawai_id'];
+                    }
+                } elseif (empty($mentionedUnits)) {
+                    $unrestrictedUserIds[] = (int)$row['user_id'];
+                    if (!empty($row['pegawai_id'])) {
+                        $unrestrictedPegawaiIds[] = (int)$row['pegawai_id'];
+                    }
+                }
+            }
+
+            if (empty($userIds) && !empty($unrestrictedUserIds)) {
+                $userIds = $unrestrictedUserIds;
+                $pegawaiIds = array_merge($pegawaiIds, $unrestrictedPegawaiIds);
+            }
+        } catch (Throwable $e) {}
+
+        // Sertakan juga akun user yang terhubung langsung dengan Kepala Sekolah dari Pengaturan Sistem
+        $ks = self::getKepalaSekolahFromSettings($unitNama);
+        if (!empty($ks['pegawai_id'])) {
+            $pegawaiIds[] = (int)$ks['pegawai_id'];
+            $uRow = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id = ? LIMIT 1", [(int)$ks['pegawai_id']]);
+            if ($uRow) {
+                $userIds[] = (int)$uRow['id'];
+            }
+        }
+        if (!empty($ks['nama'])) {
+            $baseName = trim(explode(',', $ks['nama'])[0]);
+            if ($baseName !== '') {
+                $uByName = self::db()->findAll("SELECT id, pegawai_id FROM `users` WHERE is_active = 1 AND LOWER(full_name) LIKE ?", ['%' . strtolower($baseName) . '%']);
+                foreach ($uByName as $ub) {
+                    $userIds[] = (int)$ub['id'];
+                    if (!empty($ub['pegawai_id'])) {
+                        $pegawaiIds[] = (int)$ub['pegawai_id'];
+                    }
+                }
+            }
+        }
+
+        return [
+            'user_ids'    => array_values(array_unique(array_filter($userIds))),
+            'pegawai_ids' => array_values(array_unique(array_filter($pegawaiIds))),
+        ];
+    }
+
     public static function initiateSchoolApprovalAndNotifyWa(int $suratId): array
     {
         self::ensureSchema();
@@ -964,26 +1206,69 @@ class PersuratanModel
             $token = bin2hex(random_bytes(24));
         }
 
-        $kepsek = self::findKepalaSekolahByUnit((string)$surat['unit_nama']);
-        $approverId = $kepsek ? (int)$kepsek['id'] : null;
-        $approverNama = null;
-        $approverJabatan = null;
-        $approverNiy = null;
-        if ($kepsek) {
-            $gelar = trim((string)($kepsek['gelar'] ?? ''));
-            $approverNama = trim((string)$kepsek['nama']) . ($gelar !== '' && stripos($kepsek['nama'], $gelar) === false ? ', ' . $gelar : '');
-            $approverJabatan = $kepsek['jabatan_nama'] ?? ('Kepala ' . $surat['unit_nama']);
-            $approverNiy = $kepsek['niy'] ?? null;
+        $ks = self::getKepalaSekolahFromSettings((string)$surat['unit_nama']);
+        $approverId = $ks['pegawai_id'] ?? null;
+        $approverNama = !empty($ks['nama']) ? $ks['nama'] : ($surat['penandatangan'] ?: null);
+        $approverJabatan = !empty($ks['jabatan']) ? $ks['jabatan'] : ('Kepala ' . $surat['unit_nama']);
+        $approverNiy = !empty($ks['nip']) ? $ks['nip'] : ($surat['penandatangan_niy'] ?? null);
+
+        // Pastikan status approval & token tersimpan dulu agar notifikasi portal langsung bisa dibuka
+        $newStatus = ($surat['approval_status'] === 'approved') ? 'approved' : 'pending';
+        self::db()->query("
+            UPDATE `persuratan_surat` SET
+                approval_status = ?,
+                approval_token = ?,
+                approver_pegawai_id = ?,
+                approver_nama = ?,
+                approver_jabatan = ?,
+                approver_niy = ?
+            WHERE id = ?
+        ", [
+            $newStatus,
+            $token,
+            $approverId,
+            $approverNama,
+            $approverJabatan,
+            $approverNiy,
+            $suratId
+        ]);
+
+        // 1. Kirim Notifikasi Portal (Web + Mobile + Inbox) ke Akun Peran Kepala Sekolah
+        $portalNotified = 0;
+        try {
+            $targets = self::findKepalaSekolahUsersByUnit((string)$surat['unit_nama']);
+            if (!empty($targets['user_ids']) || !empty($targets['pegawai_ids'])) {
+                require_once BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $tglFmt = date('d/m/Y', strtotime($surat['tanggal_surat']));
+                $notifRes = PusatNotifikasiModel::sendPersonalNotification(
+                    $targets['user_ids'],
+                    $targets['pegawai_ids'],
+                    [
+                        'judul'           => 'Permohonan Approve Surat Keluar (' . $surat['unit_nama'] . ')',
+                        'pesan'           => "No: {$surat['nomor_surat']} ({$tglFmt}) — {$surat['perihal']}. Klik untuk meninjau & membubuhkan TTD.",
+                        'link_url'        => 'persuratan/approve/' . $token,
+                        'link_label'      => 'Lihat & Approve Surat',
+                        'prioritas'       => 'urgent',
+                        'topic'           => 'persuratan_approve',
+                        'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                        'created_by_name' => class_exists('Auth') ? (Auth::name() ?: 'Admin Persuratan') : 'Admin Persuratan',
+                    ]
+                );
+                $portalNotified = (int)($notifRes['sent_users'] ?? 0);
+            }
+        } catch (Throwable $e) {
+            error_log('Persuratan portal notif error: ' . $e->getMessage());
         }
 
+        // 2. Tetap Kirim WA Approve ke Kepala Sekolah
         $waStatus = 'Menunggu pengiriman WA';
         $sent = false;
         $waTime = null;
 
-        if (!$kepsek) {
-            $waStatus = 'Kepala Sekolah unit ' . $surat['unit_nama'] . ' belum ditemukan di penugasan';
-        } elseif (empty(trim((string)($kepsek['no_wa'] ?? '')))) {
-            $waStatus = 'No. WA Kepala Sekolah (' . $approverNama . ') belum diisi';
+        if (!$approverNama) {
+            $waStatus = 'Kepala Sekolah unit ' . $surat['unit_nama'] . ' belum diatur di Pengaturan Sistem / Penugasan';
+        } elseif (empty(trim((string)($ks['no_wa'] ?? '')))) {
+            $waStatus = 'No. WA Kepala Sekolah (' . $approverNama . ') belum diisi di Data Pegawai';
         } else {
             require_once BASE_PATH . '/core/WaGateway.php';
             $approveUrl = self::buildPublicUrl('persuratan/approve/' . $token);
@@ -1000,43 +1285,36 @@ class PersuratanModel
                  . $approveUrl . "\n\n"
                  . "_Link otomatis tidak dapat diakses lagi setelah surat di-approve._";
 
-            $waRes = WaGateway::send((string)$kepsek['no_wa'], $msg, ['module' => 'persuratan']);
+            $waRes = WaGateway::send((string)$ks['no_wa'], $msg, ['module' => 'persuratan']);
             $sent = !empty($waRes['success']);
             $waTime = $sent ? date('Y-m-d H:i:s') : null;
             $waStatus = $sent
-                ? ('Terkirim ke ' . $approverNama . ' (' . ($waRes['target'] ?? $kepsek['no_wa']) . ')')
+                ? ('Terkirim ke ' . $approverNama . ' (' . ($waRes['target'] ?? $ks['no_wa']) . ')')
                 : ('Gagal kirim WA: ' . ($waRes['message'] ?? 'Gateway error'));
         }
 
-        $newStatus = ($surat['approval_status'] === 'approved') ? 'approved' : 'pending';
+        if ($portalNotified > 0) {
+            $waStatus = "Notif Portal ({$portalNotified} akun Kepsek) & " . $waStatus;
+        }
+
         self::db()->query("
             UPDATE `persuratan_surat` SET
-                approval_status = ?,
-                approval_token = ?,
-                approver_pegawai_id = ?,
-                approver_nama = ?,
-                approver_jabatan = ?,
-                approver_niy = ?,
                 wa_notified_at = COALESCE(?, wa_notified_at),
                 wa_notify_status = ?
             WHERE id = ?
         ", [
-            $newStatus,
-            $token,
-            $approverId,
-            $approverNama,
-            $approverJabatan,
-            $approverNiy,
             $waTime,
             substr($waStatus, 0, 145),
             $suratId
         ]);
 
         return [
-            'sent'          => $sent,
-            'message'       => $waStatus,
-            'approver_nama' => $approverNama,
-            'token'         => $token,
+            'sent'            => $sent || ($portalNotified > 0),
+            'wa_sent'         => $sent,
+            'portal_notified' => $portalNotified,
+            'message'         => $waStatus,
+            'approver_nama'   => $approverNama,
+            'token'           => $token,
         ];
     }
 
@@ -1052,14 +1330,35 @@ class PersuratanModel
         }
 
         $id = (int)$surat['id'];
+        $notifyCreator = static function (string $statusCode, string $noteText) use ($surat): void {
+            $creatorId = (int)($surat['created_by'] ?? 0);
+            if ($creatorId <= 0) return;
+            try {
+                require_once BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $isOk = ($statusCode === 'approved');
+                $baseMod = (($surat['scope'] ?? 'sekolah') === 'yayasan') ? 'persuratan-yayasan' : 'persuratan-sekolah';
+                PusatNotifikasiModel::sendPersonalNotification([$creatorId], [], [
+                    'judul'           => $isOk ? 'Surat Keluar Di-Approve & TTD Kepsek' : 'Surat Keluar Ditolak Kepsek',
+                    'pesan'           => "No: {$surat['nomor_surat']} — {$surat['perihal']}" . ($noteText !== '' ? " ({$noteText})" : ''),
+                    'link_url'        => $baseMod . '?tab=keluar',
+                    'link_label'      => 'Buka Surat Keluar',
+                    'prioritas'       => $isOk ? 'success' : 'urgent',
+                    'topic'           => 'persuratan_result',
+                    'created_by_name' => $surat['approver_nama'] ?: 'Kepala Sekolah',
+                ]);
+            } catch (Throwable $e) {}
+        };
+
         if ($action === 'reject') {
+            $rejectNote = trim($note) ?: 'Ditolak oleh Kepala Sekolah';
             self::db()->query("
                 UPDATE `persuratan_surat` SET
                     approval_status = 'rejected',
                     approval_note = ?,
                     approved_at = NOW()
                 WHERE id = ?
-            ", [trim($note) ?: 'Ditolak oleh Kepala Sekolah', $id]);
+            ", [$rejectNote, $id]);
+            $notifyCreator('rejected', $rejectNote);
             return ['status' => 'rejected'];
         }
 
@@ -1097,7 +1396,51 @@ class PersuratanModel
             WHERE id = ?
         ", [$ttdRel, trim($note) ?: null, $penandatanganFinal, $id]);
 
+        $notifyCreator('approved', trim($note));
+
         return ['status' => 'approved', 'ttd_gambar' => $ttdRel];
+    }
+
+    public static function getPendingApprovals(string $scope): array
+    {
+        self::ensureSchema();
+        if ($scope !== 'sekolah') {
+            return [];
+        }
+        $units = self::getUnitsForScope($scope);
+        if (empty($units)) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($units), '?'));
+        $params = array_merge([$scope], $units);
+        return self::db()->findAll("
+            SELECT s.*, j.nama_jenis
+            FROM `persuratan_surat` s
+            LEFT JOIN `persuratan_jenis` j ON j.id = s.jenis_id
+            WHERE s.scope = ? AND s.arah = 'keluar'
+              AND s.unit_nama IN ($placeholders)
+              AND s.approval_status = 'pending'
+              AND COALESCE(s.approval_token, '') <> ''
+            ORDER BY s.created_at DESC, s.id DESC
+            LIMIT 50
+        ", $params);
+    }
+
+    public static function isKepalaSekolahUser(): bool
+    {
+        if (!class_exists('Auth') || !Auth::check()) {
+            return false;
+        }
+        $roles = Auth::roles();
+        if (is_array($roles)) {
+            foreach ($roles as $r) {
+                $slug = strtolower((string)(is_array($r) ? ($r['slug'] ?? $r['name'] ?? '') : $r));
+                if ((str_contains($slug, 'kepala') || str_contains($slug, 'kepsek')) && !str_contains($slug, 'wakil')) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static function buildPublicUrl(string $path): string
@@ -1126,8 +1469,9 @@ class PersuratanModel
             'margin_bottom'    => 16,
             'margin_left'      => 20,
             'margin_right'     => 20,
-            'kop_source'       => 'unit',
-            'logo_position'    => 'kiri_kanan',
+            'kop_source'        => 'unit',
+            'prefer_kop_gambar' => true,
+            'logo_position'     => 'kiri_kanan',
             'logo_size'        => 70,
             'kop_align'        => 'center',
             'kop_border'       => 'double',
@@ -1165,8 +1509,9 @@ class PersuratanModel
             'margin_bottom'    => max(8, min(35, (int)$m['margin_bottom'])),
             'margin_left'      => max(10, min(35, (int)$m['margin_left'])),
             'margin_right'     => max(10, min(35, (int)$m['margin_right'])),
-            'kop_source'       => in_array($m['kop_source'], ['unit', 'none'], true) ? $m['kop_source'] : 'unit',
-            'logo_position'    => in_array($m['logo_position'], ['kiri_kanan', 'kiri', 'kanan', 'atas_tengah', 'banner', 'none'], true) ? $m['logo_position'] : 'kiri_kanan',
+            'kop_source'        => in_array($m['kop_source'], ['unit', 'none'], true) ? $m['kop_source'] : 'unit',
+            'prefer_kop_gambar' => array_key_exists('prefer_kop_gambar', $input) ? !empty($input['prefer_kop_gambar']) : true,
+            'logo_position'     => in_array($m['logo_position'], ['kiri_kanan', 'kiri', 'kanan', 'atas_tengah', 'banner', 'none'], true) ? $m['logo_position'] : 'kiri_kanan',
             'logo_size'        => max(40, min(120, (int)$m['logo_size'])),
             'kop_align'        => in_array($m['kop_align'], ['center', 'left', 'right'], true) ? $m['kop_align'] : 'center',
             'kop_border'       => in_array($m['kop_border'], ['double', 'solid', 'none'], true) ? $m['kop_border'] : 'double',

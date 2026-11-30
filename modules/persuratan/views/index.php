@@ -50,6 +50,40 @@
         </div>
     </div>
 
+    <?php if ($scope === 'sekolah' && !empty($pendingApprovals) && in_array($activeTab, ['dashboard', 'keluar'], true)): ?>
+        <!-- ══════════ ANTREAN PERSETUJUAN & TTD KEPALA SEKOLAH ══════════ -->
+        <div class="bg-gradient-to-r from-amber-50 to-orange-50/70 rounded-2xl p-5 border border-amber-200/90 shadow-xs space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <span class="px-2.5 py-1 rounded-full text-xs font-extrabold bg-amber-500 text-white"><?= count($pendingApprovals) ?> Menunggu Approve Kepsek</span>
+                    <h3 class="text-sm sm:text-base font-extrabold text-amber-950">Surat Keluar Menunggu Persetujuan &amp; TTD Kepala Sekolah</h3>
+                </div>
+                <span class="text-[11px] font-semibold text-amber-800">Klik "Review &amp; TTD Langsung" untuk memeriksa surat dan membubuhkan TTD digital + Cap unit.</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <?php foreach ($pendingApprovals as $pa): ?>
+                    <div class="bg-white rounded-xl p-3.5 border border-amber-200 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold text-[10px]"><?= e($pa['unit_nama']) ?></span>
+                                <span class="font-mono font-bold text-xs text-slate-900 truncate"><?= e($pa['nomor_surat']) ?></span>
+                            </div>
+                            <div class="text-xs font-extrabold text-slate-900 mt-1 truncate"><?= e($pa['perihal']) ?></div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">
+                                <?= date('d/m/Y', strtotime($pa['tanggal_surat'])) ?>
+                                <?= !empty($pa['tujuan']) ? ' &bull; Tujuan: ' . e($pa['tujuan']) : '' ?>
+                            </div>
+                        </div>
+                        <a href="<?= url('persuratan/approve/' . urlencode($pa['approval_token'])) ?>"
+                           class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 shadow-xs transition-colors">
+                            Review &amp; TTD
+                        </a>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    <?php endif; ?>
+
     <?php if ($activeTab === 'dashboard'): ?>
         <!-- ══════════ TAB 1: DASHBOARD ══════════ -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -300,6 +334,12 @@
                                     </td>
                                     <td class="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
                                         <?php if ($scope === 'sekolah' && $s['arah'] === 'keluar' && ($s['approval_status'] ?? 'none') !== 'approved'): ?>
+                                            <?php if (!empty($s['approval_token'])): ?>
+                                                <a href="<?= url('persuratan/approve/' . urlencode($s['approval_token'])) ?>"
+                                                   class="inline-flex items-center px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-200 font-bold text-xs transition-colors" title="Buka halaman persetujuan & tanda tangan langsung Kepala Sekolah">
+                                                    Review &amp; TTD
+                                                </a>
+                                            <?php endif; ?>
                                             <form method="POST" action="<?= url('persuratan/surat/resend-wa') ?>" class="inline">
                                                 <?= CSRF::field() ?>
                                                 <input type="hidden" name="scope" value="<?= e($scope) ?>">
@@ -498,19 +538,27 @@
                                class="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-sm font-semibold text-slate-700 mb-1.5">Gambar KOP Surat Full (Opsional, Menggantikan Teks KOP)</label>
-                            <input type="file" name="kop_gambar" accept="image/*" class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100">
-                            <?php if (!empty($curKop['kop_gambar'])): ?>
-                                <div class="mt-2 p-2 rounded-xl border border-slate-200 bg-slate-50">
-                                    <img src="<?= url('public/' . ltrim($curKop['kop_gambar'], '/')) ?>" alt="KOP Gambar" class="max-h-20 w-full object-contain">
-                                    <label class="inline-flex items-center gap-1.5 text-xs text-rose-600 font-semibold mt-1.5 cursor-pointer">
-                                        <input type="checkbox" name="hapus_kop_gambar" value="1"> Hapus gambar KOP (kembali ke KOP teks)
-                                    </label>
+                    <div class="space-y-4">
+                        <div class="p-4 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <label class="block text-sm font-extrabold text-sky-950">Upload Gambar KOP Surat Landscape — Unit <?= e($activeKopUnit) ?></label>
+                                    <p class="text-[11px] text-sky-800">Upload banner KOP siap jadi ukuran landscape (disarankan rasio lebar penuh ± 2100×400 px, PNG/JPG). Otomatis menggantikan KOP teks saat dicetak.</p>
                                 </div>
-                            <?php endif; ?>
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-600 text-white">Landscape Full Lebar</span>
+                            </div>
+                            <input type="file" name="kop_gambar" accept="image/*" onchange="previewKopBannerFile(this)"
+                                   class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-sky-600 file:text-white hover:file:bg-sky-700 cursor-pointer">
+                            <div id="kopBannerPreviewWrap" class="<?= empty($curKop['kop_gambar']) ? 'hidden' : '' ?> mt-2 p-2.5 rounded-xl border border-slate-200 bg-white">
+                                <img id="kopBannerPreviewImg" src="<?= !empty($curKop['kop_gambar']) ? url('public/' . ltrim($curKop['kop_gambar'], '/')) : '' ?>" alt="KOP Gambar Landscape" class="w-full max-h-36 object-contain mx-auto">
+                                <?php if (!empty($curKop['kop_gambar'])): ?>
+                                    <label class="inline-flex items-center gap-1.5 text-xs text-rose-600 font-semibold mt-2 cursor-pointer">
+                                        <input type="checkbox" name="hapus_kop_gambar" value="1"> Hapus gambar KOP landscape (kembali ke KOP teks + logo)
+                                    </label>
+                                <?php endif; ?>
+                            </div>
                         </div>
+
                         <div>
                             <label class="block text-sm font-semibold text-slate-700 mb-1.5">Gambar Cap / Stempel Unit (PNG Transparan)</label>
                             <input type="file" name="cap_gambar" accept="image/*" class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100">
@@ -541,6 +589,15 @@
                             <?php endif; ?>
                         </div>
                     </div>
+
+                    <?php if ($scope === 'sekolah'): ?>
+                        <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900">
+                            <strong>Info TTD Pengaturan Sistem (<?= e($activeKopUnit) ?>):</strong>
+                            Kepala Sekolah: <strong><?= e($curKop['kepsek_nama'] ?: 'Belum diisi di Pengaturan Sistem -> Identitas Sekolah') ?></strong>
+                            <?= !empty($curKop['kepsek_nip']) ? ' &bull; NIP/NIY: <code>' . e($curKop['kepsek_nip']) . '</code>' : '' ?>.
+                            Saat membuat Surat Keluar dengan TTD Kepala Sekolah, nama ini diambil otomatis dari Pengaturan Sistem.
+                        </div>
+                    <?php endif; ?>
 
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
                         <div>
@@ -646,13 +703,16 @@ foreach ($units as $u) {
         'sub_judul'             => $kRow['sub_judul'] ?? '',
         'alamat'                => $kRow['alamat'] ?? '',
         'kontak'                => $kRow['kontak'] ?? '',
-        'logo_kiri_url'         => !empty($kRow['logo_kiri']) ? url('public/' . ltrim($kRow['logo_kiri'], '/')) : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : ''),
+        'logo_kiri_url'         => !empty($kRow['logo_kiri']) ? url('public/' . ltrim($kRow['logo_kiri'], '/')) : (!empty($kRow['logo_kiri_setting_url']) ? $kRow['logo_kiri_setting_url'] : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : '')),
         'logo_kanan_url'        => !empty($kRow['logo_kanan']) ? url('public/' . ltrim($kRow['logo_kanan'], '/')) : '',
         'kop_gambar_url'        => !empty($kRow['kop_gambar']) ? url('public/' . ltrim($kRow['kop_gambar'], '/')) : '',
         'cap_gambar_url'        => !empty($kRow['cap_gambar']) ? url('public/' . ltrim($kRow['cap_gambar'], '/')) : '',
         'penandatangan_jabatan' => $kRow['penandatangan_jabatan'] ?? ('Pimpinan ' . $u),
         'penandatangan_nama'    => $kRow['penandatangan_nama'] ?? '',
         'penandatangan_niy'     => $kRow['penandatangan_niy'] ?? '',
+        'kepsek_nama'           => $kRow['kepsek_nama'] ?? ($kRow['penandatangan_nama'] ?? ''),
+        'kepsek_nip'            => $kRow['kepsek_nip'] ?? ($kRow['penandatangan_niy'] ?? ''),
+        'kepsek_jabatan'        => $kRow['kepsek_jabatan'] ?? ($kRow['penandatangan_jabatan'] ?? ('Kepala ' . $u)),
     ];
 }
 $modalTemplatesPayload = array_map(static function ($t) {
@@ -684,36 +744,85 @@ $modalTemplatesPayload = array_map(static function ($t) {
             <input type="hidden" name="arah" id="surat_arah" value="masuk">
             <input type="hidden" name="template_values_json" id="surat_template_values_json" value="">
             <input type="hidden" name="custom_layout_json" id="surat_custom_layout_json" value="">
+            <input type="hidden" name="penandatangan_jabatan" id="surat_penandatangan_jabatan" value="">
+            <input type="hidden" name="penandatangan_niy" id="surat_penandatangan_niy" value="">
 
-            <!-- Pemilih Template Khusus Surat Keluar -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jenjang / Unit *</label>
+                    <select name="unit_nama" id="surat_unit" onchange="onSuratUnitChanged()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
+                        <?php foreach ($units as $u): ?>
+                            <option value="<?= e($u) ?>"><?= e($u) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jenis &amp; Kode Surat</label>
+                    <select name="jenis_id" id="surat_jenis" onchange="autoGenerateNomorIfKeluar()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
+                        <option value="">-- Pilih Jenis --</option>
+                        <?php foreach ($jenisAktif as $ja): ?>
+                            <option value="<?= (int)$ja['id'] ?>">[<?= e($ja['kode_surat']) ?>] <?= e($ja['nama_jenis']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Sifat Surat</label>
+                    <select name="sifat_surat" id="surat_sifat" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
+                        <option value="Biasa">Biasa</option>
+                        <option value="Penting">Penting</option>
+                        <option value="Segera">Segera</option>
+                        <option value="Rahasia">Rahasia</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Pilihan Mode: Non-Template vs Pakai Template Khusus Surat Keluar -->
             <div id="wrap_template_picker" class="hidden p-4 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <label class="block text-xs font-extrabold text-indigo-950 uppercase tracking-wide">Gunakan Template Surat Keluar (Isian Cepat)</label>
-                        <p class="text-[11px] text-indigo-700">Pilih template untuk mengisi cepat data surat &amp; memakai posisi logo/TTD khusus.</p>
+                        <label class="block text-xs font-extrabold text-indigo-950 uppercase tracking-wide">Mode Pembuatan Surat Keluar</label>
+                        <p class="text-[11px] text-indigo-700">Pilih apakah ingin mengetik manual (Non-Template) atau memakai Template sesuai jenjang surat.</p>
                     </div>
-                    <a href="<?= url($baseRoute . '?tab=template') ?>" class="text-xs font-bold text-indigo-700 hover:underline">
-                        Kelola / Custom Template &rarr;
-                    </a>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="toggleCustomLayoutModalPanel()"
+                                class="px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer">
+                            Custom Posisi Logo / TTD
+                        </button>
+                        <button type="button" onclick="toggleSuratModalPreview()"
+                                class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">
+                            Pratinjau Surat
+                        </button>
+                    </div>
                 </div>
-                <div class="flex flex-col sm:flex-row gap-2">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" id="btnModeNonTemplate" onclick="setSuratTemplateMode('manual')"
+                            class="text-left p-3 rounded-xl border-2 border-indigo-500 bg-white cursor-pointer transition-all">
+                        <div class="text-xs font-extrabold text-slate-900">📝 Non-Template (Input Manual)</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Tulis bebas perihal &amp; redaksi surat tanpa template.</div>
+                    </button>
+                    <button type="button" id="btnModePakaiTemplate" onclick="setSuratTemplateMode('template')"
+                            class="text-left p-3 rounded-xl border-2 border-slate-200 bg-white/80 hover:border-indigo-400 cursor-pointer transition-all">
+                        <div class="text-xs font-extrabold text-slate-900">📑 Pakai Template Surat Keluar</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Munculkan daftar template sesuai jenjang &amp; isi data cepat.</div>
+                    </button>
+                </div>
+
+                <!-- Daftar Template Sesuai Jenjang Surat -->
+                <div id="wrap_template_list_section" class="hidden pt-2 border-t border-indigo-200/70 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-indigo-950">
+                            Daftar Template untuk Jenjang <span id="lblTemplateJenjang" class="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-mono"></span>
+                        </span>
+                        <a href="<?= url($baseRoute . '?tab=template') ?>" class="text-xs font-bold text-indigo-700 hover:underline">
+                            + Kelola / Buat Template &rarr;
+                        </a>
+                    </div>
+                    <div id="templateJenjangCards" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
                     <select name="template_id" id="surat_template_id" onchange="onSelectSuratTemplate()"
-                            class="flex-1 px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-slate-800 outline-none focus:border-indigo-500">
-                        <option value="">-- Tanpa Template (Input Manual Biasa) --</option>
-                        <?php foreach ($modalTemplatesPayload as $mt): ?>
-                            <option value="<?= (int)$mt['id'] ?>">
-                                <?= e($mt['nama_template']) ?><?= !empty($mt['unit_nama']) ? ' [' . e($mt['unit_nama']) . ']' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-white text-sm font-bold text-slate-800 outline-none focus:border-indigo-500">
+                        <option value="">-- Pilih Template Sesuai Jenjang --</option>
                     </select>
-                    <button type="button" onclick="toggleCustomLayoutModalPanel()"
-                            class="px-3.5 py-2.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold cursor-pointer shrink-0">
-                        Custom Posisi Logo / TTD
-                    </button>
-                    <button type="button" onclick="toggleSuratModalPreview()"
-                            class="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer shrink-0">
-                        Pratinjau Surat
-                    </button>
                 </div>
 
                 <!-- Dynamic Quick-Fill Fields dari Template -->
@@ -807,35 +916,6 @@ $modalTemplatesPayload = array_map(static function ($t) {
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Unit *</label>
-                    <select name="unit_nama" id="surat_unit" onchange="autoGenerateNomorIfKeluar(); refreshModalPreviewIfOpen();" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
-                        <?php foreach ($units as $u): ?>
-                            <option value="<?= e($u) ?>"><?= e($u) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jenis &amp; Kode Surat</label>
-                    <select name="jenis_id" id="surat_jenis" onchange="autoGenerateNomorIfKeluar()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
-                        <option value="">-- Pilih Jenis --</option>
-                        <?php foreach ($jenisAktif as $ja): ?>
-                            <option value="<?= (int)$ja['id'] ?>">[<?= e($ja['kode_surat']) ?>] <?= e($ja['nama_jenis']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Sifat Surat</label>
-                    <select name="sifat_surat" id="surat_sifat" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
-                        <option value="Biasa">Biasa</option>
-                        <option value="Penting">Penting</option>
-                        <option value="Segera">Segera</option>
-                        <option value="Rahasia">Rahasia</option>
-                    </select>
-                </div>
-            </div>
-
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Nomor Surat *</label>
@@ -898,10 +978,21 @@ $modalTemplatesPayload = array_map(static function ($t) {
                     <input type="text" name="disposisi" id="surat_disposisi" placeholder="Diteruskan ke..."
                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
                 </div>
-                <div id="wrap_penandatangan">
-                    <label class="block text-sm font-semibold text-slate-700 mb-1.5">Penandatangan</label>
+                <div id="wrap_penandatangan" class="sm:col-span-2">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label class="block text-sm font-semibold text-slate-700">Penandatangan (TTD)</label>
+                        <?php if ($scope === 'sekolah'): ?>
+                            <select name="ttd_mode" id="surat_ttd_mode" onchange="applyTtdModeFromSettings()" class="px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-[11px] font-bold text-emerald-800 outline-none">
+                                <option value="kepsek">Kepala Sekolah (Otomatis Pengaturan Sistem)</option>
+                                <option value="manual">Pejabat Lain (Input Manual)</option>
+                            </select>
+                        <?php else: ?>
+                            <input type="hidden" name="ttd_mode" id="surat_ttd_mode" value="manual">
+                        <?php endif; ?>
+                    </div>
                     <input type="text" name="penandatangan" id="surat_penandatangan" placeholder="Nama Pejabat TTD" oninput="refreshModalPreviewIfOpen()"
-                           class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm outline-none">
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-semibold outline-none">
+                    <p id="infoKepsekTtd" class="hidden text-[11px] text-emerald-700 font-semibold mt-1"></p>
                 </div>
                 <div id="wrap_lampiran">
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Lampiran</label>
@@ -982,9 +1073,10 @@ if (typeof window.buildLetterPaperHTML !== 'function') {
         const tglStr = suratData.tanggal_indo || '30 November 2026';
 
         let kopHtml = '';
+        const useBannerImg = (layout.kop_source !== 'none' && logoPos !== 'none' && kop.kop_gambar_url && (logoPos === 'banner' || layout.prefer_kop_gambar));
         if (layout.kop_source !== 'none') {
-            if (logoPos === 'banner' && kop.kop_gambar_url) {
-                kopHtml = `<div style="border-bottom:${kopBorderCss};padding-bottom:8px;margin-bottom:18px;"><img src="${_esc(kop.kop_gambar_url)}" style="width:100%;max-height:155px;object-fit:contain;display:block;"></div>`;
+            if (useBannerImg) {
+                kopHtml = `<div style="border-bottom:${kopBorderCss};padding-bottom:8px;margin-bottom:18px;"><img src="${_esc(kop.kop_gambar_url)}" style="width:100%;height:auto;max-height:175px;object-fit:contain;display:block;"></div>`;
             } else if (logoPos === 'atas_tengah') {
                 kopHtml = `<div style="text-align:${kopAlign};border-bottom:${kopBorderCss};padding-bottom:10px;margin-bottom:18px;">
                     ${kop.logo_kiri_url ? `<div style="margin-bottom:6px;"><img src="${_esc(kop.logo_kiri_url)}" style="width:${logoSize}px;height:${logoSize}px;object-fit:contain;display:inline-block;"></div>` : ''}
@@ -1036,10 +1128,145 @@ if (typeof window.buildLetterPaperHTML !== 'function') {
             ttd2Html = `<div style="width:240px;text-align:${layout.ttd_align};">${layout.ttd2_prefix ? `<div>${_esc(layout.ttd2_prefix)}</div>` : ''}<div>${_esc(layout.ttd2_jabatan || 'Mengetahui,')}</div><div style="height:${spaceH}px;margin:4px 0;"></div><div style="font-weight:700;text-decoration:underline;">${_esc(layout.ttd2_nama || '........................................')}</div>${layout.ttd2_niy ? `<div>NIY. ${_esc(layout.ttd2_niy)}</div>` : ''}</div>`;
         }
         const capHtml = (kop.cap_gambar_url && layout.cap_position !== 'none') ? `<img src="${_esc(kop.cap_gambar_url)}" style="position:absolute;${capPosCss}top:0;height:${spaceH}px;opacity:.7;pointer-events:none;">` : '';
-        const ttd1Html = `<div style="width:260px;text-align:${layout.ttd_align};transform:translateX(${parseInt(layout.ttd_offset_x || 0, 10)}px);">${layout.ttd_show_date ? `<div>${_esc(kota)}, ${_esc(tglStr)}</div>` : ''}${layout.ttd_prefix_text ? `<div>${_esc(layout.ttd_prefix_text)}</div>` : ''}<div>${_esc(kop.penandatangan_jabatan || 'Pimpinan')}</div><div style="position:relative;height:${spaceH}px;margin:4px 0;border:1px dashed #cbd5e1;border-radius:8px;display:flex;align-items:center;justify-content:center;">${capHtml}<span style="font-family:sans-serif;font-size:10px;color:#94a3b8;position:relative;z-index:2;">Area TTD &amp; Cap</span></div><div style="font-weight:700;text-decoration:underline;">${_esc(suratData.penandatangan || kop.penandatangan_nama || 'Nama Penandatangan')}</div>${kop.penandatangan_niy ? `<div>NIY. ${_esc(kop.penandatangan_niy)}</div>` : ''}</div>`;
+        const ttd1Html = `<div style="width:260px;text-align:${layout.ttd_align};transform:translateX(${parseInt(layout.ttd_offset_x || 0, 10)}px);">${layout.ttd_show_date ? `<div>${_esc(kota)}, ${_esc(tglStr)}</div>` : ''}${layout.ttd_prefix_text ? `<div>${_esc(layout.ttd_prefix_text)}</div>` : ''}<div>${_esc(suratData.jabatan_ttd || kop.penandatangan_jabatan || 'Pimpinan')}</div><div style="position:relative;height:${spaceH}px;margin:4px 0;border:1px dashed #cbd5e1;border-radius:8px;display:flex;align-items:center;justify-content:center;">${capHtml}<span style="font-family:sans-serif;font-size:10px;color:#94a3b8;position:relative;z-index:2;">Area TTD &amp; Cap</span></div><div style="font-weight:700;text-decoration:underline;">${_esc(suratData.penandatangan || kop.penandatangan_nama || 'Nama Penandatangan')}</div>${(suratData.niy_ttd || kop.penandatangan_niy) ? `<div>NIY. ${_esc(suratData.niy_ttd || kop.penandatangan_niy)}</div>` : ''}</div>`;
 
         return `<div style="font-family:${fontCss};font-size:${layout.font_size}pt;line-height:${layout.line_height};padding:${layout.margin_top}mm ${layout.margin_right}mm ${layout.margin_bottom}mm ${layout.margin_left}mm;">${kopHtml}${headerHtml}${kepadaHtml}${isiHtml}<div style="display:flex;justify-content:${ttdJustify};align-items:flex-end;gap:24px;margin-top:${parseInt(layout.ttd_margin_top || 24, 10)}px;">${ttd2Html}${ttd1Html}</div></div>`;
     };
+}
+
+let modalTemplateMode = 'manual'; // 'manual' | 'template'
+const IS_SEKOLAH_SCOPE = <?= json_encode($scope === 'sekolah') ?>;
+
+function previewKopBannerFile(input) {
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            document.getElementById('kopBannerPreviewImg').src = e.target.result;
+            document.getElementById('kopBannerPreviewWrap').classList.remove('hidden');
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
+}
+
+function setSuratTemplateMode(mode) {
+    modalTemplateMode = (mode === 'template') ? 'template' : 'manual';
+    const btnNon = document.getElementById('btnModeNonTemplate');
+    const btnTpl = document.getElementById('btnModePakaiTemplate');
+    const listSec = document.getElementById('wrap_template_list_section');
+
+    if (modalTemplateMode === 'template') {
+        btnTpl.className = 'text-left p-3 rounded-xl border-2 border-indigo-600 bg-white cursor-pointer transition-all shadow-xs';
+        btnNon.className = 'text-left p-3 rounded-xl border-2 border-slate-200 bg-white/70 hover:border-indigo-400 cursor-pointer transition-all';
+        listSec.classList.remove('hidden');
+        filterTemplatesByJenjang();
+    } else {
+        btnNon.className = 'text-left p-3 rounded-xl border-2 border-indigo-600 bg-white cursor-pointer transition-all shadow-xs';
+        btnTpl.className = 'text-left p-3 rounded-xl border-2 border-slate-200 bg-white/70 hover:border-indigo-400 cursor-pointer transition-all';
+        listSec.classList.add('hidden');
+        document.getElementById('surat_template_id').value = '';
+        modalCurrentTemplate = null;
+        renderModalDynamicFields([], {});
+        modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
+        modalHasCustomLayout = false;
+        syncModalLayoutControlsFromState();
+        refreshModalPreviewIfOpen();
+    }
+}
+
+function filterTemplatesByJenjang(preserveTplId = '') {
+    const unit = document.getElementById('surat_unit').value;
+    document.getElementById('lblTemplateJenjang').textContent = unit;
+    const sel = document.getElementById('surat_template_id');
+    const cardsBox = document.getElementById('templateJenjangCards');
+    const currentVal = preserveTplId !== '' ? String(preserveTplId) : sel.value;
+
+    const matching = PERSURATAN_TEMPLATES.filter(t => !t.unit_nama || t.unit_nama === unit);
+    // Urutkan: template spesifik unit duluan, baru template umum semua jenjang
+    matching.sort((a, b) => ((b.unit_nama === unit ? 1 : 0) - (a.unit_nama === unit ? 1 : 0)));
+
+    sel.innerHTML = '<option value="">-- Pilih Template untuk Jenjang ' + unit + ' --</option>';
+    cardsBox.innerHTML = '';
+
+    if (!matching.length) {
+        cardsBox.innerHTML = `<div class="sm:col-span-2 p-3 rounded-xl bg-white border border-amber-200 text-xs text-amber-800">
+            Belum ada template khusus untuk jenjang <strong>${unit}</strong>. Silakan buat dulu di menu <strong>Template Surat</strong>.
+        </div>`;
+        return;
+    }
+
+    matching.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = String(t.id);
+        opt.textContent = t.nama_template + (t.unit_nama ? ` [${t.unit_nama}]` : ' [Semua Jenjang]');
+        sel.appendChild(opt);
+
+        const isSel = (String(t.id) === String(currentVal));
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'text-left p-2.5 rounded-xl border transition-all cursor-pointer '
+            + (isSel ? 'border-indigo-600 bg-indigo-100/70 shadow-xs' : 'border-slate-200 bg-white hover:border-indigo-400');
+        card.onclick = function() {
+            sel.value = String(t.id);
+            onSelectSuratTemplate(false, {});
+            filterTemplatesByJenjang(String(t.id));
+        };
+        const badge = t.unit_nama ? `<span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[9px] font-bold">${t.unit_nama}</span>` : `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-bold">Semua Jenjang</span>`;
+        card.innerHTML = `<div class="flex items-center justify-between gap-1">
+            <span class="text-xs font-extrabold text-slate-900 truncate">${t.nama_template}</span>${badge}
+        </div>
+        <div class="text-[10px] text-slate-500 mt-0.5">${(t.fields || []).length} isian &bull; Kertas ${(t.layout && t.layout.paper_size) || 'F4'}</div>`;
+        cardsBox.appendChild(card);
+    });
+
+    if (currentVal && matching.some(t => String(t.id) === String(currentVal))) {
+        sel.value = String(currentVal);
+    }
+}
+
+function applyTtdModeFromSettings() {
+    const unit = document.getElementById('surat_unit').value;
+    const kop = PERSURATAN_MODAL_KOP[unit] || {};
+    const modeEl = document.getElementById('surat_ttd_mode');
+    const mode = modeEl ? modeEl.value : 'manual';
+    const inputNama = document.getElementById('surat_penandatangan');
+    const inputJab = document.getElementById('surat_penandatangan_jabatan');
+    const inputNiy = document.getElementById('surat_penandatangan_niy');
+    const infoEl = document.getElementById('infoKepsekTtd');
+
+    if (IS_SEKOLAH_SCOPE && mode === 'kepsek') {
+        const ksNama = kop.kepsek_nama || kop.penandatangan_nama || '';
+        const ksJab = kop.kepsek_jabatan || ('Kepala ' + unit);
+        const ksNip = kop.kepsek_nip || '';
+        inputNama.value = ksNama;
+        inputNama.readOnly = ksNama !== '';
+        inputNama.classList.toggle('bg-emerald-50/70', ksNama !== '');
+        inputJab.value = ksJab;
+        inputNiy.value = ksNip;
+        if (infoEl) {
+            infoEl.classList.remove('hidden');
+            infoEl.textContent = ksNama
+                ? `Otomatis Pengaturan Sistem: ${ksJab} — ${ksNama}` + (ksNip ? ` (NIP/NIY: ${ksNip})` : '')
+                : `Kepala Sekolah unit ${unit} belum diisi di Pengaturan Sistem -> Identitas Sekolah.`;
+        }
+    } else {
+        inputNama.readOnly = false;
+        inputNama.classList.remove('bg-emerald-50/70');
+        inputJab.value = kop.penandatangan_jabatan || ('Pimpinan ' + unit);
+        inputNiy.value = kop.penandatangan_niy || '';
+        if (infoEl) infoEl.classList.add('hidden');
+    }
+    refreshModalPreviewIfOpen();
+}
+
+function onSuratUnitChanged() {
+    if (document.getElementById('surat_arah').value === 'keluar') {
+        if (modalTemplateMode === 'template') {
+            filterTemplatesByJenjang();
+        }
+        applyTtdModeFromSettings();
+    }
+    autoGenerateNomorIfKeluar();
+    refreshModalPreviewIfOpen();
 }
 
 function useTemplateToCreateSurat(tplId) {
@@ -1120,6 +1347,8 @@ function refreshModalPreviewIfOpen() {
         tujuan: document.getElementById('surat_tujuan').value,
         isi: document.getElementById('surat_isi').value,
         penandatangan: document.getElementById('surat_penandatangan').value,
+        jabatan_ttd: document.getElementById('surat_penandatangan_jabatan').value,
+        niy_ttd: document.getElementById('surat_penandatangan_niy').value,
         tanggal_indo: formatTanggalIndoJS(document.getElementById('surat_tanggal').value),
     });
     paper.style.transform = 'scale(1)';
@@ -1245,6 +1474,7 @@ function onSelectSuratTemplate(isEditRestore = false, presetValues = {}) {
     if (!isEditRestore) {
         if (tpl.unit_nama) {
             document.getElementById('surat_unit').value = tpl.unit_nama;
+            applyTtdModeFromSettings();
         }
         if (tpl.jenis_id) {
             document.getElementById('surat_jenis').value = tpl.jenis_id;
@@ -1301,13 +1531,28 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         document.getElementById('surat_penandatangan').value = data.penandatangan || '';
         document.getElementById('surat_lampiran').value = data.lampiran_ket || '-';
         document.getElementById('surat_status').value = data.status_surat || (isMasuk ? 'Diterima' : 'Terkirim');
+        if (document.getElementById('surat_ttd_mode')) {
+            document.getElementById('surat_ttd_mode').value = data.ttd_mode || (IS_SEKOLAH_SCOPE ? 'kepsek' : 'manual');
+        }
+        applyTtdModeFromSettings();
+        if ((data.ttd_mode || '') === 'manual' && data.penandatangan) {
+            document.getElementById('surat_penandatangan').value = data.penandatangan;
+        }
 
         let parsedLayout = null;
         try { parsedLayout = data.custom_layout_json ? JSON.parse(data.custom_layout_json) : null; } catch (e) {}
         let parsedVals = {};
         try { parsedVals = data.template_values_json ? JSON.parse(data.template_values_json) : {}; } catch (e) {}
 
-        document.getElementById('surat_template_id').value = data.template_id || '';
+        if (data.template_id) {
+            setSuratTemplateMode('template');
+            filterTemplatesByJenjang(String(data.template_id));
+            document.getElementById('surat_template_id').value = String(data.template_id);
+        } else {
+            setSuratTemplateMode('manual');
+            document.getElementById('surat_template_id').value = '';
+        }
+
         if (parsedLayout && typeof parsedLayout === 'object') {
             modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, parsedLayout);
             modalHasCustomLayout = true;
@@ -1328,14 +1573,26 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         document.getElementById('surat_penandatangan').value = '';
         document.getElementById('surat_lampiran').value = '-';
         document.getElementById('surat_status').value = isMasuk ? 'Diterima' : 'Terkirim';
-        document.getElementById('surat_template_id').value = presetTemplateId ? String(presetTemplateId) : '';
+        if (document.getElementById('surat_ttd_mode')) {
+            document.getElementById('surat_ttd_mode').value = IS_SEKOLAH_SCOPE ? 'kepsek' : 'manual';
+        }
+        applyTtdModeFromSettings();
         modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
         modalHasCustomLayout = false;
         syncModalLayoutControlsFromState();
 
         if (!isMasuk && presetTemplateId) {
+            const presetObj = findTemplateById(presetTemplateId);
+            if (presetObj && presetObj.unit_nama) {
+                document.getElementById('surat_unit').value = presetObj.unit_nama;
+                applyTtdModeFromSettings();
+            }
+            setSuratTemplateMode('template');
+            filterTemplatesByJenjang(String(presetTemplateId));
+            document.getElementById('surat_template_id').value = String(presetTemplateId);
             onSelectSuratTemplate(false, {});
         } else {
+            setSuratTemplateMode('manual');
             onSelectSuratTemplate(false, {});
             if (!isMasuk) autoGenerateNomorIfKeluar(true);
         }

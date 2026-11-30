@@ -60,12 +60,18 @@ class PersuratanController
         ];
 
         $stats = PersuratanModel::getDashboardStats($scope, $tahunAktif);
+        $pendingApprovals = PersuratanModel::getPendingApprovals($scope);
+        $stats['pending_approve'] = count($pendingApprovals);
+        $isKepsekUser = PersuratanModel::isKepalaSekolahUser();
         $suratList = in_array($activeTab, ['dashboard', 'template', 'pengaturan'], true)
             ? []
             : PersuratanModel::getSuratList($scope, $filters);
         $jenisList = PersuratanModel::getJenisList($scope, false);
         $jenisAktif = PersuratanModel::getJenisList($scope, true);
-        $kopList = PersuratanModel::getKopList($scope);
+        $kopList = [];
+        foreach ($units as $u) {
+            $kopList[$u] = PersuratanModel::getKopByUnit($scope, $u);
+        }
         $tahunList = PersuratanModel::getTahunList($scope);
         $templateList = PersuratanModel::getTemplateList($scope, false);
         $templateAktif = array_values(array_filter($templateList, fn($t) => (int)($t['is_active'] ?? 1) === 1));
@@ -116,10 +122,10 @@ class PersuratanController
             $arah = trim((string)($_POST['arah'] ?? 'masuk'));
             $msg = $id ? 'Data surat berhasil diperbarui.' : 'Data surat berhasil disimpan.';
 
-            // Khusus Persuratan Sekolah (Surat Keluar): proses approve & notifikasi WA ke Kepala Sekolah
+            // Khusus Persuratan Sekolah (Surat Keluar & TTD Kepala Sekolah): notifikasi Akun Kepsek (Web/Mobile) + WA Approve
             if ($scope === 'sekolah' && $arah === 'keluar' && $savedId > 0) {
                 $existing = PersuratanModel::getSuratById($savedId);
-                if (($existing['approval_status'] ?? 'none') !== 'approved') {
+                if (($existing['ttd_mode'] ?? 'kepsek') === 'kepsek' && ($existing['approval_status'] ?? 'none') !== 'approved') {
                     $waRes = PersuratanModel::initiateSchoolApprovalAndNotifyWa($savedId);
                     $msg .= ' ' . ($waRes['message'] ?? '');
                 }

@@ -44,13 +44,13 @@ foreach ($units as $u) {
         'sub_judul'             => $kRow['sub_judul'] ?? '',
         'alamat'                => $kRow['alamat'] ?? '',
         'kontak'                => $kRow['kontak'] ?? '',
-        'logo_kiri_url'         => !empty($kRow['logo_kiri']) ? url('public/' . ltrim($kRow['logo_kiri'], '/')) : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : ''),
+        'logo_kiri_url'         => !empty($kRow['logo_kiri']) ? url('public/' . ltrim($kRow['logo_kiri'], '/')) : (!empty($kRow['logo_kiri_setting_url']) ? $kRow['logo_kiri_setting_url'] : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : '')),
         'logo_kanan_url'        => !empty($kRow['logo_kanan']) ? url('public/' . ltrim($kRow['logo_kanan'], '/')) : '',
         'kop_gambar_url'        => !empty($kRow['kop_gambar']) ? url('public/' . ltrim($kRow['kop_gambar'], '/')) : '',
         'cap_gambar_url'        => !empty($kRow['cap_gambar']) ? url('public/' . ltrim($kRow['cap_gambar'], '/')) : '',
-        'penandatangan_jabatan' => $kRow['penandatangan_jabatan'] ?? ('Pimpinan ' . $u),
-        'penandatangan_nama'    => $kRow['penandatangan_nama'] ?? 'Nama Pimpinan',
-        'penandatangan_niy'     => $kRow['penandatangan_niy'] ?? '',
+        'penandatangan_jabatan' => !empty($kRow['kepsek_jabatan']) ? $kRow['kepsek_jabatan'] : ($kRow['penandatangan_jabatan'] ?? ('Pimpinan ' . $u)),
+        'penandatangan_nama'    => !empty($kRow['kepsek_nama']) ? $kRow['kepsek_nama'] : ($kRow['penandatangan_nama'] ?? 'Nama Pimpinan'),
+        'penandatangan_niy'     => !empty($kRow['kepsek_nip']) ? $kRow['kepsek_nip'] : ($kRow['penandatangan_niy'] ?? ''),
     ];
 }
 ?>
@@ -335,6 +335,11 @@ foreach ($units as $u) {
                             </select>
                         </div>
                     </div>
+
+                    <label class="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900 cursor-pointer w-full">
+                        <input type="checkbox" id="ly_prefer_kop_gambar" onchange="updateLayoutFromControls()" class="w-4 h-4 rounded">
+                        <span>Otomatis pakai Gambar KOP Landscape unit (jika unit sudah meng-upload foto KOP landscape di Pengaturan)</span>
+                    </label>
 
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-2">Pilih Posisi Logo KOP</label>
@@ -696,10 +701,11 @@ foreach ($units as $u) {
             const tglStr = suratData.tanggal_indo || '30 November 2026';
 
             let kopHtml = '';
+            const useBannerImg = (layout.kop_source !== 'none' && logoPos !== 'none' && kop.kop_gambar_url && (logoPos === 'banner' || layout.prefer_kop_gambar));
             if (layout.kop_source !== 'none') {
-                if (logoPos === 'banner' && kop.kop_gambar_url) {
+                if (useBannerImg) {
                     kopHtml = `<div style="border-bottom:${kopBorderCss};padding-bottom:8px;margin-bottom:18px;">
-                        <img src="${escHtml(kop.kop_gambar_url)}" style="width:100%;max-height:155px;object-fit:contain;display:block;">
+                        <img src="${escHtml(kop.kop_gambar_url)}" style="width:100%;height:auto;max-height:175px;object-fit:contain;display:block;">
                     </div>`;
                 } else if (logoPos === 'atas_tengah') {
                     kopHtml = `<div style="text-align:${kopAlign};border-bottom:${kopBorderCss};padding-bottom:10px;margin-bottom:18px;">
@@ -817,6 +823,7 @@ foreach ($units as $u) {
 
         function syncControlsFromLayout() {
             document.getElementById('ly_kop_source').value = currentLayout.kop_source;
+            document.getElementById('ly_prefer_kop_gambar').checked = currentLayout.prefer_kop_gambar !== false;
             document.getElementById('ly_kop_border').value = currentLayout.kop_border;
             document.getElementById('ly_logo_size').value = currentLayout.logo_size;
             document.getElementById('val_logo_size').textContent = currentLayout.logo_size + 'px';
@@ -873,6 +880,7 @@ foreach ($units as $u) {
 
         window.updateLayoutFromControls = function() {
             currentLayout.kop_source = document.getElementById('ly_kop_source').value;
+            currentLayout.prefer_kop_gambar = document.getElementById('ly_prefer_kop_gambar').checked;
             currentLayout.kop_border = document.getElementById('ly_kop_border').value;
             currentLayout.logo_size = parseInt(document.getElementById('ly_logo_size').value || 70, 10);
             currentLayout.kop_align = document.getElementById('ly_kop_align').value;

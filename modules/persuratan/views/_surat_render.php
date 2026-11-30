@@ -32,7 +32,9 @@ $capGambar = !empty($kop['cap_gambar']) ? url('public/' . ltrim($kop['cap_gambar
 $ttdGambar = !empty($surat['ttd_gambar']) ? url('public/' . ltrim($surat['ttd_gambar'], '/')) : '';
 $logoKiri  = !empty($kop['logo_kiri'])
     ? url('public/' . ltrim($kop['logo_kiri'], '/'))
-    : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : '');
+    : (!empty($kop['logo_kiri_setting_url'])
+        ? $kop['logo_kiri_setting_url']
+        : (defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : ''));
 $logoKanan = !empty($kop['logo_kanan']) ? url('public/' . ltrim($kop['logo_kanan'], '/')) : '';
 
 $fontCss = match ($layout['font_family']) {
@@ -65,13 +67,21 @@ $capStyle = match ($layout['cap_position']) {
     default  => 'left:-18px;',
 };
 
-$primaryJabatan = $surat['approver_jabatan'] ?: ($kop['penandatangan_jabatan'] ?: ('Pimpinan ' . ($surat['unit_nama'] ?? '')));
-$primaryNama    = $surat['penandatangan'] ?: ($surat['approver_nama'] ?: ($kop['penandatangan_nama'] ?: '........................................'));
-$primaryNiy     = $surat['approver_niy'] ?: ($kop['penandatangan_niy'] ?? '');
+$isManualTtd = (($surat['ttd_mode'] ?? 'kepsek') === 'manual');
+if ($isManualTtd) {
+    $primaryJabatan = !empty($surat['penandatangan_jabatan']) ? $surat['penandatangan_jabatan'] : ($kop['penandatangan_jabatan'] ?: ('Pimpinan ' . ($surat['unit_nama'] ?? '')));
+    $primaryNama    = $surat['penandatangan'] ?: ($kop['penandatangan_nama'] ?: '........................................');
+    $primaryNiy     = !empty($surat['penandatangan_niy']) ? $surat['penandatangan_niy'] : ($kop['penandatangan_niy'] ?? '');
+} else {
+    $primaryJabatan = $surat['approver_jabatan'] ?: ($surat['penandatangan_jabatan'] ?: ($kop['kepsek_jabatan'] ?? ($kop['penandatangan_jabatan'] ?: ('Pimpinan ' . ($surat['unit_nama'] ?? '')))));
+    $primaryNama    = $surat['approver_nama'] ?: ($surat['penandatangan'] ?: ($kop['kepsek_nama'] ?? ($kop['penandatangan_nama'] ?: '........................................')));
+    $primaryNiy     = $surat['approver_niy'] ?: ($surat['penandatangan_niy'] ?: ($kop['kepsek_nip'] ?? ($kop['penandatangan_niy'] ?? '')));
+}
 
 $defaultIsiText = "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nDengan hormat, bersama surat ini kami sampaikan hal sebagaimana tercantum pada perihal di atas.\n\nDemikian surat ini kami sampaikan, atas perhatian dan kerja samanya kami ucapkan terima kasih.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.";
 $isiBodyRaw = trim((string)($surat['isi_ringkas'] ?? '')) !== '' ? (string)$surat['isi_ringkas'] : $defaultIsiText;
 $isiBodyHtml = PersuratanModel::renderBodyHtml($isiBodyRaw);
+$useBannerImage = ($layout['kop_source'] !== 'none' && $logoPos !== 'none' && $kopGambar && ($logoPos === 'banner' || !empty($layout['prefer_kop_gambar'])));
 ?>
 <div class="surat-sheet" style="
     font-family: <?= $fontCss ?>;
@@ -80,9 +90,9 @@ $isiBodyHtml = PersuratanModel::renderBodyHtml($isiBodyRaw);
     padding: <?= (int)$layout['margin_top'] ?>mm <?= (int)$layout['margin_right'] ?>mm <?= (int)$layout['margin_bottom'] ?>mm <?= (int)$layout['margin_left'] ?>mm;
 ">
     <?php if ($layout['kop_source'] !== 'none'): ?>
-        <?php if ($logoPos === 'banner' && $kopGambar): ?>
+        <?php if ($useBannerImage): ?>
             <div style="border-bottom: <?= $kopBorderCss ?>; padding-bottom: 8px; margin-bottom: 18px;">
-                <img src="<?= htmlspecialchars($kopGambar) ?>" alt="KOP Surat" style="width:100%;max-height:155px;object-fit:contain;display:block;">
+                <img src="<?= htmlspecialchars($kopGambar) ?>" alt="KOP Surat Landscape" style="width:100%;height:auto;max-height:175px;object-fit:contain;display:block;">
             </div>
         <?php elseif ($logoPos === 'atas_tengah'): ?>
             <div style="text-align: <?= htmlspecialchars($kopAlign) ?>; border-bottom: <?= $kopBorderCss ?>; padding-bottom: 10px; margin-bottom: 18px;">

@@ -65,6 +65,11 @@ $logoKanan = !empty($kop['logo_kanan']) ? url('public/' . ltrim($kop['logo_kanan
                     <h1 class="text-lg font-extrabold text-slate-900 mt-1">Persetujuan &amp; Tanda Tangan Surat Keluar</h1>
                     <p class="text-xs text-slate-500">Unit <?= htmlspecialchars($surat['unit_nama']) ?> &bull; Nomor: <strong class="font-mono"><?= htmlspecialchars($surat['nomor_surat']) ?></strong></p>
                 </div>
+                <?php if (class_exists('Auth') && Auth::check()): ?>
+                    <a href="<?= url('persuratan-sekolah?tab=keluar') ?>" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold shrink-0">
+                        &larr; Kembali ke Persuratan
+                    </a>
+                <?php endif; ?>
             </div>
 
             <?php if (!empty($errorMsg)): ?>
