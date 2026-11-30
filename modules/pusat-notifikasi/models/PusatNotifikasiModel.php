@@ -1059,6 +1059,8 @@ class PusatNotifikasiModel
             'url'         => $targetLink,
             'tag'         => 'pusat-notif-' . $id,
             'notif_id'    => $id,
+            'sent_at'     => $now,
+            'platform'    => (string)($notif['target_platform'] ?? 'both'),
             'tipe'        => (string)$notif['tipe'],
             'pakai_suara' => !empty($notif['pakai_suara']),
             'icon'        => $iconUrl,
@@ -1163,6 +1165,10 @@ class PusatNotifikasiModel
                 }
             }
 
+            $sentAtStr = (string)($row['sent_at'] ?? $row['created_at']);
+            $sentTs = $sentAtStr !== '' ? strtotime($sentAtStr) : false;
+            $ageSeconds = $sentTs !== false ? max(0, time() - (int)$sentTs) : 0;
+
             $item = [
                 'id'                   => (int)$row['id'],
                 'judul'                => (string)$row['judul'],
@@ -1175,8 +1181,10 @@ class PusatNotifikasiModel
                 'pakai_suara'          => !empty($row['pakai_suara']),
                 'target_units'         => (string)($row['target_units'] ?? 'ALL'),
                 'created_by_name'      => (string)($row['created_by_name'] ?? 'Admin'),
-                'sent_at'              => $row['sent_at'] ?? $row['created_at'],
-                'time_ago'             => self::formatTimeAgo($row['sent_at'] ?? $row['created_at']),
+                'sent_at'              => $sentAtStr,
+                'age_seconds'          => $ageSeconds,
+                'push_device_sent'     => (int)($row['push_device_sent'] ?? 0),
+                'time_ago'             => self::formatTimeAgo($sentAtStr),
                 'is_read'              => $isRead,
             ];
 

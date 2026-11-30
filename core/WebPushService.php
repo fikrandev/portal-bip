@@ -374,18 +374,40 @@ class WebPushService
         $ua = substr(trim($userAgent), 0, 250);
         $db = Database::getInstance();
 
-        $existing = $db->find("SELECT id FROM web_push_subscriptions WHERE endpoint_hash = ? LIMIT 1", [$hash]);
+        $existing = $db->find("SELECT id, user_id, pegawai_id FROM web_push_subscriptions WHERE endpoint_hash = ? LIMIT 1", [$hash]);
+        $finalUserId = ($userId && $userId > 0) ? $userId : (!empty($existing['user_id']) ? (int)$existing['user_id'] : null);
+        $finalPegawaiId = ($pegawaiId && $pegawaiId > 0) ? $pegawaiId : (!empty($existing['pegawai_id']) ? (int)$existing['pegawai_id'] : null);
+
+        // Lengkapi pegawai_id otomatis bila subscription berasal dari portal web / user account
+        if ($finalPegawaiId === null && $finalUserId !== null) {
+            try {
+                $uRow = $db->find("SELECT email, full_name FROM users WHERE id = ? LIMIT 1", [$finalUserId]);
+                if ($uRow) {
+                    $pegMatch = null;
+                    if (!empty($uRow['email'])) {
+                        $pegMatch = $db->find("SELECT id FROM pegawai WHERE LOWER(email) = LOWER(?) AND is_active = 1 LIMIT 1", [trim((string)$uRow['email'])]);
+                    }
+                    if (!$pegMatch && !empty($uRow['full_name'])) {
+                        $pegMatch = $db->find("SELECT id FROM pegawai WHERE LOWER(nama) = LOWER(?) AND is_active = 1 LIMIT 1", [trim((string)$uRow['full_name'])]);
+                    }
+                    if (!empty($pegMatch['id'])) {
+                        $finalPegawaiId = (int)$pegMatch['id'];
+                    }
+                }
+            } catch (\Throwable $e) {}
+        }
+
         if ($existing) {
             $db->query("
                 UPDATE web_push_subscriptions
                 SET user_id = ?, pegawai_id = ?, endpoint = ?, p256dh = ?, auth_token = ?, user_agent = ?, is_active = 1, updated_at = NOW()
                 WHERE id = ?
-            ", [$userId ?: null, $pegawaiId ?: null, $endpoint, $p256dh, $authToken, $ua, (int)$existing['id']]);
+            ", [$finalUserId, $finalPegawaiId, $endpoint, $p256dh, $authToken, $ua, (int)$existing['id']]);
         } else {
             $db->query("
                 INSERT INTO web_push_subscriptions (user_id, pegawai_id, endpoint, endpoint_hash, p256dh, auth_token, user_agent, is_active)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-            ", [$userId ?: null, $pegawaiId ?: null, $endpoint, $hash, $p256dh, $authToken, $ua]);
+            ", [$finalUserId, $finalPegawaiId, $endpoint, $hash, $p256dh, $authToken, $ua]);
         }
 
         return ['success' => true, 'message' => 'Push Notification berhasil diaktifkan pada perangkat ini.'];
@@ -527,6 +549,69 @@ class WebPushService
     }
 
     /**
+     * Ambil seluruh langganan Web Push aktif milik pegawai_id (baik lewat pegawai_id maupun user_id terkait)
+     */
+    public static function getPegawaiActiveSubscriptions(int $pegawaiId): array
+    {
+        self::ensureTablesExist();
+        if ($pegawaiId <= 0) {
+            return [];
+        }
+
+        $db = Database::getInstance();
+        $subsById = [];
+
+        $directSubs = $db->findAll(
+            "SELECT * FROM web_push_subscriptions WHERE is_active = 1 AND pegawai_id = ?",
+            [$pegawaiId]
+        );
+        foreach ($directSubs as $s) {
+            $subsById[(int)$s['id']] = $s;
+        }
+
+        // Gabungkan pula langganan berdasar user_id (email/nama pegawai) agar multi-perangkat (web + PWA) selalu terkirim
+        try {
+            $peg = $db->find("SELECT email, nama FROM pegawai WHERE id = ? LIMIT 1", [$pegawaiId]);
+            if ($peg) {
+                $matchedUserIds = [];
+                if (!empty($peg['email'])) {
+                    $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(email) = LOWER(?)", [trim((string)$peg['email'])]);
+                    foreach ($uRows as $ur) {
+                        $matchedUserIds[] = (int)$ur['id'];
+                    }
+                }
+                if (!empty($peg['nama'])) {
+                    $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(full_name) = LOWER(?)", [trim((string)$peg['nama'])]);
+                    foreach ($uRows as $ur) {
+                        $matchedUserIds[] = (int)$ur['id'];
+                    }
+                }
+                $matchedUserIds = array_values(array_unique(array_filter($matchedUserIds)));
+                if (!empty($matchedUserIds)) {
+                    $ph = implode(',', array_fill(0, count($matchedUserIds), '?'));
+                    $userSubs = $db->findAll(
+                        "SELECT * FROM web_push_subscriptions WHERE is_active = 1 AND user_id IN ({$ph})",
+                        $matchedUserIds
+                    );
+                    foreach ($userSubs as $s) {
+                        $subsById[(int)$s['id']] = $s;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        return array_values($subsById);
+    }
+
+    /**
+     * Cek cepat apakah pegawai memiliki minimal 1 langganan push aktif (termasuk fallback via user_id)
+     */
+    public static function hasPegawaiActiveSubscription(int $pegawaiId): bool
+    {
+        return !empty(self::getPegawaiActiveSubscriptions($pegawaiId));
+    }
+
+    /**
      * Kirim push notification ke seluruh perangkat aktif milik pegawai_id tertentu
      */
     public static function sendToPegawai(int $pegawaiId, array $payload, array $meta = []): array
@@ -536,37 +621,7 @@ class WebPushService
             return ['success' => false, 'sent' => 0, 'failed' => 0, 'message' => 'pegawai_id tidak valid.'];
         }
 
-        $db = Database::getInstance();
-        $subs = $db->findAll(
-            "SELECT * FROM web_push_subscriptions WHERE is_active = 1 AND pegawai_id = ?",
-            [$pegawaiId]
-        );
-
-        // Fallback cari user_id berdasarkan email/nama pegawai jika subscription belum sempat menyimpan pegawai_id
-        if (empty($subs)) {
-            try {
-                $peg = $db->find("SELECT email, nama FROM pegawai WHERE id = ? LIMIT 1", [$pegawaiId]);
-                if ($peg) {
-                    $matchedUserIds = [];
-                    if (!empty($peg['email'])) {
-                        $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(email) = LOWER(?)", [trim((string)$peg['email'])]);
-                        foreach ($uRows as $ur) $matchedUserIds[] = (int)$ur['id'];
-                    }
-                    if (empty($matchedUserIds) && !empty($peg['nama'])) {
-                        $uRows = $db->findAll("SELECT id FROM users WHERE LOWER(full_name) = LOWER(?)", [trim((string)$peg['nama'])]);
-                        foreach ($uRows as $ur) $matchedUserIds[] = (int)$ur['id'];
-                    }
-                    if (!empty($matchedUserIds)) {
-                        $ph = implode(',', array_fill(0, count($matchedUserIds), '?'));
-                        $subs = $db->findAll(
-                            "SELECT * FROM web_push_subscriptions WHERE is_active = 1 AND user_id IN ({$ph})",
-                            $matchedUserIds
-                        );
-                    }
-                }
-            } catch (\Throwable $e) {}
-        }
-
+        $subs = self::getPegawaiActiveSubscriptions($pegawaiId);
         return self::dispatchToSubscriptions($subs, $payload, array_merge(['pegawai_id' => $pegawaiId], $meta));
     }
 

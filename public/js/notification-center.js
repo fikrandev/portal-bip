@@ -302,41 +302,19 @@
             return;
         }
 
-        if (item.pakai_suara) {
-            playNotifSound();
-        }
-
-        // Tampilkan juga OS Notification baik tab aktif maupun background (tag sama untuk deduplikasi)
-        if ('Notification' in window && Notification.permission === 'granted') {
-            const notifUrl = item.link_url || (PLATFORM === 'mobile' ? apiUrl('mobile/notifikasi') : apiUrl('dashboard'));
-            const notifIcon = state.iconUrl;
-            const notifBadge = state.badgeUrl;
-            const notifTag = 'pusat-notif-' + item.id;
-            try {
-                if ('serviceWorker' in navigator) {
-                    navigator.serviceWorker.getRegistrations().then(function (regs) {
-                        const targetScope = PLATFORM === 'mobile' ? '/mobile/' : '/web-push/';
-                        const reg = regs.find(r => (r.scope || '').includes(targetScope)) || regs[0];
-                        if (reg && reg.showNotification) {
-                            reg.showNotification(item.judul, {
-                                body: item.pesan,
-                                tag: notifTag,
-                                renotify: true,
-                                silent: false,
-                                icon: notifIcon,
-                                badge: notifBadge,
-                                data: { url: notifUrl },
-                            }).catch(function () {});
-                        } else {
-                            new Notification(item.judul, { body: item.pesan, icon: notifIcon, badge: notifBadge, tag: notifTag });
-                        }
-                    }).catch(function () {
-                        try { new Notification(item.judul, { body: item.pesan, icon: notifIcon, badge: notifBadge, tag: notifTag }); } catch (e2) {}
-                    });
-                } else {
+        // Hanya bunyikan audio in-app & fallback Notification API bila perangkat tidak berlangganan Web Push (SW sudah menanganinya)
+        if (!state.pushSubscribed) {
+            if (item.pakai_suara) {
+                playNotifSound();
+            }
+            if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                const notifIcon = state.iconUrl;
+                const notifBadge = state.badgeUrl;
+                const notifTag = 'pusat-notif-' + item.id;
+                try {
                     new Notification(item.judul, { body: item.pesan, icon: notifIcon, badge: notifBadge, tag: notifTag });
-                }
-            } catch (e) {}
+                } catch (e) {}
+            }
         }
 
         const card = document.createElement('div');
@@ -709,6 +687,53 @@
         }
     }
 
+    // ── Baca catatan push yang sudah diterima Service Worker (IndexedDB) ─────
+    function readSwDeliveredKeys() {
+        return new Promise(function (resolve) {
+            if (typeof indexedDB === 'undefined') {
+                resolve({});
+                return;
+            }
+            try {
+                const req = indexedDB.open('bip_push_delivery_db', 1);
+                req.onupgradeneeded = function (e) {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('delivered')) {
+                        db.createObjectStore('delivered', { keyPath: 'key' });
+                    }
+                };
+                req.onsuccess = function (e) {
+                    try {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains('delivered')) {
+                            db.close();
+                            resolve({});
+                            return;
+                        }
+                        const tx = db.transaction('delivered', 'readonly');
+                        const getAllReq = tx.objectStore('delivered').getAll();
+                        getAllReq.onsuccess = function () {
+                            const map = {};
+                            (getAllReq.result || []).forEach(function (entry) {
+                                if (entry && entry.key) {
+                                    map[String(entry.key)] = true;
+                                }
+                            });
+                            db.close();
+                            resolve(map);
+                        };
+                        getAllReq.onerror = function () { db.close(); resolve({}); };
+                    } catch (err) {
+                        resolve({});
+                    }
+                };
+                req.onerror = function () { resolve({}); };
+            } catch (err) {
+                resolve({});
+            }
+        });
+    }
+
     // ── Polling Feed Engine ─────────────────────────────────────────────
     let firstFetchDone = false;
     async function fetchFeed() {
@@ -736,14 +761,19 @@
             updateUnreadBadges();
             renderTopbarDropdown();
 
-            // Tampilkan push baru yang belum pernah dimunculkan (per id + sent_at agar Kirim Ulang tetap tampil)
-            const seenMap = getSeenPushMap();
+            // Tampilkan push baru hanya jika benar-benar baru dan belum pernah dikirim ke SW
+            const [seenMap, swDelivered] = [getSeenPushMap(), await readSwDeliveredKeys()];
             const pushItems = Array.isArray(data.push_items) ? data.push_items : [];
             pushItems.forEach(function (it) {
                 const seenKey = String(it.id) + '_' + String(it.sent_at || '');
+                const ageSec = Number(it.age_seconds || 0);
+                const deliveredBySw = Boolean(swDelivered[seenKey]);
+                const isStaleOnOpen = (!firstFetchDone || state.pushSubscribed) && ageSec > 45;
                 if (!it.is_read && !seenMap[seenKey]) {
                     markPushSeenLocal(seenKey);
-                    showFloatingPushCard(it);
+                    if (!deliveredBySw && !isStaleOnOpen) {
+                        showFloatingPushCard(it);
+                    }
                 }
             });
 
@@ -776,6 +806,16 @@
     };
 
     function init() {
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', function (ev) {
+                if (ev && ev.data && ev.data.type === 'BIP_PUSH_RECEIVED' && ev.data.seen_key) {
+                    if (state.userId) {
+                        markPushSeenLocal(ev.data.seen_key);
+                    }
+                    fetchFeed();
+                }
+            });
+        }
         bindTopbarBell();
         fetchFeed();
         setInterval(fetchFeed, 20000);

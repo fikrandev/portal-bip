@@ -569,11 +569,8 @@ function startReminderScheduler() {
     }
 
     const tick = () => {
-        if (connectionStatus !== 'connected') {
-            return;
-        }
         const cfg = loadSchedulerConfig();
-        if (!cfg || !cfg.enabled || !cfg.cron_endpoint || !cfg.cron_key) {
+        if (!cfg || (!cfg.enabled && !cfg.push_enabled) || !cfg.cron_endpoint || !cfg.cron_key) {
             return;
         }
 
@@ -614,7 +611,8 @@ function startReminderScheduler() {
         }
 
         lastTriggeredSlots.add(slotKey);
-        console.log(`[Scheduler Jurnal Staff] Memicu pengingat otomatis WA untuk slot ${dueSlot} WITA (${wita.date}, waktu sekarang ${wita.time})...`);
+        const modeLabel = connectionStatus === 'connected' ? 'WA & Push' : 'Push Notification';
+        console.log(`[Scheduler Jurnal Staff] Memicu pengingat otomatis (${modeLabel}) untuk slot ${dueSlot} WITA (${wita.date}, waktu sekarang ${wita.time})...`);
         triggerCronEndpoint(cfg.cron_endpoint, cfg.cron_key, dueSlot).then((res) => {
             // Jika request gagal atau koneksi error, izinkan retry pada tick berikutnya
             const ok = res && res.http_code === 200 && (!res.response || res.response.success !== false);

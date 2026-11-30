@@ -286,7 +286,7 @@ class JurnalStaffReminderService
     /**
      * Hapus file lock auto-scheduler agar staff yang baru diubah langsung dievaluasi ulang
      */
-    private static function clearAutoCheckLock(): void
+    public static function clearAutoCheckLock(): void
     {
         $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'portal_bip_jurnal_wa_autocheck.json';
         if (is_file($lockFile)) {
@@ -456,6 +456,7 @@ class JurnalStaffReminderService
         }
 
         self::syncWaServerConfig();
+        self::clearAutoCheckLock();
         return self::getSettings();
     }
 
@@ -487,6 +488,7 @@ class JurnalStaffReminderService
 
             $payload = [
                 'enabled'       => ($settings['jurnal_staff_wa_enabled'] === '1'),
+                'push_enabled'  => true,
                 'timezone'      => self::TIMEZONE,
                 'schedules'     => $settings['schedules_array'],
                 'active_days'   => self::parseActiveDaysString($settings['jurnal_staff_wa_active_days'], false),
@@ -1289,16 +1291,7 @@ class JurnalStaffReminderService
             ? trim($date)
             : date('Y-m-d');
 
-        if (!$force && $settings['jurnal_staff_wa_enabled'] !== '1') {
-            return [
-                'success' => true,
-                'skipped' => true,
-                'reason'  => 'Pengingat otomatis WA Jurnal Staff sedang dinonaktifkan di pengaturan.',
-                'date'    => $date,
-                'slot'    => $slotTime,
-                'sent'    => 0,
-            ];
-        }
+        $waGlobalEnabled = (($settings['jurnal_staff_wa_enabled'] ?? '1') === '1');
 
         $dayOfWeek = (int)date('N', strtotime($date));
         if (!$force && !in_array($dayOfWeek, $settings['active_days_array'], true)) {
@@ -1345,17 +1338,6 @@ class JurnalStaffReminderService
             }
         }
 
-        // Cek koneksi WA Gateway (jika offline, Web Push tetap dikirim ke perangkat staff yang aktif)
-        $waOnline = true;
-        $waOfflineMsg = '';
-        if (!$dryRun) {
-            $conn = WaGateway::checkConnection();
-            if (empty($conn['connected'])) {
-                $waOnline = false;
-                $waOfflineMsg = (string)($conn['message'] ?? 'Server WA offline.');
-            }
-        }
-
         $eval = self::evaluateAllStaffForDate($date, $resolvedSlot, $settings);
         $db = Database::getInstance();
 
@@ -1366,13 +1348,12 @@ class JurnalStaffReminderService
         $skippedNoWa = 0;
         $details = [];
 
-        foreach ($eval['items'] as $item) {
-            if (!$item['needs_reminder']) {
-                continue;
-            }
-
-            // 1. Kirim Real-Time Web Push Notification (mengikuti jadwal WA, suara default perangkat)
-            if (!$dryRun && class_exists('WebPushService')) {
+        // 1. Kirim Real-Time Web Push Notification lebih dahulu (tidak tergantung koneksi WA Gateway)
+        if (!$dryRun && class_exists('WebPushService')) {
+            foreach ($eval['items'] as $item) {
+                if (!$item['needs_reminder']) {
+                    continue;
+                }
                 try {
                     $pidItem = (int)$item['pegawai_id'];
                     if ($force || !WebPushService::wasAlreadySent('jurnal_staff_reminder', $pidItem, $date, $resolvedSlot)) {
@@ -1389,6 +1370,26 @@ class JurnalStaffReminderService
                 } catch (\Throwable $pushEx) {
                     error_log('WebPush dispatch error (pegawai ' . $item['pegawai_id'] . '): ' . $pushEx->getMessage());
                 }
+            }
+        }
+
+        // 2. Cek koneksi WA Gateway hanya jika pengingat WA global aktif (atau mode force/dryRun)
+        $waOnline = true;
+        $waOfflineMsg = '';
+        if (!$waGlobalEnabled && !$force) {
+            $waOnline = false;
+            $waOfflineMsg = 'Pengingat otomatis WA sedang dinonaktifkan di pengaturan.';
+        } elseif (!$dryRun) {
+            $conn = WaGateway::checkConnection();
+            if (empty($conn['connected'])) {
+                $waOnline = false;
+                $waOfflineMsg = (string)($conn['message'] ?? 'Server WA offline.');
+            }
+        }
+
+        foreach ($eval['items'] as $item) {
+            if (!$item['needs_reminder']) {
+                continue;
             }
 
             if (!$waOnline) {
@@ -1481,16 +1482,16 @@ class JurnalStaffReminderService
 
         if (!$waOnline && !$dryRun) {
             return [
-                'success'        => ($pushSentCount > 0),
-                'skipped'        => false,
+                'success'        => ($pushSentCount > 0 || !$waGlobalEnabled),
+                'skipped'        => (!$waGlobalEnabled && $pushSentCount === 0),
                 'date'           => $date,
                 'slot'           => $resolvedSlot,
                 'sent'           => 0,
                 'push_sent'      => $pushSentCount,
                 'failed'         => 0,
                 'message'        => $pushSentCount > 0
-                    ? "WA Gateway offline ({$waOfflineMsg}), namun Push Notification terkirim ke {$pushSentCount} staff pada slot {$resolvedSlot}."
-                    : ('WA Gateway belum terhubung: ' . $waOfflineMsg),
+                    ? "Push Notification terkirim ke {$pushSentCount} staff pada slot {$resolvedSlot} (" . ($waGlobalEnabled ? "WA offline: {$waOfflineMsg}" : 'mode Push-only') . ")."
+                    : ($waGlobalEnabled ? ('WA Gateway belum terhubung: ' . $waOfflineMsg) : $waOfflineMsg),
             ];
         }
 
@@ -1553,12 +1554,13 @@ class JurnalStaffReminderService
         }
 
         return [
-            'title' => "📋 Pengingat Jurnal Kerja ({$slotTime} WITA)",
-            'body'  => $body,
-            'url'   => $jurnalUrl,
-            'tag'   => "jurnal-staff-{$date}-{$slotTime}",
-            'icon'  => $iconUrl,
-            'badge' => $badgeUrl,
+            'title'       => "📋 Pengingat Jurnal Kerja ({$slotTime} WITA)",
+            'body'        => $body,
+            'url'         => $jurnalUrl,
+            'tag'         => "jurnal-staff-{$date}-{$slotTime}",
+            'pakai_suara' => true,
+            'icon'        => $iconUrl,
+            'badge'       => $badgeUrl,
         ];
     }
 
@@ -1824,9 +1826,7 @@ class JurnalStaffReminderService
             }
 
             $settings = self::getSettings();
-            if (($settings['jurnal_staff_wa_enabled'] ?? '1') !== '1') {
-                return null;
-            }
+            $waGlobalEnabled = (($settings['jurnal_staff_wa_enabled'] ?? '1') === '1');
 
             $dueSlot = self::getCurrentDueSlot($settings, $nowHi);
             if ($dueSlot === null) {
@@ -1868,7 +1868,7 @@ class JurnalStaffReminderService
                 if (!$it['needs_reminder']) {
                     continue;
                 }
-                if ($it['has_valid_wa'] && !$it['already_sent_for_slot']) {
+                if ($waGlobalEnabled && $it['has_valid_wa'] && !$it['already_sent_for_slot']) {
                     if (!$onlyUnattempted || empty($it['was_attempted_for_slot'])) {
                         $hasUnattemptedDue = true;
                         break;
@@ -1877,7 +1877,7 @@ class JurnalStaffReminderService
                 if (class_exists('WebPushService')) {
                     $pidCheck = (int)$it['pegawai_id'];
                     if (
-                        WebPushService::hasActiveSubscription(null, $pidCheck) &&
+                        WebPushService::hasPegawaiActiveSubscription($pidCheck) &&
                         !WebPushService::wasAlreadySent('jurnal_staff_reminder', $pidCheck, $today, $dueSlot)
                     ) {
                         $hasUnattemptedDue = true;

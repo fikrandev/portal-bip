@@ -10,6 +10,36 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Helper IndexedDB agar status push terkirim diketahui halaman web/PWA saat aplikasi dibuka kembali
+function recordPushDeliveryInDb(key) {
+  if (!key || typeof indexedDB === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('bip_push_delivery_db', 1);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('delivered')) {
+          db.createObjectStore('delivered', { keyPath: 'key' });
+        }
+      };
+      req.onsuccess = (e) => {
+        try {
+          const db = e.target.result;
+          const tx = db.transaction('delivered', 'readwrite');
+          tx.objectStore('delivered').put({ key: String(key), ts: Date.now() });
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); resolve(); };
+        } catch (err) {
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    } catch (err) {
+      resolve();
+    }
+  });
+}
+
 self.addEventListener('push', (event) => {
   const defaultIcon = new URL('/public/images/pwa/icon-192.png', self.location.origin).href;
   const defaultBadge = new URL('/public/images/pwa/badge-96.png', self.location.origin).href;
@@ -18,6 +48,8 @@ self.addEventListener('push', (event) => {
     body: 'Anda memiliki notifikasi baru.',
     url: '/dashboard',
     tag: 'pusat-notif-web',
+    notif_id: 0,
+    sent_at: '',
     pakai_suara: true,
     icon: defaultIcon,
     badge: defaultBadge
@@ -35,6 +67,10 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const notifId = Number(payload.notif_id || 0);
+  const sentAt = String(payload.sent_at || '');
+  const seenKey = notifId > 0 ? (String(notifId) + '_' + sentAt) : String(payload.tag || 'pusat-notif-web');
+
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
@@ -45,38 +81,67 @@ self.addEventListener('push', (event) => {
     vibrate: [200, 100, 200],
     requireInteraction: false,
     data: {
-      url: payload.url || '/dashboard'
+      url: payload.url || '/dashboard',
+      notif_id: notifId,
+      sent_at: sentAt,
+      platform: 'web'
     }
   };
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'Portal BIP', options)
+    Promise.all([
+      self.registration.showNotification(payload.title || 'Portal BIP', options),
+      notifId > 0 ? recordPushDeliveryInDb(seenKey) : Promise.resolve(),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => {
+          try {
+            client.postMessage({
+              type: 'BIP_PUSH_RECEIVED',
+              notif_id: notifId,
+              sent_at: sentAt,
+              seen_key: seenKey,
+              tag: options.tag
+            });
+          } catch (err) {}
+        });
+      }).catch(() => {})
+    ])
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const rawUrl = (event.notification && event.notification.data && event.notification.data.url)
-    ? event.notification.data.url
-    : '/dashboard';
+  const data = (event.notification && event.notification.data) ? event.notification.data : {};
+  const rawUrl = data.url || '/dashboard';
+  const notifId = Number(data.notif_id || 0);
+  const platform = data.platform || 'web';
   const targetUrl = new URL(rawUrl, self.location.origin).href;
 
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
-          return client.focus().then((focused) => {
-            if (focused && 'navigate' in focused && focused.url !== targetUrl) {
-              return focused.navigate(targetUrl).catch(() => focused);
-            }
-            return focused;
-          });
-        }
+  const clickTrackPromise = notifId > 0
+    ? fetch(new URL('/api/notifikasi/click', self.location.origin).href, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ notifikasi_id: notifId, platform: platform })
+      }).catch(() => {})
+    : Promise.resolve();
+
+  const navPromise = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+    for (const client of clientList) {
+      if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
+        return client.focus().then((focused) => {
+          if (focused && 'navigate' in focused && focused.url !== targetUrl) {
+            return focused.navigate(targetUrl).catch(() => focused);
+          }
+          return focused;
+        });
       }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
-      return null;
-    })
-  );
+    }
+    if (self.clients.openWindow) {
+      return self.clients.openWindow(targetUrl);
+    }
+    return null;
+  });
+
+  event.waitUntil(Promise.all([clickTrackPromise, navPromise]));
 });

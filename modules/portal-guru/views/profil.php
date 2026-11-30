@@ -80,18 +80,12 @@
             </label>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <div id="push-schedule-pills" class="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-slate-600">
-                <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">⏰ Jadwal Pengingat Jurnal</span>
-            </div>
+        <div id="push-test-bar" class="hidden flex items-center justify-end pt-2 border-t border-slate-100">
             <button type="button" id="btn-test-push" onclick="sendTestPushNotif(this)"
-                    class="hidden px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs press-bounce">
-                🔔 Tes Bunyi &amp; Notifikasi
+                    class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs press-bounce">
+                🔔 Tes Notifikasi
             </button>
         </div>
-        <p class="text-[10.5px] text-slate-400 leading-relaxed">
-            Notifikasi otomatis mengikuti jadwal pengingat WA jurnal kerja dan menggunakan <strong>suara notifikasi default perangkat</strong> Anda.
-        </p>
     </div>
 
     <!-- 2. PWA Installation & Device Controls -->
@@ -369,32 +363,27 @@
     function setPushUiState(isOn, statusMsg, isError) {
         const toggle = document.getElementById('toggle-push-notif');
         const statusEl = document.getElementById('push-status-text');
-        const testBtn = document.getElementById('btn-test-push');
+        const testBar = document.getElementById('push-test-bar');
 
         if (toggle) toggle.checked = Boolean(isOn);
         if (statusEl) {
             statusEl.textContent = statusMsg;
             statusEl.className = 'text-[11px] mt-0.5 leading-snug ' + (isError ? 'text-rose-600 font-semibold' : (isOn ? 'text-emerald-600 font-semibold' : 'text-slate-500'));
         }
-        if (testBtn) {
-            testBtn.classList.toggle('hidden', !isOn);
+        if (testBar) {
+            testBar.classList.toggle('hidden', !isOn);
         }
     }
 
     async function initPushNotificationToggle() {
         const toggle = document.getElementById('toggle-push-notif');
-        const pillsEl = document.getElementById('push-schedule-pills');
 
-        // Ambil konfigurasi VAPID & jadwal pengingat jurnal
+        // Ambil konfigurasi VAPID
         try {
             const cfgRes = await fetch('<?= url("mobile/api/push/config") ?>', { credentials: 'same-origin' });
             const cfg = await cfgRes.json();
             if (cfg && cfg.success) {
                 window._pushVapidPublicKey = cfg.public_key || null;
-                if (pillsEl && Array.isArray(cfg.schedules) && cfg.schedules.length) {
-                    pillsEl.innerHTML = '<span class="text-slate-400 font-semibold">Jadwal:</span> ' +
-                        cfg.schedules.map(s => `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">${s} WITA</span>`).join(' ');
-                }
             }
         } catch (e) {}
 
@@ -420,7 +409,7 @@
             const reg = await ensureMobileSwRegistration();
             const sub = await reg.pushManager.getSubscription();
             if (sub && Notification.permission === 'granted') {
-                setPushUiState(true, 'Aktif di perangkat ini (suara bawaan perangkat).', false);
+                setPushUiState(true, 'Aktif di perangkat ini.', false);
             } else {
                 setPushUiState(false, 'Nonaktif — nyalakan tombol untuk menerima pengingat real-time.', false);
             }
@@ -479,7 +468,7 @@
                     throw new Error((saveData && saveData.message) ? saveData.message : 'Gagal menyimpan langganan push di server.');
                 }
 
-                setPushUiState(true, 'Aktif di perangkat ini (suara bawaan perangkat).', false);
+                setPushUiState(true, 'Aktif di perangkat ini.', false);
                 if (window.AndroidUI && AndroidUI.toast) {
                     AndroidUI.toast('Push Notification real-time aktif!', 'success');
                 }

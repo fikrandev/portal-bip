@@ -3904,6 +3904,15 @@ class PortalGuruController
             $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
 
             $res = WebPushService::subscribe($userId ?: null, $pegawaiId, $endpoint, $p256dh, $authToken, $ua);
+            if (!empty($res['success'])) {
+                $remServicePath = MODULES_PATH . '/kelola-jurnal-staff/services/JurnalStaffReminderService.php';
+                if (is_file($remServicePath)) {
+                    require_once $remServicePath;
+                    if (class_exists('JurnalStaffReminderService') && method_exists('JurnalStaffReminderService', 'clearAutoCheckLock')) {
+                        JurnalStaffReminderService::clearAutoCheckLock();
+                    }
+                }
+            }
             echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             exit;
         } catch (Throwable $e) {
