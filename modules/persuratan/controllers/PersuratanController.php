@@ -167,6 +167,9 @@ class PersuratanController
     public static function apiNextNomor(): void
     {
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        header('Pragma: no-cache');
+        header('Expires: 0');
         $scope = self::detectScopeFromRequest();
         $unit = trim((string)($_GET['unit_nama'] ?? ($scope === 'yayasan' ? 'Yayasan' : 'SD')));
         $jenisId = !empty($_GET['jenis_id']) ? (int)$_GET['jenis_id'] : null;

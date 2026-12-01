@@ -746,6 +746,7 @@ $modalTemplatesPayload = array_map(static function ($t) {
             <input type="hidden" name="scope" value="<?= e($scope) ?>">
             <input type="hidden" name="return_tab" value="<?= e($activeTab === 'dashboard' ? 'data' : ($activeTab === 'template' ? 'keluar' : $activeTab)) ?>">
             <input type="hidden" name="id" id="surat_id" value="">
+            <input type="hidden" name="nomor_urut" id="surat_nomor_urut" value="">
             <input type="hidden" name="arah" id="surat_arah" value="masuk">
             <input type="hidden" name="template_values_json" id="surat_template_values_json" value="">
             <input type="hidden" name="custom_layout_json" id="surat_custom_layout_json" value="">
@@ -763,7 +764,7 @@ $modalTemplatesPayload = array_map(static function ($t) {
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Jenis &amp; Kode Surat</label>
-                    <select name="jenis_id" id="surat_jenis" onchange="autoGenerateNomorIfKeluar()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
+                    <select name="jenis_id" id="surat_jenis" onchange="onSuratJenisChanged()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-medium outline-none">
                         <option value="">-- Pilih Jenis --</option>
                         <?php foreach ($jenisAktif as $ja): ?>
                             <option value="<?= (int)$ja['id'] ?>">[<?= e($ja['kode_surat']) ?>] <?= e($ja['nama_jenis']) ?></option>
@@ -951,7 +952,7 @@ $modalTemplatesPayload = array_map(static function ($t) {
                 <div>
                     <label class="block text-sm font-semibold text-slate-700 mb-1.5">Nomor Surat *</label>
                     <div class="flex gap-2">
-                        <input type="text" name="nomor_surat" id="surat_nomor" required oninput="refreshModalPreviewIfOpen()" placeholder="Contoh: 001/SK/SD-BIP/XI/2026"
+                        <input type="text" name="nomor_surat" id="surat_nomor" required oninput="onManualNomorEdited()" placeholder="Contoh: 001/SK/SD-BIP/XI/2026"
                                class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-mono font-bold outline-none">
                         <button type="button" id="btnGenNomor" onclick="autoGenerateNomorIfKeluar(true)"
                                 class="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-sm font-bold cursor-pointer">
@@ -1057,6 +1058,14 @@ $modalTemplatesPayload = array_map(static function ($t) {
 <script>
 const PERSURATAN_MODAL_KOP = <?= json_encode($modalKopMap, JSON_UNESCAPED_UNICODE) ?>;
 const PERSURATAN_TEMPLATES = <?= json_encode($modalTemplatesPayload, JSON_UNESCAPED_UNICODE) ?>;
+const PERSURATAN_JENIS_LIST = <?= json_encode(array_map(static function ($j) {
+    return [
+        'id'           => (string)$j['id'],
+        'kode_surat'   => strtoupper(trim((string)$j['kode_surat'])),
+        'nama_jenis'   => (string)$j['nama_jenis'],
+        'format_nomor' => (string)($j['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}'),
+    ];
+}, $jenisAktif ?? []), JSON_UNESCAPED_UNICODE) ?>;
 const PERSURATAN_DEFAULT_LAYOUT = <?= json_encode(PersuratanModel::defaultLayoutConfig(), JSON_UNESCAPED_UNICODE) ?>;
 
 let modalCurrentTemplate = null;
@@ -1065,6 +1074,7 @@ let modalFieldInputMap = {};
 let modalSubjectExtras = {};
 let modalSubjectSearchTimer = null;
 let modalCurrentSubjectType = 'none';
+let modalNextNomorSeq = 0;
 let modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
 let modalHasCustomLayout = false;
 
@@ -1687,6 +1697,34 @@ function applyTemplateFieldsToBody(overwritePerihal = false) {
     refreshModalPreviewIfOpen();
 }
 
+function inferJenisIdForTemplate(tpl) {
+    if (!tpl) return '';
+    if (tpl.jenis_id) return String(tpl.jenis_id);
+    const hay = ((tpl.nama_template || '') + ' ' + ((tpl.layout && tpl.layout.judul_surat) || '') + ' ' + (tpl.default_perihal || '')).toLowerCase();
+    if (!hay.trim()) return '';
+    const rules = [
+        ['keterangan', 'KET'],
+        ['surat tugas', 'ST'],
+        ['penugasan', 'ST'],
+        ['undangan', 'UND'],
+        ['keputusan', 'SK'],
+        ['edaran', 'SE'],
+        ['permohonan', 'SP'],
+        ['pengantar', 'SP'],
+        ['kerjasama', 'MOU'],
+        ['kesepahaman', 'MOU'],
+        ['mou', 'MOU'],
+    ];
+    for (const [kw, kode] of rules) {
+        if (hay.includes(kw)) {
+            const hit = PERSURATAN_JENIS_LIST.find(j => j.kode_surat === kode);
+            if (hit) return hit.id;
+        }
+    }
+    const direct = PERSURATAN_JENIS_LIST.find(j => j.nama_jenis && hay.includes(j.nama_jenis.toLowerCase()));
+    return direct ? direct.id : '';
+}
+
 function onSelectSuratTemplate(isEditRestore = false, presetValues = {}) {
     const tplId = document.getElementById('surat_template_id').value;
     const tpl = findTemplateById(tplId);
@@ -1708,8 +1746,9 @@ function onSelectSuratTemplate(isEditRestore = false, presetValues = {}) {
             document.getElementById('surat_unit').value = tpl.unit_nama;
             applyTtdModeFromSettings();
         }
-        if (tpl.jenis_id) {
-            document.getElementById('surat_jenis').value = tpl.jenis_id;
+        const resolvedJenisId = inferJenisIdForTemplate(tpl);
+        if (resolvedJenisId) {
+            document.getElementById('surat_jenis').value = resolvedJenisId;
         }
         if (tpl.default_lampiran) {
             document.getElementById('surat_lampiran').value = tpl.default_lampiran;
@@ -1720,7 +1759,7 @@ function onSelectSuratTemplate(isEditRestore = false, presetValues = {}) {
         modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT, tpl.layout || {});
         modalHasCustomLayout = true;
         syncModalLayoutControlsFromState();
-        autoGenerateNomorIfKeluar();
+        autoGenerateNomorIfKeluar(true);
     }
 
     renderModalDynamicFields(tpl.fields || [], presetValues);
@@ -1753,6 +1792,7 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         document.getElementById('surat_jenis').value = data.jenis_id || '';
         document.getElementById('surat_sifat').value = data.sifat_surat || 'Biasa';
         document.getElementById('surat_nomor').value = data.nomor_surat || '';
+        document.getElementById('surat_nomor_urut').value = data.nomor_urut || '';
         document.getElementById('surat_tanggal').value = data.tanggal_surat || '<?= date('Y-m-d') ?>';
         document.getElementById('surat_tgl_terima').value = data.tanggal_diterima || '';
         document.getElementById('surat_pengirim').value = data.pengirim || '';
@@ -1797,6 +1837,8 @@ function openSuratModal(arah, data = null, presetTemplateId = null) {
         onSelectSuratTemplate(true, parsedVals || {});
     } else {
         document.getElementById('surat_nomor').value = '';
+        document.getElementById('surat_nomor_urut').value = '';
+        document.getElementById('surat_jenis').value = '';
         document.getElementById('surat_pengirim').value = '';
         document.getElementById('surat_tujuan').value = '';
         document.getElementById('surat_perihal').value = '';
@@ -1840,17 +1882,52 @@ function closeSuratModal() {
     modal.classList.remove('flex');
 }
 
+function onManualNomorEdited() {
+    const urutEl = document.getElementById('surat_nomor_urut');
+    if (urutEl) urutEl.value = '';
+    refreshModalPreviewIfOpen();
+}
+
+function onSuratJenisChanged() {
+    if (document.getElementById('surat_arah').value !== 'keluar') return;
+    const suratId = document.getElementById('surat_id').value;
+    if (suratId === '') {
+        autoGenerateNomorIfKeluar(true);
+        return;
+    }
+    // Saat edit surat keluar: sesuaikan segmen kode di nomor surat bila cocok dengan kode jenis surat
+    const jenisId = document.getElementById('surat_jenis').value;
+    const jObj = PERSURATAN_JENIS_LIST.find(j => String(j.id) === String(jenisId));
+    const targetKode = jObj ? jObj.kode_surat : 'SRT';
+    const nomorEl = document.getElementById('surat_nomor');
+    if (nomorEl && nomorEl.value) {
+        const knownCodes = new Set(['SRT', ...PERSURATAN_JENIS_LIST.map(j => j.kode_surat)]);
+        const parts = nomorEl.value.split('/');
+        if (parts.length >= 3 && knownCodes.has(parts[1].trim().toUpperCase())) {
+            parts[1] = targetKode;
+            nomorEl.value = parts.join('/');
+        }
+    }
+    refreshModalPreviewIfOpen();
+}
+
 function autoGenerateNomorIfKeluar(force = false) {
     if (document.getElementById('surat_arah').value !== 'keluar') return;
     if (!force && document.getElementById('surat_id').value !== '') return;
     const unit = document.getElementById('surat_unit').value;
     const jenisId = document.getElementById('surat_jenis').value;
     const tanggal = document.getElementById('surat_tanggal').value;
-    fetch(`<?= url('persuratan/api/next-nomor') ?>?scope=<?= e($scope) ?>&unit_nama=${encodeURIComponent(unit)}&jenis_id=${encodeURIComponent(jenisId)}&tanggal=${encodeURIComponent(tanggal)}`)
+    const seq = ++modalNextNomorSeq;
+    fetch(`<?= url('persuratan/api/next-nomor') ?>?scope=<?= e($scope) ?>&unit_nama=${encodeURIComponent(unit)}&jenis_id=${encodeURIComponent(jenisId)}&tanggal=${encodeURIComponent(tanggal)}&_=${Date.now()}`, {
+        cache: 'no-store'
+    })
         .then(r => r.json())
         .then(res => {
+            if (seq !== modalNextNomorSeq) return;
             if (res && res.success && res.nomor_surat) {
                 document.getElementById('surat_nomor').value = res.nomor_surat;
+                const urutEl = document.getElementById('surat_nomor_urut');
+                if (urutEl && res.nomor_urut) urutEl.value = String(res.nomor_urut);
                 refreshModalPreviewIfOpen();
             }
         }).catch(() => {});

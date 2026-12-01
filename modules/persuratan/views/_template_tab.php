@@ -223,6 +223,7 @@ foreach ($units as $u) {
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Nama Template *</label>
                             <input type="text" name="nama_template" id="tpl_nama" value="<?= e($tpl['nama_template']) ?>" required
+                                   oninput="autoSuggestJenisFromTplName(); renderTemplateLivePreview();"
                                    placeholder="Misal: Surat Keterangan Siswa Aktif"
                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 text-sm font-bold outline-none">
                         </div>
@@ -247,7 +248,7 @@ foreach ($units as $u) {
                         </div>
                         <div>
                             <label class="block text-xs font-bold text-slate-700 mb-1">Jenis Surat Default</label>
-                            <select name="jenis_id" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
+                            <select name="jenis_id" id="tpl_jenis_id" onchange="renderTemplateLivePreview()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-medium outline-none">
                                 <option value="">-- Opsional --</option>
                                 <?php foreach ($jenisList as $jl): ?>
                                     <option value="<?= (int)$jl['id'] ?>" <?= (string)($tpl['jenis_id'] ?? '') === (string)$jl['id'] ? 'selected' : '' ?>>
@@ -1118,6 +1119,46 @@ foreach ($units as $u) {
             window.renderTemplateLivePreview();
         };
 
+        const tplJenisList = <?= json_encode(array_map(static function ($j) {
+            return [
+                'id'     => (string)$j['id'],
+                'kode'   => strtoupper(trim((string)$j['kode_surat'])),
+                'nama'   => (string)$j['nama_jenis'],
+                'format' => (string)($j['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}'),
+            ];
+        }, $jenisList ?? []), JSON_UNESCAPED_UNICODE) ?>;
+
+        window.autoSuggestJenisFromTplName = function() {
+            const sel = document.getElementById('tpl_jenis_id');
+            if (!sel || sel.value !== '') return;
+            const txt = ((document.getElementById('tpl_nama')?.value || '') + ' ' + (document.getElementById('ly_judul_surat')?.value || '')).toLowerCase();
+            if (!txt.trim()) return;
+            const rules = [
+                ['keterangan', 'KET'],
+                ['surat tugas', 'ST'],
+                ['penugasan', 'ST'],
+                ['undangan', 'UND'],
+                ['keputusan', 'SK'],
+                ['edaran', 'SE'],
+                ['permohonan', 'SP'],
+                ['pengantar', 'SP'],
+                ['kerjasama', 'MOU'],
+                ['kesepahaman', 'MOU'],
+                ['mou', 'MOU'],
+            ];
+            for (const [kw, kode] of rules) {
+                if (txt.includes(kw)) {
+                    const hit = tplJenisList.find(j => j.kode === kode);
+                    if (hit) {
+                        sel.value = hit.id;
+                        return;
+                    }
+                }
+            }
+            const direct = tplJenisList.find(j => j.nama && txt.includes(j.nama.toLowerCase()));
+            if (direct) sel.value = direct.id;
+        };
+
         window.renderTemplateLivePreview = function() {
             const paper = document.getElementById('livePreviewPaper');
             const viewport = document.getElementById('livePreviewViewport');
@@ -1135,12 +1176,26 @@ foreach ($units as $u) {
             const isi = document.getElementById('tpl_isi_template').value || '';
             const perihal = document.getElementById('tpl_def_perihal').value || document.getElementById('tpl_nama').value || 'Perihal Surat Keluar';
             const lamp = document.getElementById('tpl_def_lampiran').value || '-';
+            const selJenisId = document.getElementById('tpl_jenis_id')?.value || '';
+            const jObj = tplJenisList.find(j => j.id === String(selJenisId));
+            const previewKode = jObj ? jObj.kode : 'SRT';
+            const previewFmt = (jObj && jObj.format) ? jObj.format : '{no}/{kode}/{unit}/{romawi}/{tahun}';
+            const romawiArr = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+            const nowDt = new Date();
+            const previewNomor = previewFmt
+                .replace(/\{no\}/g, '001')
+                .replace(/\{kode\}/g, previewKode)
+                .replace(/\{unit\}/g, kop.kode_unit || 'BIP')
+                .replace(/\{romawi\}/g, romawiArr[nowDt.getMonth()] || 'I')
+                .replace(/\{bulan\}/g, String(nowDt.getMonth() + 1).padStart(2, '0'))
+                .replace(/\{tahun\}/g, String(nowDt.getFullYear()));
 
             paper.innerHTML = window.buildLetterPaperHTML(currentLayout, kop, {
+                nomor_surat: previewNomor,
                 perihal: perihal,
                 lampiran_ket: lamp,
                 isi: isi,
-                tanggal_indo: '30 November 2026',
+                tanggal_indo: nowDt.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
             });
 
             // Scale agar pas rapi dengan lebar kolom kanan

@@ -183,6 +183,31 @@ class PersuratanModel
             }
         } catch (Throwable $e) {}
 
+        // Backfill jenis_id pada template yang belum di-link (misal Surat Keterangan -> KET) & nomor_urut surat keluar
+        try {
+            $unlinkedTpls = $pdo->query("SELECT id, scope, nama_template, default_perihal, layout_json FROM `persuratan_template` WHERE jenis_id IS NULL")->fetchAll();
+            if (!empty($unlinkedTpls)) {
+                $updTplJenis = $pdo->prepare("UPDATE `persuratan_template` SET jenis_id = ? WHERE id = ?");
+                foreach ($unlinkedTpls as $ut) {
+                    $hay = (string)($ut['nama_template'] ?? '') . ' ' . (string)($ut['default_perihal'] ?? '') . ' ' . (string)($ut['layout_json'] ?? '');
+                    $matchedJenisId = self::inferJenisIdFromText((string)$ut['scope'], $hay);
+                    if ($matchedJenisId !== null) {
+                        $updTplJenis->execute([$matchedJenisId, (int)$ut['id']]);
+                    }
+                }
+            }
+            $missingUrut = $pdo->query("SELECT id, nomor_surat FROM `persuratan_surat` WHERE arah = 'keluar' AND (nomor_urut IS NULL OR nomor_urut <= 0)")->fetchAll();
+            if (!empty($missingUrut)) {
+                $updUrut = $pdo->prepare("UPDATE `persuratan_surat` SET nomor_urut = ? WHERE id = ?");
+                foreach ($missingUrut as $mu) {
+                    $parsed = self::extractNomorUrutFromNomor((string)($mu['nomor_surat'] ?? ''));
+                    if ($parsed !== null) {
+                        $updUrut->execute([$parsed, (int)$mu['id']]);
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
+
         $pdo->exec("
             CREATE TABLE IF NOT EXISTS `persuratan_tahun` (
                 `id` INT(11) NOT NULL AUTO_INCREMENT,
@@ -598,6 +623,57 @@ class PersuratanModel
         ", [$id]) ?: null;
     }
 
+    public static function extractNomorUrutFromNomor(string $nomorSurat): ?int
+    {
+        $clean = trim($nomorSurat);
+        if ($clean === '') return null;
+        if (preg_match('/^0*([1-9][0-9]{0,5})(?=\D|$)/', $clean, $m)) {
+            return (int)$m[1];
+        }
+        if (preg_match('/(?:^|\/)0*([1-9][0-9]{0,5})(?=\/|$)/', $clean, $m)) {
+            return (int)$m[1];
+        }
+        return null;
+    }
+
+    private static function inferJenisIdFromText(string $scope, string $text): ?int
+    {
+        $lower = strtolower(trim($text));
+        if ($lower === '') return null;
+
+        $jenisRows = self::db()->findAll("SELECT id, kode_surat, nama_jenis FROM `persuratan_jenis` WHERE scope = ? AND is_active = 1", [$scope]);
+        if (empty($jenisRows)) return null;
+
+        $kodeMap = [];
+        foreach ($jenisRows as $jr) {
+            $kodeMap[strtoupper(trim((string)$jr['kode_surat']))] = (int)$jr['id'];
+            $nama = strtolower(trim((string)$jr['nama_jenis']));
+            if ($nama !== '' && str_contains($lower, $nama)) {
+                return (int)$jr['id'];
+            }
+        }
+
+        $keywordToKode = [
+            'keterangan'  => 'KET',
+            'surat tugas' => 'ST',
+            'penugasan'   => 'ST',
+            'undangan'    => 'UND',
+            'keputusan'   => 'SK',
+            'edaran'      => 'SE',
+            'permohonan'  => 'SP',
+            'pengantar'   => 'SP',
+            'kesepahaman' => 'MOU',
+            'kerjasama'   => 'MOU',
+            'mou'         => 'MOU',
+        ];
+        foreach ($keywordToKode as $kw => $kode) {
+            if (str_contains($lower, $kw) && isset($kodeMap[$kode])) {
+                return $kodeMap[$kode];
+            }
+        }
+        return null;
+    }
+
     public static function generateNomorSurat(string $scope, string $unitNama, ?int $jenisId, ?string $tanggal = null): array
     {
         self::ensureSchema();
@@ -612,16 +688,32 @@ class PersuratanModel
         $kop = self::getKopByUnit($scope, $unitNama);
         $kodeUnit = $kop['kode_unit'] ?? strtoupper($unitNama);
 
-        $jenis = $jenisId ? self::db()->find("SELECT * FROM `persuratan_jenis` WHERE id = ? LIMIT 1", [$jenisId]) : null;
-        $kodeSurat = $jenis['kode_surat'] ?? 'SRT';
-        $format = $jenis['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}';
+        $jenis = $jenisId ? self::db()->find("SELECT * FROM `persuratan_jenis` WHERE id = ? AND scope = ? LIMIT 1", [$jenisId, $scope]) : null;
+        if (!$jenis && $jenisId) {
+            $jenis = self::db()->find("SELECT * FROM `persuratan_jenis` WHERE id = ? LIMIT 1", [$jenisId]);
+        }
+        $kodeSurat = strtoupper(trim((string)($jenis['kode_surat'] ?? 'SRT'))) ?: 'SRT';
+        $format = trim((string)($jenis['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}')) ?: '{no}/{kode}/{unit}/{romawi}/{tahun}';
 
         $maxRow = self::db()->find("
             SELECT COALESCE(MAX(nomor_urut), 0) AS max_no
             FROM `persuratan_surat`
-            WHERE scope = ? AND arah = 'keluar' AND unit_nama = ? AND YEAR(tanggal_surat) = ?
+            WHERE scope = ? AND arah = 'keluar' AND LOWER(TRIM(unit_nama)) = LOWER(TRIM(?)) AND YEAR(tanggal_surat) = ?
         ", [$scope, $unitNama, (int)$tahun]);
-        $nextNo = ((int)($maxRow['max_no'] ?? 0)) + 1;
+        $maxNo = (int)($maxRow['max_no'] ?? 0);
+
+        $existingRows = self::db()->findAll("
+            SELECT nomor_urut, nomor_surat
+            FROM `persuratan_surat`
+            WHERE scope = ? AND arah = 'keluar' AND LOWER(TRIM(unit_nama)) = LOWER(TRIM(?)) AND YEAR(tanggal_surat) = ?
+        ", [$scope, $unitNama, (int)$tahun]);
+        foreach ($existingRows as $er) {
+            $u = (int)($er['nomor_urut'] ?? 0);
+            $parsed = self::extractNomorUrutFromNomor((string)($er['nomor_surat'] ?? ''));
+            $maxNo = max($maxNo, $u, (int)($parsed ?? 0));
+        }
+
+        $nextNo = $maxNo + 1;
         $noPadded = str_pad((string)$nextNo, 3, '0', STR_PAD_LEFT);
 
         $nomorSurat = strtr($format, [
@@ -629,13 +721,15 @@ class PersuratanModel
             '{kode}'   => $kodeSurat,
             '{unit}'   => $kodeUnit,
             '{romawi}' => $romawi,
+            '{bulan}'  => date('m', $ts),
             '{tahun}'  => $tahun,
         ]);
 
         return [
-            'nomor_urut'  => $nextNo,
-            'kode_surat'  => $kodeSurat,
-            'nomor_surat' => $nomorSurat,
+            'nomor_urut'   => $nextNo,
+            'kode_surat'   => $kodeSurat,
+            'nomor_surat'  => $nomorSurat,
+            'format_nomor' => $format,
         ];
     }
 
@@ -667,22 +761,53 @@ class PersuratanModel
         $arah = ($data['arah'] ?? 'masuk') === 'keluar' ? 'keluar' : 'masuk';
         $unitNama = trim((string)($data['unit_nama'] ?? ($scope === 'yayasan' ? 'Yayasan' : 'SD')));
         $jenisId = !empty($data['jenis_id']) ? (int)$data['jenis_id'] : null;
+        $templateId = !empty($data['template_id']) ? (int)$data['template_id'] : null;
         $tanggalSurat = !empty($data['tanggal_surat']) ? $data['tanggal_surat'] : date('Y-m-d');
         $tanggalDiterima = !empty($data['tanggal_diterima']) ? $data['tanggal_diterima'] : null;
         $nomorSurat = trim((string)($data['nomor_surat'] ?? ''));
         $nomorUrut = !empty($data['nomor_urut']) ? (int)$data['nomor_urut'] : null;
 
-        $jenisRow = $jenisId ? self::db()->find("SELECT kode_surat FROM `persuratan_jenis` WHERE id = ? LIMIT 1", [$jenisId]) : null;
-        $kodeSurat = trim((string)($data['kode_surat'] ?? ($jenisRow['kode_surat'] ?? '')));
+        if ($jenisId === null && $templateId) {
+            $tplJenis = self::db()->find("SELECT jenis_id, nama_template FROM `persuratan_template` WHERE id = ? LIMIT 1", [$templateId]);
+            if ($tplJenis && !empty($tplJenis['jenis_id'])) {
+                $jenisId = (int)$tplJenis['jenis_id'];
+            } elseif ($tplJenis && !empty($tplJenis['nama_template'])) {
+                $jenisId = self::inferJenisIdFromText($scope, (string)$tplJenis['nama_template']);
+            }
+        }
 
-        if ($arah === 'keluar' && $nomorSurat === '') {
-            $gen = self::generateNomorSurat($scope, $unitNama, $jenisId, $tanggalSurat);
-            $nomorSurat = $gen['nomor_surat'];
-            $nomorUrut = $gen['nomor_urut'];
-            if ($kodeSurat === '') $kodeSurat = $gen['kode_surat'];
-        } elseif ($arah === 'keluar' && $nomorUrut === null && !$id) {
-            $gen = self::generateNomorSurat($scope, $unitNama, $jenisId, $tanggalSurat);
-            $nomorUrut = $gen['nomor_urut'];
+        $jenisRow = $jenisId ? self::db()->find("SELECT kode_surat FROM `persuratan_jenis` WHERE id = ? LIMIT 1", [$jenisId]) : null;
+        $kodeSurat = trim((string)($jenisRow['kode_surat'] ?? ($data['kode_surat'] ?? '')));
+
+        if ($arah === 'keluar') {
+            if (!$id && $nomorSurat !== '') {
+                $dup = self::db()->find("
+                    SELECT id FROM `persuratan_surat`
+                    WHERE scope = ? AND arah = 'keluar' AND LOWER(TRIM(nomor_surat)) = LOWER(TRIM(?))
+                    LIMIT 1
+                ", [$scope, $nomorSurat]);
+                if ($dup) {
+                    $gen = self::generateNomorSurat($scope, $unitNama, $jenisId, $tanggalSurat);
+                    $nomorSurat = $gen['nomor_surat'];
+                    $nomorUrut = $gen['nomor_urut'];
+                    if ($kodeSurat === '') $kodeSurat = $gen['kode_surat'];
+                }
+            }
+
+            if ($nomorSurat === '') {
+                $gen = self::generateNomorSurat($scope, $unitNama, $jenisId, $tanggalSurat);
+                $nomorSurat = $gen['nomor_surat'];
+                $nomorUrut = $gen['nomor_urut'];
+                if ($kodeSurat === '') $kodeSurat = $gen['kode_surat'];
+            } else {
+                $parsedUrut = self::extractNomorUrutFromNomor($nomorSurat);
+                if ($parsedUrut !== null) {
+                    $nomorUrut = $parsedUrut;
+                } elseif ($nomorUrut === null && !$id) {
+                    $gen = self::generateNomorSurat($scope, $unitNama, $jenisId, $tanggalSurat);
+                    $nomorUrut = $gen['nomor_urut'];
+                }
+            }
         }
 
         $sifat = in_array($data['sifat_surat'] ?? '', ['Biasa','Penting','Segera','Rahasia'], true) ? $data['sifat_surat'] : 'Biasa';
@@ -719,7 +844,6 @@ class PersuratanModel
             }
         }
 
-        $templateId = !empty($data['template_id']) ? (int)$data['template_id'] : null;
         $templateValuesJson = null;
         if (isset($data['template_values_json']) && trim((string)$data['template_values_json']) !== '') {
             $decodedVal = json_decode((string)$data['template_values_json'], true);
@@ -756,10 +880,12 @@ class PersuratanModel
                 ? $customLayoutJson
                 : ($existing['custom_layout_json'] ?? null);
 
+            $finalNomorUrut = $nomorUrut ?? ($existing['nomor_urut'] ?? null);
+
             self::db()->query("
                 UPDATE `persuratan_surat` SET
                     `arah` = ?, `unit_nama` = ?, `jenis_id` = ?, `template_id` = ?, `kode_surat` = ?,
-                    `nomor_surat` = ?, `tanggal_surat` = ?, `tanggal_diterima` = ?,
+                    `nomor_urut` = ?, `nomor_surat` = ?, `tanggal_surat` = ?, `tanggal_diterima` = ?,
                     `pengirim` = ?, `tujuan` = ?, `perihal` = ?, `sifat_surat` = ?,
                     `isi_ringkas` = ?, `template_values_json` = ?, `custom_layout_json` = ?,
                     `disposisi` = ?, `penandatangan` = ?, `ttd_mode` = ?, `penandatangan_jabatan` = ?, `penandatangan_niy` = ?,
@@ -767,7 +893,7 @@ class PersuratanModel
                 WHERE `id` = ? AND `scope` = ?
             ", [
                 $arah, $unitNama, $jenisId, $finalTplId, $kodeSurat ?: null,
-                $nomorSurat, $tanggalSurat, $tanggalDiterima,
+                $finalNomorUrut, $nomorSurat, $tanggalSurat, $tanggalDiterima,
                 trim((string)($data['pengirim'] ?? '')) ?: null,
                 trim((string)($data['tujuan'] ?? '')) ?: null,
                 trim((string)($data['perihal'] ?? '')),
