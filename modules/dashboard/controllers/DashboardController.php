@@ -11,6 +11,8 @@ class DashboardController
      */
     public static function index(): void
     {
+        Middleware::authRequired();
+
         $pageTitle = 'Dashboard';
         $pageDescription = 'Portal utama ' . APP_NAME;
 

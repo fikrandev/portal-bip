@@ -272,10 +272,14 @@ $router->any('/cron/ibadah-reminder', [IbadahGuruController::class, 'cronReminde
 
 // -- Dashboard (requires auth) --
 $router->get('/', function() {
+    if (!Auth::check()) {
+        header('Location: ' . url('login'));
+        exit;
+    }
     Response::redirect(url('dashboard'));
-}, [[]]);
+});
 
-$router->get('/dashboard', [DashboardController::class, 'index'], [[]]);
+$router->get('/dashboard', [DashboardController::class, 'index'], [[Middleware::class, 'authRequired']]);
 
 // -- Users Management --
 $router->get('/users', [UserController::class, 'index'], [Middleware::permissionRequired('users.view')]);
