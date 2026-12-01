@@ -79,7 +79,7 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
         <div class="meta-row"><span class="lbl">NIY / NIP</span><span class="val">: <?= e($detail['niy'] ?: '-') ?></span></div>
         <div class="meta-row"><span class="lbl">Unit Tugas</span><span class="val">: <?= e($detail['unit_tugas'] ?: '-') ?></span></div>
         <div class="meta-row"><span class="lbl">Jabatan</span><span class="val">: <?= e($detail['jabatan'] ?: '-') ?></span></div>
-        <div class="meta-row"><span class="lbl">Kategori</span><span class="val">: <?= $isGuru ? 'GURU (Jurnal Mengajar)' : 'STAFF (Jurnal Aktivitas Staff)' ?></span></div>
+        <div class="meta-row"><span class="lbl">Jenis Pegawai</span><span class="val">: <?= $isGuru ? 'GURU (Jurnal Guru / PIC)' : 'SUPPORT SYSTEM (Jurnal Support System)' ?></span></div>
     </div>
 
     <div class="stats-bar">
@@ -89,9 +89,9 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
         <div class="stat-box"><div class="n"><?= (int)$detail['izin'] + (int)$detail['sakit'] + (int)$detail['cuti'] ?></div><div class="l">Izin/Sakit/Cuti</div></div>
         <div class="stat-box"><div class="n"><?= (int)$detail['alpa'] ?></div><div class="l">Alpa</div></div>
         <?php if ($isGuru): ?>
-            <div class="stat-box" style="background:#eff6ff;border-color:#bfdbfe;"><div class="n" style="color:#1d4ed8;"><?= (int)$detail['jurnal_guru_jp'] ?> JP</div><div class="l">Jurnal Guru (<?= (int)$detail['jurnal_guru_sesi'] ?>x)</div></div>
+            <div class="stat-box" style="background:#eff6ff;border-color:#bfdbfe;"><div class="n" style="color:#1d4ed8;"><?= (int)$detail['jurnal_guru_sesi'] ?>x</div><div class="l">Jurnal PIC (<?= (int)($detail['jurnal_guru_pic'] ?? 0) ?> Kls / <?= (int)$detail['jurnal_guru_jp'] ?> JP)</div></div>
         <?php else: ?>
-            <div class="stat-box" style="background:#f5f3ff;border-color:#ddd6fe;"><div class="n" style="color:#6d28d9;"><?= (int)$detail['jurnal_staff_sesi'] ?> Sesi</div><div class="l">Jurnal Staff (<?= (int)$detail['jurnal_staff_selesai'] ?> Sls)</div></div>
+            <div class="stat-box" style="background:#f5f3ff;border-color:#ddd6fe;"><div class="n" style="color:#6d28d9;"><?= (int)$detail['jurnal_staff_sesi'] ?> Sesi</div><div class="l">Jurnal Support (<?= (int)$detail['jurnal_staff_selesai'] ?> Sls)</div></div>
         <?php endif; ?>
     </div>
 

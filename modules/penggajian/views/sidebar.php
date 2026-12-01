@@ -59,7 +59,7 @@ $latestTotal = (float)($dashboardData['latest_grup']['total_gaji_bersih'] ?? 0);
             <div class="flex items-center justify-between text-[11px] text-primary-300 mt-1.5 pt-1.5 border-t border-primary-800/40">
                 <span>Pegawai Aktif: <strong class="text-emerald-300"><?= number_format($totalPeg) ?></strong></span>
                 <span>Guru: <strong class="text-sky-300"><?= (int)($dashboardData['total_guru'] ?? 0) ?></strong></span>
-                <span>Staff: <strong class="text-amber-300"><?= (int)($dashboardData['total_staff'] ?? 0) ?></strong></span>
+                <span>Support: <strong class="text-amber-300"><?= (int)($dashboardData['total_staff'] ?? 0) ?></strong></span>
             </div>
         </div>
     </div>

@@ -34,12 +34,12 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                     Group Keuangan
                 </span>
                 <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
-                    Integrasi Absen + Jurnal Guru &amp; Jurnal Staff
+                    Integrasi Absen + Jurnal Guru &amp; Jurnal Support System
                 </span>
             </div>
             <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Modul Penggajian</h1>
             <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Kelola grup penggajian, tarik otomatis data absensi &amp; jurnal (Guru vs Staff), dan atur referensi gaji default maupun per pegawai.
+                Kelola grup penggajian, tarik otomatis data absensi &amp; jurnal (Guru vs Support System), serta atur referensi gaji default per Jenis Pegawai / Jabatan maupun per pegawai.
             </p>
         </div>
 
@@ -71,7 +71,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                 <div class="text-3xl font-extrabold text-slate-900 mt-1"><?= number_format($dashboardData['total_pegawai'] ?? 0) ?></div>
                 <p class="text-xs text-slate-500 mt-1">
                     Guru: <strong class="text-sky-700"><?= (int)($dashboardData['total_guru'] ?? 0) ?></strong> &bull;
-                    Staff: <strong class="text-violet-700"><?= (int)($dashboardData['total_staff'] ?? 0) ?></strong>
+                    Support System: <strong class="text-violet-700"><?= (int)($dashboardData['total_staff'] ?? 0) ?></strong>
                 </p>
             </div>
             <div class="bg-white rounded-2xl p-5 border border-emerald-200/80 shadow-xs">
@@ -98,10 +98,10 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <!-- Breakdown Guru vs Staff & Per Unit -->
+            <!-- Breakdown Guru vs Support System & Per Unit -->
             <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
                 <div class="flex items-center justify-between">
-                    <h3 class="text-sm font-extrabold text-slate-900">Ringkasan Grup Terbaru: Guru vs Staff &amp; Unit</h3>
+                    <h3 class="text-sm font-extrabold text-slate-900">Ringkasan Grup Terbaru: Guru vs Support System &amp; Unit</h3>
                     <?php if (!empty($dashboardData['latest_grup'])): ?>
                         <a href="<?= url('penggajian?tab=data&grup_id=' . (int)$dashboardData['latest_grup']['id']) ?>"
                            class="text-xs font-bold text-primary-600 hover:underline">Buka Detail &rarr;</a>
@@ -110,12 +110,12 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
 
                 <div class="grid grid-cols-2 gap-3">
                     <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
-                        <div class="text-[11px] font-bold text-sky-700 uppercase">Kelompok Guru (Jurnal Mengajar)</div>
+                        <div class="text-[11px] font-bold text-sky-700 uppercase">Guru (Jurnal Guru / PIC)</div>
                         <div class="text-lg font-extrabold text-sky-950 mt-1"><?= $fmtRp($dashboardData['by_kategori']['guru']['total'] ?? 0) ?></div>
                         <div class="text-xs text-sky-700 mt-0.5"><?= (int)($dashboardData['by_kategori']['guru']['count'] ?? 0) ?> pegawai</div>
                     </div>
                     <div class="p-3.5 rounded-xl bg-violet-50 border border-violet-200">
-                        <div class="text-[11px] font-bold text-violet-700 uppercase">Kelompok Staff (Jurnal Staff)</div>
+                        <div class="text-[11px] font-bold text-violet-700 uppercase">Support System (Jurnal Staff)</div>
                         <div class="text-lg font-extrabold text-violet-950 mt-1"><?= $fmtRp($dashboardData['by_kategori']['staff']['total'] ?? 0) ?></div>
                         <div class="text-xs text-violet-700 mt-0.5"><?= (int)($dashboardData['by_kategori']['staff']['count'] ?? 0) ?> pegawai</div>
                     </div>
@@ -192,7 +192,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-extrabold text-slate-900">1. Grup Penggajian (Periode Payroll)</h2>
-                    <p class="text-xs text-slate-500">Buat grup periode penggajian terlebih dahulu, lalu pilih grup untuk menarik data Absen Pegawai, Jurnal Guru, dan Jurnal Staff.</p>
+                    <p class="text-xs text-slate-500">Buat grup periode penggajian terlebih dahulu, lalu pilih grup untuk menarik data Absen Pegawai, Jurnal Guru (PIC), dan Jurnal Support System.</p>
                 </div>
                 <button type="button" onclick="openBuatGrupModal()"
                         class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
@@ -234,13 +234,14 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
         <?php if ($selectedGrup):
             $selId = (int)$selectedGrup['id'];
             $sumPend = 0.0; $sumPot = 0.0; $sumNet = 0.0;
-            $cntGuru = 0; $cntStaff = 0; $totJpGuru = 0; $totSesiStaff = 0;
+            $cntGuru = 0; $cntStaff = 0; $totSesiGuru = 0; $totJpGuru = 0; $totSesiStaff = 0;
             foreach ($detailList as $dl) {
                 $sumPend += (float)$dl['total_pendapatan'] + max(0, (float)$dl['penyesuaian_lain']);
                 $sumPot += (float)$dl['total_potongan'] + abs(min(0, (float)$dl['penyesuaian_lain']));
                 $sumNet += (float)$dl['gaji_bersih'];
                 if ($dl['kategori_pegawai'] === 'guru') {
                     $cntGuru++;
+                    $totSesiGuru += (int)$dl['jurnal_guru_sesi'];
                     $totJpGuru += (int)$dl['jurnal_guru_jp'];
                 } else {
                     $cntStaff++;
@@ -269,7 +270,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             <input type="hidden" name="grup_id" value="<?= $selId ?>">
                             <button type="submit"
                                     class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white text-xs font-bold shadow-xs cursor-pointer">
-                                ↻ Tarik Data Absen &amp; Jurnal (Guru/Staff)
+                                ↻ Tarik Data Absen &amp; Jurnal (Guru/Support System)
                             </button>
                         </form>
                         <form method="POST" action="<?= url('penggajian/grup/recalculate') ?>" class="inline">
@@ -311,14 +312,14 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                 <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
                     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
                         <div class="text-slate-500 font-semibold">Pegawai di Grup</div>
-                        <div class="text-base font-extrabold text-slate-900 mt-0.5"><?= count($detailList) ?> <span class="text-[11px] font-normal text-slate-500">(<?= $cntGuru ?> Guru, <?= $cntStaff ?> Staff)</span></div>
+                        <div class="text-base font-extrabold text-slate-900 mt-0.5"><?= count($detailList) ?> <span class="text-[11px] font-normal text-slate-500">(<?= $cntGuru ?> Guru, <?= $cntStaff ?> Support)</span></div>
                     </div>
                     <div class="p-3 rounded-xl bg-sky-50 border border-sky-200">
-                        <div class="text-sky-700 font-semibold">Total Jurnal Guru</div>
-                        <div class="text-base font-extrabold text-sky-900 mt-0.5"><?= number_format($totJpGuru) ?> JP</div>
+                        <div class="text-sky-700 font-semibold">Jurnal Guru (PIC)</div>
+                        <div class="text-base font-extrabold text-sky-900 mt-0.5"><?= number_format($totSesiGuru) ?> PIC <span class="text-[11px] font-normal">(<?= number_format($totJpGuru) ?> JP)</span></div>
                     </div>
                     <div class="p-3 rounded-xl bg-violet-50 border border-violet-200">
-                        <div class="text-violet-700 font-semibold">Total Jurnal Staff</div>
+                        <div class="text-violet-700 font-semibold">Jurnal Support System</div>
                         <div class="text-base font-extrabold text-violet-900 mt-0.5"><?= number_format($totSesiStaff) ?> Sesi</div>
                     </div>
                     <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
@@ -338,9 +339,9 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                     <input type="text" name="search" value="<?= e($dataFilters['search']) ?>" placeholder="Cari nama pegawai / NIY / jabatan..."
                            class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none focus:bg-white focus:border-primary-500">
                     <select name="kategori" class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none">
-                        <option value="">Semua Kategori (Guru &amp; Staff)</option>
+                        <option value="">Semua Jenis (Guru &amp; Support System)</option>
                         <option value="guru" <?= $dataFilters['kategori'] === 'guru' ? 'selected' : '' ?>>Khusus Guru (Jurnal Guru)</option>
-                        <option value="staff" <?= $dataFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Staff (Jurnal Staff)</option>
+                        <option value="staff" <?= $dataFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Support System (Jurnal Staff)</option>
                     </select>
                     <select name="unit_nama" class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none">
                         <option value="">Semua Unit</option>
@@ -360,9 +361,9 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
                                 <th class="py-3 px-3 text-center w-10">No</th>
                                 <th class="py-3 px-3">Pegawai &amp; Unit</th>
-                                <th class="py-3 px-3 text-center">Kategori</th>
+                                <th class="py-3 px-3 text-center">Jenis Pegawai</th>
                                 <th class="py-3 px-3">Rekap Absen</th>
-                                <th class="py-3 px-3">Data Jurnal (Guru vs Staff)</th>
+                                <th class="py-3 px-3">Tunjangan Kinerja (Guru PIC vs Support System)</th>
                                 <th class="py-3 px-3 text-right">Pendapatan</th>
                                 <th class="py-3 px-3 text-right">Potongan</th>
                                 <th class="py-3 px-3 text-right">Gaji Bersih</th>
@@ -374,7 +375,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             <?php if (empty($detailList)): ?>
                                 <tr>
                                     <td colspan="10" class="py-10 text-center text-slate-400">
-                                        Belum ada data pegawai di grup ini. Klik tombol <strong>↻ Tarik Data Absen &amp; Jurnal (Guru/Staff)</strong> di atas!
+                                        Belum ada data pegawai di grup ini. Klik tombol <strong>↻ Tarik Data Absen &amp; Jurnal (Guru/Support System)</strong> di atas!
                                     </td>
                                 </tr>
                             <?php else: foreach ($detailList as $idx => $d):
@@ -395,7 +396,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                         <?php if ($isGuru): ?>
                                             <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">GURU</span>
                                         <?php else: ?>
-                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">STAFF</span>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">SUPPORT SYSTEM</span>
                                         <?php endif; ?>
                                     </td>
                                     <td class="py-3 px-3 whitespace-nowrap">
@@ -410,11 +411,12 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                         <?php if ($isGuru): ?>
                                             <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 font-bold">
                                                 <span>Jurnal Guru:</span>
-                                                <span><?= (int)$d['jurnal_guru_sesi'] ?> Pertemuan / <?= (int)$d['jurnal_guru_jp'] ?> JP</span>
+                                                <span><?= (int)$d['jurnal_guru_sesi'] ?> PIC</span>
+                                                <span class="text-[10px] font-normal text-sky-700">(<?= (int)($d['jurnal_guru_pic'] ?? 0) ?> Kls &bull; <?= (int)$d['jurnal_guru_jp'] ?> JP)</span>
                                             </div>
                                         <?php else: ?>
                                             <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-900 font-bold">
-                                                <span>Jurnal Staff:</span>
+                                                <span>Jurnal Support:</span>
                                                 <span><?= (int)$d['jurnal_staff_sesi'] ?> Sesi (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)</span>
                                             </div>
                                         <?php endif; ?>
@@ -509,9 +511,9 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">Berlaku Default Untuk</label>
                                 <select name="target_kategori" id="jg_target" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none">
-                                    <option value="semua">Semua Pegawai (Guru &amp; Staff)</option>
+                                    <option value="semua">Semua Pegawai (Guru &amp; Support System)</option>
                                     <option value="guru">Khusus Guru</option>
-                                    <option value="staff">Khusus Staff</option>
+                                    <option value="staff">Khusus Support System</option>
                                 </select>
                             </div>
                             <div class="space-y-1 pt-4">
@@ -550,7 +552,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                     </div>
                                     <div class="text-[11px] text-slate-500 mt-0.5">
                                         <?= e($basisOptions[$jl['basis_hitung']] ?? $jl['basis_hitung']) ?>
-                                        &bull; Target: <strong><?= strtoupper($jl['target_kategori']) ?></strong>
+                                        &bull; Jenis: <strong><?= $jl['target_kategori'] === 'guru' ? 'GURU' : ($jl['target_kategori'] === 'staff' ? 'SUPPORT SYSTEM' : 'SEMUA') ?></strong>
                                     </div>
                                     <div class="font-mono font-bold <?= $isPot ? 'text-rose-700' : 'text-emerald-700' ?> mt-0.5">
                                         Default: <?= $fmtRp($jl['nominal_default']) ?>
@@ -569,6 +571,101 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                         <?php endforeach; ?>
                     </div>
                 </div>
+
+                <!-- 2. Pengaturan Gaji Default Berdasarkan Jenis Pegawai & Jabatan -->
+                <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-extrabold text-slate-900">2. Default Gaji per Jenis Pegawai &amp; Jabatan</h2>
+                            <p class="text-xs text-slate-500">Atur nominal default Gaji Pokok, Tunjangan Jabatan, BPJS, dll. khusus untuk Jenis Pegawai (Guru/Support System) dan Jabatan tertentu.</p>
+                        </div>
+                        <button type="button" onclick="resetAturanDefaultForm()" class="text-xs font-bold text-primary-600 hover:underline cursor-pointer">+ Baru</button>
+                    </div>
+
+                    <form method="POST" action="<?= url('penggajian/referensi/aturan/store') ?>" id="formAturanDefault" class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 space-y-3 text-xs">
+                        <?= CSRF::field() ?>
+                        <input type="hidden" name="id" id="ad_id" value="">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Jenis Pegawai</label>
+                                <select name="jenis_pegawai" id="ad_jenis_pegawai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
+                                    <option value="semua">Semua Jenis Pegawai</option>
+                                    <?php foreach (($jenisPegawaiOptions ?? ['Guru', 'Support System']) as $jpo): ?>
+                                        <option value="<?= e($jpo) ?>"><?= e($jpo) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Jabatan (Opsional)</label>
+                                <select name="jabatan" id="ad_jabatan" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none">
+                                    <option value="">Semua Jabatan</option>
+                                    <?php foreach (($jabatanOptions ?? []) as $jbo): ?>
+                                        <option value="<?= e($jbo) ?>"><?= e($jbo) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Komponen Gaji *</label>
+                                <select name="jenis_gaji_id" id="ad_jenis_gaji_id" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
+                                    <?php foreach ($jenisList as $jlOpt): ?>
+                                        <option value="<?= (int)$jlOpt['id'] ?>">[<?= e($jlOpt['kode']) ?>] <?= e($jlOpt['nama']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Nominal Default (Rp)</label>
+                                <input type="number" step="1" name="nominal" id="ad_nominal" value="0" required
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold outline-none focus:border-primary-500">
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between pt-1">
+                            <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                                <input type="checkbox" name="is_active" id="ad_active" value="1" checked class="w-4 h-4 rounded text-emerald-600">
+                                <span>Komponen Aktif untuk Kombinasi Ini</span>
+                            </label>
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer">Simpan Aturan</button>
+                        </div>
+                    </form>
+
+                    <?php if (empty($defaultAturanList)): ?>
+                        <p class="text-xs text-slate-400 text-center py-3">Belum ada aturan khusus Jenis Pegawai / Jabatan. Sistem memakai Nominal Default di atas kecuali diatur di sini atau per pegawai.</p>
+                    <?php else: ?>
+                        <div class="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                            <?php foreach ($defaultAturanList as $at):
+                                $isPotAt = ($at['jenis_kategori'] === 'potongan');
+                            ?>
+                                <div class="py-2.5 flex items-start justify-between gap-2 text-xs">
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px]">
+                                                <?= e($at['jenis_pegawai'] === 'semua' ? 'Semua Jenis' : $at['jenis_pegawai']) ?>
+                                            </span>
+                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                                <?= e($at['jabatan'] !== '' ? $at['jabatan'] : 'Semua Jabatan') ?>
+                                            </span>
+                                            <span class="font-extrabold text-slate-900"><?= e($at['jenis_nama']) ?></span>
+                                        </div>
+                                        <div class="font-mono font-bold mt-0.5 <?= $isPotAt ? 'text-rose-700' : 'text-emerald-700' ?>">
+                                            <?= $fmtRp($at['nominal']) ?>
+                                            <?= (int)$at['is_active'] === 1 ? '' : '<span class="ml-1 text-[10px] text-slate-400">(Nonaktif)</span>' ?>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1 shrink-0">
+                                        <button type="button" onclick='editAturanDefault(<?= json_encode($at, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Edit</button>
+                                        <form method="POST" action="<?= url('penggajian/referensi/aturan/delete') ?>" onsubmit="return confirm('Hapus aturan default ini?')" class="inline">
+                                            <?= CSRF::field() ?>
+                                            <input type="hidden" name="id" value="<?= (int)$at['id'] ?>">
+                                            <button type="submit" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button>
+                                        </form>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
 
             <!-- Kanan: Input Referensi Gaji Masing-Masing Pegawai -->
@@ -576,8 +673,8 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                 <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
                     <div class="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h2 class="text-base font-extrabold text-slate-900">2. Referensi Gaji Masing-Masing Pegawai</h2>
-                            <p class="text-xs text-slate-500">Sesuaikan nominal komponen gaji tiap Guru/Staff atau gunakan tarif default secara massal.</p>
+                            <h2 class="text-base font-extrabold text-slate-900">3. Referensi Gaji Masing-Masing Pegawai</h2>
+                            <p class="text-xs text-slate-500">Sesuaikan nominal komponen gaji (Gaji Pokok, Tunjangan Jabatan, BPJS TK, BPJS Kesehatan, dll.) tiap Guru/Support System.</p>
                         </div>
                         <button type="button" onclick="document.getElementById('modalBulkDefault').classList.remove('hidden'); document.getElementById('modalBulkDefault').classList.add('flex');"
                                 class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer">
@@ -596,9 +693,9 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             <?php endforeach; ?>
                         </select>
                         <select name="ref_kategori" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold outline-none">
-                            <option value="semua" <?= $refFilters['kategori'] === 'semua' ? 'selected' : '' ?>>Guru &amp; Staff</option>
+                            <option value="semua" <?= $refFilters['kategori'] === 'semua' ? 'selected' : '' ?>>Guru &amp; Support System</option>
                             <option value="guru" <?= $refFilters['kategori'] === 'guru' ? 'selected' : '' ?>>Khusus Guru</option>
-                            <option value="staff" <?= $refFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Staff</option>
+                            <option value="staff" <?= $refFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Support System</option>
                         </select>
                         <button type="submit" class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Filter</button>
                     </form>
@@ -626,13 +723,17 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                         <td class="py-2.5 px-3">
                                             <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-slate-700"><?= e($rp['unit_tugas']) ?></span>
                                             <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold <?= $rp['kategori'] === 'guru' ? 'bg-sky-100 text-sky-800' : 'bg-violet-100 text-violet-800' ?>">
-                                                <?= strtoupper($rp['kategori']) ?>
+                                                <?= e(strtoupper($rp['jenis_pegawai'] ?? ($rp['kategori'] === 'guru' ? 'Guru' : 'Support System'))) ?>
                                             </span>
                                         </td>
                                         <td class="py-2.5 px-3 text-center">
                                             <?php if ($rp['has_custom']): ?>
                                                 <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
                                                     Custom (<?= (int)$rp['active_count'] ?>)
+                                                </span>
+                                            <?php elseif (!empty($rp['has_rule_match'])): ?>
+                                                <span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-bold">
+                                                    Default Jabatan (<?= (int)$rp['active_count'] ?>)
                                                 </span>
                                             <?php else: ?>
                                                 <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
@@ -712,17 +813,17 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                     </select>
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Kelompok Pegawai</label>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Jenis Pegawai</label>
                     <select name="kategori_filter" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
-                        <option value="semua">Semua (Guru &amp; Staff)</option>
+                        <option value="semua">Semua (Guru &amp; Support System)</option>
                         <option value="guru">Khusus Guru</option>
-                        <option value="staff">Khusus Staff</option>
+                        <option value="staff">Khusus Support System</option>
                     </select>
                 </div>
             </div>
             <label class="flex items-center gap-2 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900 cursor-pointer">
                 <input type="checkbox" name="auto_pull" value="1" checked class="w-4 h-4 rounded text-sky-600">
-                <span>Langsung tarik data Absen Pegawai + Jurnal Guru &amp; Jurnal Staff setelah grup dibuat</span>
+                <span>Langsung tarik data Absen Pegawai + Jurnal Guru &amp; Jurnal Support System setelah grup dibuat</span>
             </label>
             <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button type="button" onclick="closeBuatGrupModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 cursor-pointer">Batal</button>
@@ -836,11 +937,11 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                 </select>
             </div>
             <div>
-                <label class="block font-bold text-slate-700 mb-1">Kategori Target</label>
+                <label class="block font-bold text-slate-700 mb-1">Jenis Pegawai Target</label>
                 <select name="kategori_filter" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
-                    <option value="semua">Semua Pegawai (Guru &amp; Staff)</option>
+                    <option value="semua">Semua Pegawai (Guru &amp; Support System)</option>
                     <option value="guru">Khusus Guru</option>
-                    <option value="staff">Khusus Staff</option>
+                    <option value="staff">Khusus Support System</option>
                 </select>
             </div>
             <label class="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold cursor-pointer">
@@ -906,20 +1007,37 @@ function resetJenisGajiForm() {
     document.getElementById('jg_active').checked = true;
 }
 
+function editAturanDefault(at) {
+    document.getElementById('ad_id').value = at.id || '';
+    document.getElementById('ad_jenis_pegawai').value = at.jenis_pegawai || 'semua';
+    document.getElementById('ad_jabatan').value = at.jabatan || '';
+    document.getElementById('ad_jenis_gaji_id').value = at.jenis_gaji_id || '';
+    document.getElementById('ad_nominal').value = Math.round(parseFloat(at.nominal || 0));
+    document.getElementById('ad_active').checked = parseInt(at.is_active || 1, 10) === 1;
+    document.getElementById('formAturanDefault').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function resetAturanDefaultForm() {
+    document.getElementById('ad_id').value = '';
+    document.getElementById('ad_jenis_pegawai').value = 'semua';
+    document.getElementById('ad_jabatan').value = '';
+    document.getElementById('ad_nominal').value = '0';
+    document.getElementById('ad_active').checked = true;
+}
+
 let mdgRowIdx = 0;
 function openDetailGajiModal(d) {
     document.getElementById('mdg_detail_id').value = d.id;
     document.getElementById('mdg_grup_id').value = d.grup_id;
     document.getElementById('mdg_title').textContent = d.nama_pegawai || 'Rincian Gaji';
     const isGuru = d.kategori_pegawai === 'guru';
-    document.getElementById('mdg_sub').textContent = `${d.unit_tugas || '-'} • ${d.jabatan || '-'} • ${isGuru ? 'GURU (Jurnal Mengajar)' : 'STAFF (Jurnal Staff)'}`;
+    document.getElementById('mdg_sub').textContent = `${d.unit_tugas || '-'} • ${d.jabatan || '-'} • ${isGuru ? 'GURU (Jurnal Guru / PIC)' : 'SUPPORT SYSTEM (Jurnal Support System)'}`;
 
     const statsBar = document.getElementById('mdg_stats_bar');
     statsBar.innerHTML = `
         <div><span class="text-slate-400">Hadir:</span> <strong>${d.hadir}/${d.hari_kerja} HK</strong></div>
         <div><span class="text-slate-400">Telat/Alpa:</span> <strong class="text-amber-700">${d.terlambat}</strong> / <strong class="text-rose-700">${d.alpa}</strong></div>
         <div><span class="text-slate-400">Izin/Sakit/Cuti:</span> <strong>${parseInt(d.izin||0)+parseInt(d.sakit||0)+parseInt(d.cuti||0)}</strong></div>
-        <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Staff:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi}x (${d.jurnal_guru_jp} JP)` : `${d.jurnal_staff_sesi} sesi`}</strong></div>
+        <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Support:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi} PIC (${d.jurnal_guru_pic || 0} Kls • ${d.jurnal_guru_jp} JP)` : `${d.jurnal_staff_sesi} sesi`}</strong></div>
     `;
 
     const wrap = document.getElementById('mdg_items_wrap');
@@ -1001,7 +1119,7 @@ function openPegawaiKomponenModal(pegId) {
             }
             const p = res.pegawai || {};
             document.getElementById('mpk_title').textContent = 'Referensi Gaji: ' + (p.nama || '');
-            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • ${p.jabatan || '-'} • Kategori: ${(res.kategori || '').toUpperCase()}`;
+            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • ${p.jabatan_efektif || p.jabatan || '-'} • Jenis: ${(res.jenis_pegawai || (res.kategori === 'guru' ? 'Guru' : 'Support System')).toUpperCase()}`;
 
             body.innerHTML = '';
             (res.items || []).forEach(it => {

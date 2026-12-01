@@ -824,6 +824,8 @@ $router->get('/penggajian/grup/cetak/{id}', [PenggajianController::class, 'cetak
 $router->get('/penggajian/export', [PenggajianController::class, 'exportCsv'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.approve'])]);
 $router->post('/penggajian/referensi/jenis/store', [PenggajianController::class, 'storeJenis'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
 $router->post('/penggajian/referensi/jenis/delete', [PenggajianController::class, 'deleteJenis'], [Middleware::permissionRequired('penggajian.delete')]);
+$router->post('/penggajian/referensi/aturan/store', [PenggajianController::class, 'storeDefaultAturan'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
+$router->post('/penggajian/referensi/aturan/delete', [PenggajianController::class, 'deleteDefaultAturan'], [Middleware::permissionRequired('penggajian.delete')]);
 $router->get('/penggajian/api/pegawai-komponen/{id}', [PenggajianController::class, 'apiPegawaiKomponen'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.update'])]);
 $router->post('/penggajian/referensi/pegawai/store', [PenggajianController::class, 'storePegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
 $router->post('/penggajian/referensi/apply-default', [PenggajianController::class, 'applyDefaultBulk'], [Middleware::permissionRequired('penggajian.update')]);

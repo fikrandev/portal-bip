@@ -60,10 +60,10 @@ foreach ($detailList as $d) {
                 <th class="ctr">No</th>
                 <th>Nama Pegawai</th>
                 <th>Unit / Jabatan</th>
-                <th class="ctr">Kat</th>
+                <th class="ctr">Jenis</th>
                 <th class="ctr">Hadir / HK</th>
                 <th class="ctr">Telat / Alpa</th>
-                <th>Data Jurnal (Guru / Staff)</th>
+                <th>Tunjangan Kinerja (Jurnal Guru / Support System)</th>
                 <th class="num">Pendapatan</th>
                 <th class="num">Potongan</th>
                 <th class="num">Gaji Bersih</th>
@@ -76,14 +76,14 @@ foreach ($detailList as $d) {
                 <td class="ctr"><?= $i + 1 ?></td>
                 <td><strong><?= e($d['nama_pegawai']) ?></strong><div style="font-size:10px;color:#64748b;">NIY: <?= e($d['niy'] ?: '-') ?></div></td>
                 <td><?= e($d['unit_tugas'] ?: '-') ?><div style="font-size:10px;color:#64748b;"><?= e($d['jabatan'] ?: '-') ?></div></td>
-                <td class="ctr"><?= $isGuru ? 'GURU' : 'STAFF' ?></td>
+                <td class="ctr"><?= $isGuru ? 'GURU' : 'SUPPORT' ?></td>
                 <td class="ctr"><?= (int)$d['hadir'] ?> / <?= (int)$d['hari_kerja'] ?></td>
                 <td class="ctr"><?= (int)$d['terlambat'] ?> / <?= (int)$d['alpa'] ?></td>
                 <td>
                     <?php if ($isGuru): ?>
-                        Jurnal Guru: <strong><?= (int)$d['jurnal_guru_sesi'] ?>x</strong> (<?= (int)$d['jurnal_guru_jp'] ?> JP)
+                        Jurnal Guru: <strong><?= (int)$d['jurnal_guru_sesi'] ?> PIC</strong> (<?= (int)($d['jurnal_guru_pic'] ?? 0) ?> Kls &bull; <?= (int)$d['jurnal_guru_jp'] ?> JP)
                     <?php else: ?>
-                        Jurnal Staff: <strong><?= (int)$d['jurnal_staff_sesi'] ?> sesi</strong> (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)
+                        Jurnal Support: <strong><?= (int)$d['jurnal_staff_sesi'] ?> sesi</strong> (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)
                     <?php endif; ?>
                 </td>
                 <td class="num">Rp <?= number_format((float)$d['total_pendapatan'] + max(0, (float)$d['penyesuaian_lain']), 0, ',', '.') ?></td>

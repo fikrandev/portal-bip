@@ -23,13 +23,14 @@ class PenggajianModel
     {
         return [
             'tetap'             => 'Tetap / Bulanan (1x)',
-            'per_hadir'         => 'Per Hari Hadir (Absen)',
+            'per_hadir'         => 'Per Hari Hadir (Absen Kehadiran)',
             'per_hadir_tepat'   => 'Per Hari Hadir Tepat Waktu',
             'per_terlambat'     => 'Per Kejadian Terlambat (Absen)',
             'per_alpa'          => 'Per Hari Alpa (Absen)',
+            'per_sesi_guru'     => 'Per Jumlah Jurnal PIC / Sesi (Jurnal Guru)',
+            'per_pic_guru'      => 'Per Jumlah Kelas/Mapel PIC (Penugasan Guru)',
             'per_jp_guru'       => 'Per JP (Jurnal Guru)',
-            'per_sesi_guru'     => 'Per Pertemuan / Sesi (Jurnal Guru)',
-            'per_sesi_staff'    => 'Per Sesi / Aktivitas (Jurnal Staff)',
+            'per_sesi_staff'    => 'Per Sesi / Aktivitas (Jurnal Support System)',
         ];
     }
 
@@ -48,7 +49,7 @@ class PenggajianModel
                 `kode` VARCHAR(40) NOT NULL,
                 `nama` VARCHAR(150) NOT NULL,
                 `kategori` ENUM('pendapatan','potongan') NOT NULL DEFAULT 'pendapatan',
-                `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_sesi_staff') NOT NULL DEFAULT 'tetap',
+                `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff') NOT NULL DEFAULT 'tetap',
                 `nominal_default` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
                 `target_kategori` ENUM('semua','guru','staff') NOT NULL DEFAULT 'semua',
                 `is_default_aktif` TINYINT(1) NOT NULL DEFAULT 1,
@@ -60,6 +61,23 @@ class PenggajianModel
                 PRIMARY KEY (`id`),
                 UNIQUE KEY `uniq_penggajian_jenis_kode` (`kode`),
                 KEY `idx_pj_kategori` (`kategori`, `is_active`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `penggajian_default_aturan` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `jenis_pegawai` VARCHAR(60) NOT NULL DEFAULT 'semua',
+                `jabatan` VARCHAR(120) NOT NULL DEFAULT '',
+                `jenis_gaji_id` INT(11) NOT NULL,
+                `nominal` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+                `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                `keterangan` VARCHAR(255) DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uniq_pda_rule` (`jenis_pegawai`, `jabatan`, `jenis_gaji_id`),
+                KEY `idx_pda_jenis_gaji` (`jenis_gaji_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
@@ -125,6 +143,7 @@ class PenggajianModel
                 `tugas_luar` INT(11) NOT NULL DEFAULT 0,
                 `alpa` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_guru_sesi` INT(11) NOT NULL DEFAULT 0,
+                `jurnal_guru_pic` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_guru_jp` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_staff_sesi` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_staff_selesai` INT(11) NOT NULL DEFAULT 0,
@@ -145,33 +164,62 @@ class PenggajianModel
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // Migrasi kolom tambahan idempoten (jurnal_guru_pic & enum per_pic_guru)
+        try {
+            $chkPic = $pdo->query("SHOW COLUMNS FROM `penggajian_detail` LIKE 'jurnal_guru_pic'")->fetchAll();
+            if (empty($chkPic)) {
+                $pdo->exec("ALTER TABLE `penggajian_detail` ADD COLUMN `jurnal_guru_pic` INT(11) NOT NULL DEFAULT 0 AFTER `jurnal_guru_sesi`");
+            }
+            $colBasis = $pdo->query("SHOW COLUMNS FROM `penggajian_jenis` LIKE 'basis_hitung'")->fetch(PDO::FETCH_ASSOC);
+            if ($colBasis && stripos((string)($colBasis['Type'] ?? ''), 'per_pic_guru') === false) {
+                $pdo->exec("ALTER TABLE `penggajian_jenis` MODIFY COLUMN `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff') NOT NULL DEFAULT 'tetap'");
+            }
+        } catch (Throwable $e) {}
+
         self::seedDefaultJenis();
         self::ensureModuleAndPermissions();
     }
 
     private static function seedDefaultJenis(): void
     {
-        $cnt = self::db()->find("SELECT COUNT(*) AS c FROM `penggajian_jenis`");
-        if ((int)($cnt['c'] ?? 0) > 0) {
-            return;
-        }
-
         $defaults = [
-            ['GAPOK', 'Gaji Pokok', 'pendapatan', 'tetap', 1500000, 'semua', 1, 1, 'Gaji pokok bulanan pegawai'],
-            ['TUNJ_JABATAN', 'Tunjangan Jabatan / Amanah', 'pendapatan', 'tetap', 300000, 'semua', 1, 2, 'Tunjangan struktural / wali kelas / amanah'],
-            ['TUNJ_HADIR', 'Uang Transport & Kehadiran', 'pendapatan', 'per_hadir', 25000, 'semua', 1, 3, 'Dihitung otomatis dari jumlah hari hadir absen'],
-            ['INS_JP_GURU', 'Honor Mengajar Guru (Per JP)', 'pendapatan', 'per_jp_guru', 15000, 'guru', 1, 4, 'Dihitung otomatis dari total JP pada Jurnal Guru'],
-            ['INS_JURNAL_STAFF', 'Insentif Jurnal Aktivitas Staff', 'pendapatan', 'per_sesi_staff', 5000, 'staff', 1, 5, 'Dihitung otomatis dari sesi terisi pada Jurnal Staff'],
-            ['POT_TELAT', 'Potongan Keterlambatan', 'potongan', 'per_terlambat', 10000, 'semua', 1, 6, 'Dihitung otomatis dari jumlah terlambat absen'],
-            ['POT_ALPA', 'Potongan Tanpa Keterangan (Alpa)', 'potongan', 'per_alpa', 50000, 'semua', 1, 7, 'Dihitung otomatis dari jumlah alpa absen'],
-            ['POT_LAIN', 'Potongan BPJS / Infaq / Lainnya', 'potongan', 'tetap', 0, 'semua', 0, 8, 'Potongan tetap bulanan (opsional per pegawai)'],
+            ['GAPOK', 'Gaji Pokok', 'pendapatan', 'tetap', 1500000, 'semua', 1, 1, 'Gaji pokok bulanan sesuai jenis pegawai / jabatan'],
+            ['TUNJ_JABATAN', 'Tunjangan Jabatan', 'pendapatan', 'tetap', 300000, 'semua', 1, 2, 'Tunjangan jabatan / amanah pegawai'],
+            ['TUNJ_HADIR', 'Kehadiran', 'pendapatan', 'per_hadir', 25000, 'semua', 1, 3, 'Tunjangan kehadiran dihitung dari jumlah hari hadir absen'],
+            ['TUNJ_KINERJA_GURU', 'Tunjangan Kinerja (Jurnal Guru / PIC)', 'pendapatan', 'per_sesi_guru', 10000, 'guru', 1, 4, 'Dihitung dari jumlah PIC / sesi jurnal guru terisi (misal 300 x Rp 10.000)'],
+            ['INS_JURNAL_STAFF', 'Tunjangan Kinerja (Jurnal Support System)', 'pendapatan', 'per_sesi_staff', 5000, 'staff', 1, 5, 'Dihitung dari sesi terisi pada Jurnal Staff / Support System'],
+            ['POT_BPJS_TK', 'Potongan BPJS Ketenagakerjaan', 'potongan', 'tetap', 0, 'semua', 1, 6, 'Iuran potongan BPJS Ketenagakerjaan per bulan'],
+            ['POT_BPJS_KES', 'Potongan BPJS Kesehatan', 'potongan', 'tetap', 0, 'semua', 1, 7, 'Iuran potongan BPJS Kesehatan per bulan'],
+            ['POT_TELAT', 'Potongan Keterlambatan', 'potongan', 'per_terlambat', 10000, 'semua', 1, 8, 'Potongan per keterlambatan absen'],
+            ['POT_ALPA', 'Potongan Alpa', 'potongan', 'per_alpa', 50000, 'semua', 1, 9, 'Potongan per hari alpa absen'],
+            ['POT_LAIN', 'Potongan Lainnya', 'potongan', 'tetap', 0, 'semua', 1, 10, 'Potongan koperasi / infaq / pinjaman / lainnya'],
         ];
 
-        $stmt = self::db()->getConnection()->prepare("
+        $pdo = self::db()->getConnection();
+        $stmt = $pdo->prepare("
             INSERT IGNORE INTO `penggajian_jenis`
             (`kode`, `nama`, `kategori`, `basis_hitung`, `nominal_default`, `target_kategori`, `is_default_aktif`, `urutan`, `keterangan`, `is_active`)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         ");
+
+        // Upgrade baris INS_JP_GURU versi awal jika ada & belum dikustom, ke Tunjangan Kinerja (Jurnal Guru / PIC)
+        try {
+            $oldGuru = self::db()->find("SELECT id FROM `penggajian_jenis` WHERE kode = 'INS_JP_GURU' LIMIT 1");
+            $newGuru = self::db()->find("SELECT id FROM `penggajian_jenis` WHERE kode = 'TUNJ_KINERJA_GURU' LIMIT 1");
+            if ($oldGuru && !$newGuru) {
+                $pdo->prepare("
+                    UPDATE `penggajian_jenis`
+                    SET kode = 'TUNJ_KINERJA_GURU', nama = 'Tunjangan Kinerja (Jurnal Guru / PIC)', basis_hitung = 'per_sesi_guru', nominal_default = 10000,
+                        keterangan = 'Dihitung dari jumlah PIC / sesi jurnal guru terisi (misal 300 x Rp 10.000)'
+                    WHERE id = ?
+                ")->execute([(int)$oldGuru['id']]);
+            }
+            $pdo->exec("UPDATE `penggajian_jenis` SET nama = 'Tunjangan Kinerja (Jurnal Support System)' WHERE kode = 'INS_JURNAL_STAFF' AND nama = 'Insentif Jurnal Aktivitas Staff'");
+            $pdo->exec("UPDATE `penggajian_jenis` SET nama = 'Kehadiran' WHERE kode = 'TUNJ_HADIR' AND nama = 'Uang Transport & Kehadiran'");
+            $pdo->exec("UPDATE `penggajian_jenis` SET nama = 'Tunjangan Jabatan' WHERE kode = 'TUNJ_JABATAN' AND nama = 'Tunjangan Jabatan / Amanah'");
+            $pdo->exec("UPDATE `penggajian_jenis` SET nama = 'Potongan Lainnya', is_default_aktif = 1 WHERE kode = 'POT_LAIN' AND nama LIKE 'Potongan BPJS%'");
+        } catch (Throwable $e) {}
+
         foreach ($defaults as $d) {
             $stmt->execute($d);
         }
@@ -249,18 +297,25 @@ class PenggajianModel
     }
 
     /**
-     * Klasifikasi apakah pegawai termasuk Guru atau Staff (Support System)
+     * Klasifikasi apakah pegawai termasuk Guru atau Support System (staff)
      */
     public static function classifyPegawaiKategori(array $pegawai, array $guruJournalIds = []): string
     {
         $pid = (int)($pegawai['id'] ?? $pegawai['pegawai_id'] ?? 0);
         $jenis = trim((string)($pegawai['jenis_pegawai'] ?? ''));
-        $jabatan = trim((string)($pegawai['jabatan'] ?? ''));
+        $jabatan = trim((string)($pegawai['jabatan_efektif'] ?? ($pegawai['jabatan'] ?? '')));
+        $jabKat = trim((string)($pegawai['jabatan_kategori'] ?? ''));
 
         if (strcasecmp($jenis, 'Guru') === 0) {
             return 'guru';
         }
         if (strcasecmp($jenis, 'Support System') === 0 || stripos($jenis, 'staff') !== false || stripos($jenis, 'staf') !== false) {
+            return 'staff';
+        }
+        if ($jabKat === 'guru') {
+            return 'guru';
+        }
+        if ($jabKat === 'support_system') {
             return 'staff';
         }
         if (stripos($jabatan, 'guru') !== false || stripos($jabatan, 'wali kelas') !== false || stripos($jabatan, 'ustadz') !== false) {
@@ -272,27 +327,88 @@ class PenggajianModel
         return 'staff';
     }
 
+    public static function normalizeJenisPegawaiLabel(array $pegawai, string $kategoriSlug = ''): string
+    {
+        $raw = trim((string)($pegawai['jenis_pegawai'] ?? ''));
+        if ($raw !== '') {
+            if (strcasecmp($raw, 'Guru') === 0) return 'Guru';
+            if (strcasecmp($raw, 'Support System') === 0 || stripos($raw, 'staff') !== false || stripos($raw, 'staf') !== false) {
+                return 'Support System';
+            }
+            return $raw;
+        }
+        $kat = $kategoriSlug ?: self::classifyPegawaiKategori($pegawai);
+        return $kat === 'guru' ? 'Guru' : 'Support System';
+    }
+
     public static function getPegawaiActiveList(?string $unitFilter = null, ?string $search = null): array
     {
         $where = ["p.is_active = 1"];
         $params = [];
+
+        $unitExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), NULLIF(TRIM(pen.unit_nama), ''), 'Yayasan')";
         if ($unitFilter !== null && $unitFilter !== '') {
-            $where[] = "LOWER(COALESCE(NULLIF(TRIM(p.unit_tugas), ''), 'Yayasan')) = LOWER(?)";
+            $where[] = "LOWER({$unitExpr}) = LOWER(?)";
             $params[] = trim($unitFilter);
         }
         if ($search !== null && trim($search) !== '') {
             $like = '%' . trim($search) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR p.unit_tugas LIKE ?)";
-            array_push($params, $like, $like, $like, $like);
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR pen.jabatan_nama LIKE ? OR {$unitExpr} LIKE ?)";
+            array_push($params, $like, $like, $like, $like, $like);
         }
         $sql = "
             SELECT p.id, p.nama, p.gelar, p.niy, p.jabatan, p.jenis_pegawai, p.status_kerja,
-                   COALESCE(NULLIF(TRIM(p.unit_tugas), ''), 'Yayasan') AS unit_tugas_efektif
+                   COALESCE(NULLIF(TRIM(p.jabatan), ''), pen.jabatan_nama, '') AS jabatan_efektif,
+                   COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
+                   {$unitExpr} AS unit_tugas_efektif
             FROM `pegawai` p
+            LEFT JOIN (
+                SELECT pp.pegawai_id,
+                       MAX(mj.nama) AS jabatan_nama,
+                       MAX(mj.kategori) AS jabatan_kategori,
+                       MAX(mu.nama) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
             WHERE " . implode(' AND ', $where) . "
             ORDER BY p.nama ASC
         ";
         return self::db()->findAll($sql, $params);
+    }
+
+    public static function getJenisPegawaiOptions(): array
+    {
+        $list = ['Guru', 'Support System'];
+        try {
+            $rows = self::db()->findAll("SELECT DISTINCT TRIM(jenis_pegawai) AS jp FROM `pegawai` WHERE is_active = 1 AND jenis_pegawai IS NOT NULL AND TRIM(jenis_pegawai) != '' ORDER BY jp ASC");
+            foreach ($rows as $r) {
+                $v = trim((string)$r['jp']);
+                if ($v !== '' && !in_array($v, $list, true)) {
+                    $list[] = $v;
+                }
+            }
+        } catch (Throwable $e) {}
+        return $list;
+    }
+
+    public static function getJabatanList(): array
+    {
+        $set = [];
+        try {
+            foreach (self::db()->findAll("SELECT nama FROM `master_jabatan` WHERE nama IS NOT NULL AND TRIM(nama) != ''") as $r) {
+                $set[trim((string)$r['nama'])] = true;
+            }
+        } catch (Throwable $e) {}
+        try {
+            foreach (self::db()->findAll("SELECT DISTINCT jabatan FROM `pegawai` WHERE is_active = 1 AND jabatan IS NOT NULL AND TRIM(jabatan) != ''") as $r) {
+                $set[trim((string)$r['jabatan'])] = true;
+            }
+        } catch (Throwable $e) {}
+        $list = array_keys($set);
+        natcasesort($list);
+        return array_values($list);
     }
 
     public static function getUnitsList(): array
@@ -359,9 +475,120 @@ class PenggajianModel
     public static function deleteJenis(int $id): bool
     {
         self::init();
+        self::db()->query("DELETE FROM `penggajian_default_aturan` WHERE jenis_gaji_id = ?", [$id]);
         self::db()->query("DELETE FROM `penggajian_pegawai_komponen` WHERE jenis_gaji_id = ?", [$id]);
         self::db()->query("DELETE FROM `penggajian_jenis` WHERE id = ?", [$id]);
         return true;
+    }
+
+    // ══════════ ATURAN DEFAULT BERDASARKAN JENIS PEGAWAI & JABATAN ══════════
+
+    public static function getDefaultAturanList(): array
+    {
+        self::init();
+        return self::db()->findAll("
+            SELECT a.*, j.kode AS jenis_kode, j.nama AS jenis_nama, j.kategori AS jenis_kategori, j.basis_hitung
+            FROM `penggajian_default_aturan` a
+            INNER JOIN `penggajian_jenis` j ON j.id = a.jenis_gaji_id
+            ORDER BY a.jenis_pegawai ASC, a.jabatan ASC, j.kategori ASC, j.urutan ASC
+        ");
+    }
+
+    public static function saveDefaultAturan(array $data, ?int $id = null): int
+    {
+        self::init();
+        $jenisPegawai = trim((string)($data['jenis_pegawai'] ?? 'semua')) ?: 'semua';
+        $jabatan = trim((string)($data['jabatan'] ?? ''));
+        $jenisGajiId = (int)($data['jenis_gaji_id'] ?? 0);
+        if ($jenisGajiId <= 0) {
+            throw new InvalidArgumentException('Jenis komponen gaji wajib dipilih.');
+        }
+        $nominal = self::parseRupiahInput($data['nominal'] ?? 0);
+        $isActive = isset($data['is_active']) ? 1 : 0;
+        $ket = trim((string)($data['keterangan'] ?? '')) ?: null;
+
+        if ($id && $id > 0) {
+            self::db()->query("
+                UPDATE `penggajian_default_aturan`
+                SET jenis_pegawai = ?, jabatan = ?, jenis_gaji_id = ?, nominal = ?, is_active = ?, keterangan = ?, updated_at = NOW()
+                WHERE id = ?
+            ", [$jenisPegawai, $jabatan, $jenisGajiId, $nominal, $isActive, $ket, $id]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `penggajian_default_aturan` (`jenis_pegawai`, `jabatan`, `jenis_gaji_id`, `nominal`, `is_active`, `keterangan`)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                `nominal` = VALUES(`nominal`),
+                `is_active` = VALUES(`is_active`),
+                `keterangan` = VALUES(`keterangan`),
+                `updated_at` = NOW()
+        ", [$jenisPegawai, $jabatan, $jenisGajiId, $nominal, $isActive, $ket]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function deleteDefaultAturan(int $id): bool
+    {
+        self::init();
+        self::db()->query("DELETE FROM `penggajian_default_aturan` WHERE id = ?", [$id]);
+        return true;
+    }
+
+    private static function buildDefaultAturanIndex(): array
+    {
+        $rows = self::db()->findAll("SELECT * FROM `penggajian_default_aturan`");
+        $idx = [];
+        foreach ($rows as $r) {
+            $jpKey = strtolower(trim((string)$r['jenis_pegawai']));
+            $jabKey = strtolower(trim((string)$r['jabatan']));
+            $jid = (int)$r['jenis_gaji_id'];
+            $idx[$jid][$jpKey][$jabKey] = $r;
+        }
+        return $idx;
+    }
+
+    /**
+     * Resolve tarif & status aktif default komponen untuk pegawai berdasarkan Jenis Pegawai & Jabatan
+     * Prioritas:
+     * 1) Cocok exact Jenis Pegawai + Jabatan
+     * 2) Cocok Jenis Pegawai='semua' + Jabatan spesifik
+     * 3) Cocok Jenis Pegawai spesifik + Jabatan='' (semua jabatan)
+     * 4) Cocok Jenis Pegawai='semua' + Jabatan=''
+     * 5) Fallback global dari penggajian_jenis
+     */
+    private static function resolveDefaultKomponenForPegawai(array $peg, string $kategoriSlug, array $jenisRow, array $aturanIndex): array
+    {
+        $jid = (int)$jenisRow['id'];
+        $targetMatch = ($jenisRow['target_kategori'] === 'semua' || $jenisRow['target_kategori'] === $kategoriSlug);
+        $fallbackActive = $targetMatch && ((int)$jenisRow['is_default_aktif'] === 1);
+        $fallbackNominal = (float)$jenisRow['nominal_default'];
+
+        if (empty($aturanIndex[$jid])) {
+            return ['nominal' => $fallbackNominal, 'is_active' => $fallbackActive, 'source' => 'global'];
+        }
+
+        $jpLabel = strtolower(self::normalizeJenisPegawaiLabel($peg, $kategoriSlug));
+        $jabLabel = strtolower(trim((string)($peg['jabatan_efektif'] ?? ($peg['jabatan'] ?? ''))));
+
+        $candidates = [];
+        if ($jpLabel !== '' && $jabLabel !== '') $candidates[] = [$jpLabel, $jabLabel];
+        if ($jabLabel !== '')                    $candidates[] = ['semua', $jabLabel];
+        if ($jpLabel !== '')                     $candidates[] = [$jpLabel, ''];
+        $candidates[] = ['semua', ''];
+
+        foreach ($candidates as [$cJp, $cJab]) {
+            if (isset($aturanIndex[$jid][$cJp][$cJab])) {
+                $rule = $aturanIndex[$jid][$cJp][$cJab];
+                return [
+                    'nominal'   => (float)$rule['nominal'],
+                    'is_active' => ((int)$rule['is_active'] === 1),
+                    'source'    => ($cJab !== '' ? 'jabatan' : 'jenis_pegawai'),
+                ];
+            }
+        }
+
+        return ['nominal' => $fallbackNominal, 'is_active' => $fallbackActive, 'source' => 'global'];
     }
 
     public static function parseRupiahInput(mixed $raw): float
@@ -386,16 +613,28 @@ class PenggajianModel
     {
         self::init();
         $peg = self::db()->find("
-            SELECT id, nama, gelar, niy, jabatan, jenis_pegawai,
-                   COALESCE(NULLIF(TRIM(unit_tugas), ''), 'Yayasan') AS unit_tugas_efektif
-            FROM `pegawai` WHERE id = ? LIMIT 1
+            SELECT p.id, p.nama, p.gelar, p.niy, p.jabatan, p.jenis_pegawai,
+                   COALESCE(NULLIF(TRIM(p.jabatan), ''), pen.jabatan_nama, '') AS jabatan_efektif,
+                   COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
+                   COALESCE(NULLIF(TRIM(p.unit_tugas), ''), NULLIF(TRIM(pen.unit_nama), ''), 'Yayasan') AS unit_tugas_efektif
+            FROM `pegawai` p
+            LEFT JOIN (
+                SELECT pp.pegawai_id, MAX(mj.nama) AS jabatan_nama, MAX(mj.kategori) AS jabatan_kategori, MAX(mu.nama) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
+            WHERE p.id = ? LIMIT 1
         ", [$pegawaiId]);
         if (!$peg) {
             return [];
         }
 
         $kat = self::classifyPegawaiKategori($peg);
+        $jenisPegawaiLabel = self::normalizeJenisPegawaiLabel($peg, $kat);
         $jenisList = self::getJenisList(true);
+        $aturanIndex = self::buildDefaultAturanIndex();
         $savedRows = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen` WHERE pegawai_id = ?", [$pegawaiId]);
         $savedMap = [];
         foreach ($savedRows as $sr) {
@@ -406,13 +645,9 @@ class PenggajianModel
         foreach ($jenisList as $j) {
             $jid = (int)$j['id'];
             $hasCustom = isset($savedMap[$jid]);
-            $targetMatch = ($j['target_kategori'] === 'semua' || $j['target_kategori'] === $kat);
-            $isActive = $hasCustom
-                ? ((int)$savedMap[$jid]['is_active'] === 1)
-                : ($targetMatch && (int)$j['is_default_aktif'] === 1);
-            $nominal = $hasCustom
-                ? (float)$savedMap[$jid]['nominal']
-                : (float)$j['nominal_default'];
+            $defRule = self::resolveDefaultKomponenForPegawai($peg, $kat, $j, $aturanIndex);
+            $isActive = $hasCustom ? ((int)$savedMap[$jid]['is_active'] === 1) : $defRule['is_active'];
+            $nominal = $hasCustom ? (float)$savedMap[$jid]['nominal'] : $defRule['nominal'];
 
             $items[] = [
                 'jenis_gaji_id'    => $jid,
@@ -421,7 +656,8 @@ class PenggajianModel
                 'kategori'         => $j['kategori'],
                 'basis_hitung'     => $j['basis_hitung'],
                 'target_kategori'  => $j['target_kategori'],
-                'nominal_default'  => (float)$j['nominal_default'],
+                'nominal_default'  => $defRule['nominal'],
+                'default_source'   => $defRule['source'],
                 'nominal'          => $nominal,
                 'is_active'        => $isActive,
                 'is_custom'        => $hasCustom,
@@ -430,9 +666,10 @@ class PenggajianModel
         }
 
         return [
-            'pegawai'  => $peg,
-            'kategori' => $kat,
-            'items'    => $items,
+            'pegawai'       => $peg,
+            'jenis_pegawai' => $jenisPegawaiLabel,
+            'kategori'      => $kat,
+            'items'         => $items,
         ];
     }
 
@@ -487,6 +724,7 @@ class PenggajianModel
                VALUES (?, ?, ?, ?, ?)";
         $stmt = $pdo->prepare($sql);
 
+        $aturanIndex = self::buildDefaultAturanIndex();
         $affectedPegawai = 0;
         foreach ($pegList as $peg) {
             $pid = (int)$peg['id'];
@@ -495,9 +733,8 @@ class PenggajianModel
                 continue;
             }
             foreach ($jenisList as $j) {
-                $targetMatch = ($j['target_kategori'] === 'semua' || $j['target_kategori'] === $kat);
-                $isAct = ($targetMatch && (int)$j['is_default_aktif'] === 1) ? 1 : 0;
-                $stmt->execute([$pid, (int)$j['id'], (float)$j['nominal_default'], $isAct, $userId ?: null]);
+                $defRule = self::resolveDefaultKomponenForPegawai($peg, $kat, $j, $aturanIndex);
+                $stmt->execute([$pid, (int)$j['id'], $defRule['nominal'], $defRule['is_active'] ? 1 : 0, $userId ?: null]);
             }
             $affectedPegawai++;
         }
@@ -509,6 +746,7 @@ class PenggajianModel
         self::init();
         $pegList = self::getPegawaiActiveList($unit, $search);
         $jenisList = self::getJenisList(true);
+        $aturanIndex = self::buildDefaultAturanIndex();
 
         $guruIdsWithJurnal = [];
         try {
@@ -535,17 +773,19 @@ class PenggajianModel
             $tetapPendapatan = 0.0;
             $tetapPotongan = 0.0;
             $activeKomponenCount = 0;
+            $hasRuleMatch = false;
 
             foreach ($jenisList as $j) {
                 $jid = (int)$j['id'];
-                $targetMatch = ($j['target_kategori'] === 'semua' || $j['target_kategori'] === $kat);
-                $isAct = isset($pegSaved[$jid])
-                    ? ((int)$pegSaved[$jid]['is_active'] === 1)
-                    : ($targetMatch && (int)$j['is_default_aktif'] === 1);
+                $defRule = self::resolveDefaultKomponenForPegawai($peg, $kat, $j, $aturanIndex);
+                if ($defRule['source'] !== 'global') {
+                    $hasRuleMatch = true;
+                }
+                $isAct = isset($pegSaved[$jid]) ? ((int)$pegSaved[$jid]['is_active'] === 1) : $defRule['is_active'];
                 if (!$isAct) continue;
 
                 $activeKomponenCount++;
-                $nom = isset($pegSaved[$jid]) ? (float)$pegSaved[$jid]['nominal'] : (float)$j['nominal_default'];
+                $nom = isset($pegSaved[$jid]) ? (float)$pegSaved[$jid]['nominal'] : $defRule['nominal'];
                 if ($j['basis_hitung'] === 'tetap') {
                     if ($j['kategori'] === 'potongan') {
                         $tetapPotongan += $nom;
@@ -557,14 +797,17 @@ class PenggajianModel
 
             $gelar = trim((string)($peg['gelar'] ?? ''));
             $namaFull = trim($peg['nama'] . ($gelar !== '' && stripos($peg['nama'], $gelar) === false ? ', ' . $gelar : ''));
+            $jabEff = trim((string)($peg['jabatan_efektif'] ?? ($peg['jabatan'] ?? '')));
             $result[] = [
                 'pegawai_id'           => $pid,
                 'nama'                 => $namaFull,
                 'niy'                  => $peg['niy'] ?: '-',
-                'jabatan'              => $peg['jabatan'] ?: ($kat === 'guru' ? 'Guru' : 'Staff / Support System'),
+                'jabatan'              => $jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'),
+                'jenis_pegawai'        => self::normalizeJenisPegawaiLabel($peg, $kat),
                 'unit_tugas'           => $peg['unit_tugas_efektif'] ?: 'Yayasan',
                 'kategori'             => $kat,
                 'has_custom'           => $hasCustom,
+                'has_rule_match'       => $hasRuleMatch,
                 'active_count'         => $activeKomponenCount,
                 'estimasi_tetap_bersih'=> $tetapPendapatan - $tetapPotongan,
                 'tetap_pendapatan'     => $tetapPendapatan,
@@ -658,14 +901,15 @@ class PenggajianModel
     }
 
     /**
-     * Hitung komponen gaji pegawai dari statistik absen + jurnal sesuai referensi pegawai/default
+     * Hitung komponen gaji pegawai dari statistik absen + jurnal sesuai referensi pegawai / aturan jenis+jabatan / default global
      */
     private static function computePegawaiRincian(
-        int $pegawaiId,
+        array $peg,
         string $kategoriPegawai,
         array $stats,
         array $jenisList,
         array $savedMap,
+        array $aturanIndex = [],
         float $penyesuaian = 0.0
     ): array {
         $items = [];
@@ -676,19 +920,17 @@ class PenggajianModel
             $jid = (int)$j['id'];
             $targetMatch = ($j['target_kategori'] === 'semua' || $j['target_kategori'] === $kategoriPegawai);
             $hasCustom = isset($savedMap[$jid]);
-            $isActive = $hasCustom
-                ? ((int)$savedMap[$jid]['is_active'] === 1)
-                : ($targetMatch && (int)$j['is_default_aktif'] === 1);
+            $defRule = self::resolveDefaultKomponenForPegawai($peg, $kategoriPegawai, $j, $aturanIndex);
 
+            $isActive = $hasCustom ? ((int)$savedMap[$jid]['is_active'] === 1) : $defRule['is_active'];
             if (!$isActive) {
                 continue;
             }
-            // Hindari komponen khusus guru ikut terhitung di staff (kecuali admin sengaja aktifkan manual)
-            if (!$hasCustom && !$targetMatch) {
+            if (!$hasCustom && !$targetMatch && $defRule['source'] === 'global') {
                 continue;
             }
 
-            $tarif = $hasCustom ? (float)$savedMap[$jid]['nominal'] : (float)$j['nominal_default'];
+            $tarif = $hasCustom ? (float)$savedMap[$jid]['nominal'] : $defRule['nominal'];
             $basis = $j['basis_hitung'];
             $qty = match ($basis) {
                 'tetap'           => 1,
@@ -698,6 +940,7 @@ class PenggajianModel
                 'per_alpa'        => (int)($stats['alpa'] ?? 0),
                 'per_jp_guru'     => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_jp'] ?? 0) : 0,
                 'per_sesi_guru'   => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_sesi'] ?? 0) : 0,
+                'per_pic_guru'    => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_pic'] ?? 0) : 0,
                 'per_sesi_staff'  => ($kategoriPegawai === 'staff') ? (int)($stats['jurnal_staff_sesi'] ?? 0) : 0,
                 default           => 1,
             };
@@ -790,7 +1033,20 @@ class PenggajianModel
             }
         } catch (Throwable $e) {}
 
-        // 3. Tarik Data Jurnal Staff (jurnal_staff)
+        // 2b. Tarik Jumlah PIC Mengajar Guru (pegawai_penugasan_mengajar)
+        $picGuruById = [];
+        try {
+            $picRows = self::db()->findAll("
+                SELECT pegawai_id, COUNT(*) AS total_pic
+                FROM `pegawai_penugasan_mengajar`
+                GROUP BY pegawai_id
+            ");
+            foreach ($picRows as $pr) {
+                $picGuruById[(int)$pr['pegawai_id']] = (int)($pr['total_pic'] ?? 0);
+            }
+        } catch (Throwable $e) {}
+
+        // 3. Tarik Data Jurnal Support System / Staff (jurnal_staff)
         $jurnalStaffById = [];
         try {
             $jsRows = self::db()->findAll("
@@ -815,6 +1071,7 @@ class PenggajianModel
         // 4. Ambil Daftar Pegawai & Referensi Gaji
         $pegList = self::getPegawaiActiveList($unitFilter !== '' ? $unitFilter : null);
         $jenisList = self::getJenisList(true);
+        $aturanIndex = self::buildDefaultAturanIndex();
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
         $savedByPeg = [];
         foreach ($allSaved as $sr) {
@@ -832,10 +1089,10 @@ class PenggajianModel
             INSERT INTO `penggajian_detail` (
                 `grup_id`, `pegawai_id`, `nama_pegawai`, `niy`, `jabatan`, `unit_tugas`, `kategori_pegawai`,
                 `hari_kerja`, `hadir`, `hadir_tepat_waktu`, `terlambat`, `izin`, `sakit`, `cuti`, `tugas_luar`, `alpa`,
-                `jurnal_guru_sesi`, `jurnal_guru_jp`, `jurnal_staff_sesi`, `jurnal_staff_selesai`,
+                `jurnal_guru_sesi`, `jurnal_guru_pic`, `jurnal_guru_jp`, `jurnal_staff_sesi`, `jurnal_staff_selesai`,
                 `rincian_json`, `total_pendapatan`, `total_potongan`, `penyesuaian_lain`, `gaji_bersih`,
                 `catatan`, `status_bayar`, `paid_at`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 `nama_pegawai` = VALUES(`nama_pegawai`),
                 `niy` = VALUES(`niy`),
@@ -852,6 +1109,7 @@ class PenggajianModel
                 `tugas_luar` = VALUES(`tugas_luar`),
                 `alpa` = VALUES(`alpa`),
                 `jurnal_guru_sesi` = VALUES(`jurnal_guru_sesi`),
+                `jurnal_guru_pic` = VALUES(`jurnal_guru_pic`),
                 `jurnal_guru_jp` = VALUES(`jurnal_guru_jp`),
                 `jurnal_staff_sesi` = VALUES(`jurnal_staff_sesi`),
                 `jurnal_staff_selesai` = VALUES(`jurnal_staff_selesai`),
@@ -878,8 +1136,9 @@ class PenggajianModel
             $jg = $jurnalGuruById[$pid] ?? ($jurnalGuruByName[$namaPlainKey] ?? ['sesi' => 0, 'jp' => 0]);
             $js = $jurnalStaffById[$pid] ?? ['sesi' => 0, 'selesai' => 0];
 
-            // Pastikan terpisah jelas: jurnal guru hanya diisi untuk kategori guru, jurnal staff untuk kategori staff
+            // Pastikan terpisah jelas: jurnal guru hanya diisi untuk kategori guru, jurnal staff untuk kategori support system
             $jgSesi = ($kat === 'guru') ? (int)$jg['sesi'] : 0;
+            $jgPic  = ($kat === 'guru') ? (int)($picGuruById[$pid] ?? ($jgSesi > 0 ? 1 : 0)) : 0;
             $jgJp   = ($kat === 'guru') ? (int)$jg['jp'] : 0;
             $jsSesi = ($kat === 'staff') ? (int)$js['sesi'] : 0;
             $jsSelesai = ($kat === 'staff') ? (int)$js['selesai'] : 0;
@@ -895,6 +1154,7 @@ class PenggajianModel
                 'tugas_luar'           => (int)($ab['tugas'] ?? 0),
                 'alpa'                 => (int)($ab['alpa'] ?? 0),
                 'jurnal_guru_sesi'     => $jgSesi,
+                'jurnal_guru_pic'      => $jgPic,
                 'jurnal_guru_jp'       => $jgJp,
                 'jurnal_staff_sesi'    => $jsSesi,
                 'jurnal_staff_selesai' => $jsSelesai,
@@ -902,17 +1162,18 @@ class PenggajianModel
 
             $ex = $existingMap[$pid] ?? null;
             $penyesuaian = $ex ? (float)$ex['penyesuaian_lain'] : 0.0;
-            $calc = self::computePegawaiRincian($pid, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $penyesuaian);
+            $calc = self::computePegawaiRincian($peg, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, $penyesuaian);
 
             $gelar = trim((string)($peg['gelar'] ?? ''));
             $namaFull = trim($peg['nama'] . ($gelar !== '' && stripos($peg['nama'], $gelar) === false ? ', ' . $gelar : ''));
+            $jabEff = trim((string)($peg['jabatan_efektif'] ?? ($peg['jabatan'] ?? '')));
 
             $stmtUpsert->execute([
                 $grupId,
                 $pid,
                 $namaFull,
                 $peg['niy'] ?: null,
-                $peg['jabatan'] ?: ($kat === 'guru' ? 'Guru' : 'Staff / Support System'),
+                $jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'),
                 $peg['unit_tugas_efektif'] ?: 'Yayasan',
                 $kat,
                 $stats['hari_kerja'],
@@ -925,6 +1186,7 @@ class PenggajianModel
                 $stats['tugas_luar'],
                 $stats['alpa'],
                 $jgSesi,
+                $jgPic,
                 $jgJp,
                 $jsSesi,
                 $jsSelesai,
@@ -957,6 +1219,11 @@ class PenggajianModel
         self::init();
         $rows = self::db()->findAll("SELECT * FROM `penggajian_detail` WHERE grup_id = ?", [$grupId]);
         $jenisList = self::getJenisList(true);
+        $aturanIndex = self::buildDefaultAturanIndex();
+        $pegMap = [];
+        foreach (self::getPegawaiActiveList() as $p) {
+            $pegMap[(int)$p['id']] = $p;
+        }
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
         $savedByPeg = [];
         foreach ($allSaved as $sr) {
@@ -972,7 +1239,8 @@ class PenggajianModel
         $updated = 0;
         foreach ($rows as $r) {
             $pid = (int)$r['pegawai_id'];
-            $calc = self::computePegawaiRincian($pid, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], (float)$r['penyesuaian_lain']);
+            $peg = $pegMap[$pid] ?? ['id' => $pid, 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System'];
+            $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain']);
             $upd->execute([
                 json_encode($calc['rincian'], JSON_UNESCAPED_UNICODE),
                 $calc['total_pendapatan'],

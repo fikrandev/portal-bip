@@ -39,8 +39,11 @@ class PenggajianController
             ? PenggajianModel::getDetailListForGrup($selectedGrupId, $dataFilters)
             : [];
 
-        // Referensi Tab: Jenis Gaji Default & Pengaturan Gaji Per Pegawai
+        // Referensi Tab: Jenis Gaji Default, Aturan Default Jenis/Jabatan & Pengaturan Gaji Per Pegawai
         $jenisList = PenggajianModel::getJenisList(false);
+        $jenisPegawaiOptions = PenggajianModel::getJenisPegawaiOptions();
+        $jabatanOptions = PenggajianModel::getJabatanList();
+        $defaultAturanList = ($activeTab === 'referensi') ? PenggajianModel::getDefaultAturanList() : [];
         $refFilters = [
             'unit_nama' => trim((string)($_GET['ref_unit'] ?? '')),
             'kategori'  => trim((string)($_GET['ref_kategori'] ?? 'semua')),
@@ -102,7 +105,7 @@ class PenggajianController
             $msg = 'Grup penggajian berhasil dibuat.';
             if ($autoPull && $grupId > 0) {
                 $res = PenggajianModel::pullAbsenAndJurnalIntoGrup($grupId);
-                $msg .= " Data absen & jurnal berhasil ditarik ({$res['total']} pegawai: {$res['guru']} Guru, {$res['staff']} Staff).";
+                $msg .= " Data absen & jurnal berhasil ditarik ({$res['total']} pegawai: {$res['guru']} Guru, {$res['staff']} Support System).";
             }
             Response::redirect($redirectBase . '&grup_id=' . $grupId, $msg, 'success');
         } catch (Throwable $e) {
@@ -122,7 +125,7 @@ class PenggajianController
             $res = PenggajianModel::pullAbsenAndJurnalIntoGrup($grupId);
             Response::redirect(
                 $redirect,
-                "Berhasil tarik data Absen & Jurnal ({$res['total']} pegawai: {$res['guru']} Guru dari Jurnal Guru, {$res['staff']} Staff dari Jurnal Staff) & menghitung gaji.",
+                "Berhasil tarik data Absen & Jurnal ({$res['total']} pegawai: {$res['guru']} Guru dari Jurnal Guru, {$res['staff']} Support System dari Jurnal Staff) & menghitung gaji.",
                 'success'
             );
         } catch (Throwable $e) {
@@ -226,6 +229,31 @@ class PenggajianController
         Response::redirect($redirect, 'ID komponen tidak valid.', 'error');
     }
 
+    public static function storeDefaultAturan(): void
+    {
+        CSRF::validate();
+        $redirect = url('penggajian?tab=referensi');
+        try {
+            $id = !empty($_POST['id']) ? (int)$_POST['id'] : null;
+            PenggajianModel::saveDefaultAturan($_POST, $id);
+            Response::redirect($redirect, 'Aturan gaji default berdasarkan Jenis Pegawai / Jabatan berhasil disimpan.', 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan aturan default: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function deleteDefaultAturan(): void
+    {
+        CSRF::validate();
+        $id = (int)($_POST['id'] ?? 0);
+        $redirect = url('penggajian?tab=referensi');
+        if ($id > 0) {
+            PenggajianModel::deleteDefaultAturan($id);
+            Response::redirect($redirect, 'Aturan default berhasil dihapus.', 'success');
+        }
+        Response::redirect($redirect, 'ID aturan tidak valid.', 'error');
+    }
+
     public static function apiPegawaiKomponen(int $pegawaiId): void
     {
         header('Content-Type: application/json; charset=utf-8');
@@ -323,9 +351,9 @@ class PenggajianController
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
-            'No', 'Nama Pegawai', 'NIY', 'Jabatan', 'Unit', 'Kategori',
+            'No', 'Nama Pegawai', 'NIY', 'Jabatan', 'Unit', 'Jenis Pegawai',
             'Hari Kerja', 'Hadir', 'Tepat Waktu', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Alpa',
-            'Jurnal Guru (Sesi)', 'Jurnal Guru (JP)', 'Jurnal Staff (Sesi)', 'Jurnal Staff (Selesai)',
+            'Jurnal Guru (Sesi PIC)', 'Jurnal Guru (Kelas/Mapel PIC)', 'Jurnal Guru (JP)', 'Jurnal Support System (Sesi)', 'Jurnal Support System (Selesai)',
             'Total Pendapatan', 'Total Potongan', 'Penyesuaian', 'Gaji Bersih', 'Status Bayar'
         ]);
         foreach ($rows as $idx => $r) {
@@ -335,7 +363,7 @@ class PenggajianController
                 $r['niy'] ?: '-',
                 $r['jabatan'] ?: '-',
                 $r['unit_tugas'] ?: '-',
-                strtoupper($r['kategori_pegawai']),
+                $r['kategori_pegawai'] === 'guru' ? 'GURU' : 'SUPPORT SYSTEM',
                 $r['hari_kerja'],
                 $r['hadir'],
                 $r['hadir_tepat_waktu'],
@@ -345,6 +373,7 @@ class PenggajianController
                 $r['cuti'],
                 $r['alpa'],
                 $r['jurnal_guru_sesi'],
+                $r['jurnal_guru_pic'] ?? 0,
                 $r['jurnal_guru_jp'],
                 $r['jurnal_staff_sesi'],
                 $r['jurnal_staff_selesai'],
