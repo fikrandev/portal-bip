@@ -374,19 +374,33 @@ class PenggajianModel
         $where = ["p.is_active = 1"];
         $params = [];
 
-        $unitExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), NULLIF(TRIM(pen.unit_nama), ''), 'Yayasan')";
+        $colPUnit   = "NULLIF(TRIM(CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
+        $colPenUnit = "NULLIF(TRIM(CONVERT(pen.unit_nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
+        $unitExpr   = "COALESCE({$colPUnit}, {$colPenUnit}, (_utf8mb4'Yayasan' COLLATE utf8mb4_unicode_ci))";
+        $paramExpr  = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+
         if ($unitFilter !== null && $unitFilter !== '') {
-            $where[] = "LOWER({$unitExpr}) = LOWER(?)";
+            $where[] = "LOWER({$unitExpr}) = LOWER({$paramExpr})";
             $params[] = trim($unitFilter);
         }
         if ($search !== null && trim($search) !== '') {
             $like = '%' . trim($search) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR pen.jabatan_nama LIKE ? OR {$unitExpr} LIKE ?)";
+            $where[] = "(
+                CONVERT(p.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(p.niy USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(pen.jabatan_nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR {$unitExpr} LIKE {$paramExpr}
+            )";
             array_push($params, $like, $like, $like, $like, $like);
         }
         $sql = "
             SELECT p.id, p.nama, p.gelar, p.niy, p.jabatan, p.jenis_pegawai, p.status_kerja,
-                   COALESCE(NULLIF(TRIM(p.jabatan), ''), pen.jabatan_nama, '') AS jabatan_efektif,
+                   COALESCE(
+                       NULLIF(TRIM(CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       CONVERT(pen.jabatan_nama USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                       (_utf8mb4'' COLLATE utf8mb4_unicode_ci)
+                   ) AS jabatan_efektif,
                    COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
                    {$unitExpr} AS unit_tugas_efektif
             FROM `pegawai` p
@@ -1299,12 +1313,18 @@ class PenggajianModel
             $params[] = $filters['kategori'];
         }
         if (!empty($filters['unit_nama'])) {
-            $where[] = "LOWER(d.unit_tugas) = LOWER(?)";
+            $where[] = "LOWER(CONVERT(d.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci) = LOWER(CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci)";
             $params[] = trim((string)$filters['unit_nama']);
         }
         if (!empty($filters['search'])) {
             $like = '%' . trim((string)$filters['search']) . '%';
-            $where[] = "(d.nama_pegawai LIKE ? OR d.niy LIKE ? OR d.jabatan LIKE ? OR d.unit_tugas LIKE ?)";
+            $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+            $where[] = "(
+                CONVERT(d.nama_pegawai USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(d.niy USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(d.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(d.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+            )";
             array_push($params, $like, $like, $like, $like);
         }
 
