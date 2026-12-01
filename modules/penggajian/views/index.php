@@ -298,13 +298,19 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                 <option value="dibayar" <?= $selectedGrup['status'] === 'dibayar' ? 'selected' : '' ?>>Status: Dibayar</option>
                             </select>
                         </form>
-                        <form method="POST" action="<?= url('penggajian/grup/delete') ?>" onsubmit="return confirm('Hapus seluruh grup penggajian ini beserta datanya?')" class="inline">
-                            <?= CSRF::field() ?>
-                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
-                            <button type="submit" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
-                                Hapus
-                            </button>
-                        </form>
+                        <?php if (($selectedGrup['status'] ?? 'draft') === 'draft'): ?>
+                            <form method="POST" action="<?= url('penggajian/grup/delete') ?>" onsubmit="return confirm('Hapus seluruh grup penggajian ini beserta datanya?')" class="inline">
+                                <?= CSRF::field() ?>
+                                <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                                <button type="submit" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+                                    Hapus
+                                </button>
+                            </form>
+                        <?php else: ?>
+                            <span class="px-3 py-2 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-xs font-bold" title="Grup yang sudah Final/Dibayar tidak dapat dihapus">
+                                🔒 Terkunci (<?= e(ucfirst($selectedGrup['status'])) ?>)
+                            </span>
+                        <?php endif; ?>
                     </div>
                 </div>
 

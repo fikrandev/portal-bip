@@ -167,8 +167,12 @@ class PenggajianController
         $grupId = (int)($_POST['grup_id'] ?? 0);
         $redirect = url('penggajian?tab=data');
         if ($grupId > 0) {
-            PenggajianModel::deleteGrup($grupId);
-            Response::redirect($redirect, 'Grup penggajian berhasil dihapus.', 'success');
+            try {
+                PenggajianModel::deleteGrup($grupId);
+                Response::redirect($redirect, 'Grup penggajian berhasil dihapus.', 'success');
+            } catch (Throwable $e) {
+                Response::redirect($redirect . '&grup_id=' . $grupId, $e->getMessage(), 'error');
+            }
         }
         Response::redirect($redirect, 'ID grup tidak valid.', 'error');
     }

@@ -895,6 +895,13 @@ class PenggajianModel
     public static function deleteGrup(int $grupId): bool
     {
         self::init();
+        $grup = self::getGrupById($grupId);
+        if (!$grup) {
+            return false;
+        }
+        if (($grup['status'] ?? 'draft') !== 'draft') {
+            throw new RuntimeException('Grup penggajian berstatus ' . strtoupper($grup['status']) . ' tidak dapat dihapus.');
+        }
         self::db()->query("DELETE FROM `penggajian_detail` WHERE grup_id = ?", [$grupId]);
         self::db()->query("DELETE FROM `penggajian_grup` WHERE id = ?", [$grupId]);
         return true;
