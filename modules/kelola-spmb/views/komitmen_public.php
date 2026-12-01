@@ -394,9 +394,12 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
         }
 
         .sig-image-box img {
+            width: auto;
+            height: auto;
             max-width: 100%;
             max-height: 100%;
             object-fit: contain;
+            display: block;
         }
 
         .sig-badge-secured {
@@ -522,6 +525,10 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
             border-radius: 12px;
             height: 180px;
             touch-action: none;
+            overscroll-behavior: contain;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
             cursor: crosshair;
             overflow: hidden;
         }
@@ -537,6 +544,11 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
             left: 0;
             width: 100%;
             height: 100%;
+            display: block;
+            touch-action: none;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
         }
 
         .canvas-placeholder-hint {
@@ -1054,69 +1066,167 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
                 this.tag = document.getElementById(tagId);
                 this.container = document.getElementById(containerId);
                 this.ctx = this.canvas.getContext('2d');
-                
+
                 this.isDrawing = false;
                 this.hasDrawn = false;
+                this.activePointerId = null;
                 this.lastX = 0;
                 this.lastY = 0;
+                this.cssWidth = 0;
+                this.cssHeight = 0;
+                this.strokes = [];
+                this.currentStroke = null;
+                this._resizeTimer = null;
 
                 this.initCanvasSize();
                 this.bindEvents();
-
-                window.addEventListener('resize', () => {
-                    // Simpan gambar lama sebelum resize
-                    const temp = this.canvas.toDataURL();
-                    this.initCanvasSize();
-                    if (this.hasDrawn) {
-                        const img = new Image();
-                        img.onload = () => this.ctx.drawImage(img, 0, 0);
-                        img.src = temp;
-                    }
-                });
+                this.bindResizeGuard();
             }
 
             initCanvasSize() {
                 const rect = this.container.getBoundingClientRect();
-                const dpr = window.devicePixelRatio || 1;
-                
-                this.canvas.width = rect.width * dpr;
-                this.canvas.height = rect.height * dpr;
-                
-                this.ctx.scale(dpr, dpr);
-                this.ctx.lineWidth = 2.4;
-                this.ctx.lineCap = 'round';
-                this.ctx.lineJoin = 'round';
-                this.ctx.strokeStyle = '#0f172a'; // Tinta pena biru tua/hitam pekat
+                const width = Math.max(Math.round(rect.width), 240);
+                const height = Math.max(Math.round(rect.height), 140);
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+                this.cssWidth = width;
+                this.cssHeight = height;
+
+                this.canvas.width = Math.round(width * dpr);
+                this.canvas.height = Math.round(height * dpr);
+
+                // Gunakan setTransform agar skala DPR tidak menumpuk di iOS Safari
+                this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                this.applyInkStyle(this.ctx, 2.4);
+            }
+
+            applyInkStyle(ctx, lineWidth) {
+                ctx.lineWidth = lineWidth;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.strokeStyle = '#0f172a';
+                ctx.fillStyle = '#0f172a';
+            }
+
+            bindResizeGuard() {
+                const handleResize = () => {
+                    const rect = this.container.getBoundingClientRect();
+                    const newWidth = Math.round(rect.width);
+                    // Abaikan resize tinggi semata akibat address bar / keyboard iOS Safari
+                    if (newWidth > 0 && Math.abs(newWidth - this.cssWidth) > 2) {
+                        this.initCanvasSize();
+                        this.redrawStrokes();
+                    }
+                };
+
+                window.addEventListener('resize', handleResize);
+                window.addEventListener('orientationchange', () => {
+                    clearTimeout(this._resizeTimer);
+                    this._resizeTimer = setTimeout(handleResize, 180);
+                });
             }
 
             bindEvents() {
-                // Pointer Events (Support touch & mouse simultaneously)
-                this.canvas.addEventListener('pointerdown', (e) => this.start(e));
-                this.canvas.addEventListener('pointermove', (e) => this.draw(e));
-                this.canvas.addEventListener('pointerup', () => this.stop());
-                this.canvas.addEventListener('pointerleave', () => this.stop());
-                this.canvas.addEventListener('pointercancel', () => this.stop());
+                // Cegah iOS Safari / WhatsApp in-app WebView melakukan scroll saat jari menggambar di kanvas
+                const preventTouchScroll = (e) => {
+                    if (e.cancelable) e.preventDefault();
+                };
+                this.canvas.addEventListener('touchstart', preventTouchScroll, { passive: false });
+                this.canvas.addEventListener('touchmove', preventTouchScroll, { passive: false });
+
+                if ('PointerEvent' in window) {
+                    this.canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+                    this.canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
+                    this.canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
+                    this.canvas.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+                    this.canvas.addEventListener('lostpointercapture', (e) => this.onPointerUp(e));
+                } else {
+                    // Fallback browser lama tanpa PointerEvent
+                    this.canvas.addEventListener('mousedown', (e) => this.startStroke(this.getPointFromClient(e.clientX, e.clientY)));
+                    this.canvas.addEventListener('mousemove', (e) => { if (this.isDrawing) this.appendPoint(this.getPointFromClient(e.clientX, e.clientY)); });
+                    window.addEventListener('mouseup', () => this.finishStroke());
+
+                    this.canvas.addEventListener('touchstart', (e) => {
+                        if (e.touches.length === 1) {
+                            this.startStroke(this.getPointFromClient(e.touches[0].clientX, e.touches[0].clientY));
+                        }
+                    }, { passive: false });
+                    this.canvas.addEventListener('touchmove', (e) => {
+                        if (this.isDrawing && e.touches.length === 1) {
+                            this.appendPoint(this.getPointFromClient(e.touches[0].clientX, e.touches[0].clientY));
+                        }
+                    }, { passive: false });
+                    this.canvas.addEventListener('touchend', () => this.finishStroke());
+                    this.canvas.addEventListener('touchcancel', () => this.finishStroke());
+                }
             }
 
-            getPos(e) {
+            onPointerDown(e) {
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                // Abaikan sentuhan jari kedua agar tidak menarik garis lurus liar di iPhone
+                if (this.activePointerId !== null) return;
+                if (e.cancelable) e.preventDefault();
+
+                this.activePointerId = e.pointerId;
+                try {
+                    if (this.canvas.setPointerCapture) {
+                        this.canvas.setPointerCapture(e.pointerId);
+                    }
+                } catch (_) {}
+
+                this.startStroke(this.getPointFromClient(e.clientX, e.clientY));
+            }
+
+            onPointerMove(e) {
+                if (!this.isDrawing || e.pointerId !== this.activePointerId) return;
+                if (e.cancelable) e.preventDefault();
+
+                const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+                const list = (events && events.length > 0) ? events : [e];
+                for (let i = 0; i < list.length; i++) {
+                    this.appendPoint(this.getPointFromClient(list[i].clientX, list[i].clientY));
+                }
+            }
+
+            onPointerUp(e) {
+                if (this.activePointerId !== null && e.pointerId !== undefined && e.pointerId !== this.activePointerId) {
+                    return;
+                }
+                if (this.activePointerId !== null) {
+                    try {
+                        if (this.canvas.hasPointerCapture && this.canvas.hasPointerCapture(this.activePointerId)) {
+                            this.canvas.releasePointerCapture(this.activePointerId);
+                        }
+                    } catch (_) {}
+                }
+                this.activePointerId = null;
+                this.finishStroke();
+            }
+
+            getPointFromClient(clientX, clientY) {
                 const rect = this.canvas.getBoundingClientRect();
+                const w = rect.width || this.cssWidth || 1;
+                const h = rect.height || this.cssHeight || 1;
+                const x = Math.max(0, Math.min(w, clientX - rect.left));
+                const y = Math.max(0, Math.min(h, clientY - rect.top));
                 return {
-                    x: e.clientX - rect.left,
-                    y: e.clientY - rect.top
+                    x,
+                    y,
+                    nx: x / w,
+                    ny: y / h
                 };
             }
 
-            start(e) {
-                e.preventDefault();
+            startStroke(pos) {
                 this.isDrawing = true;
-                const pos = this.getPos(e);
                 this.lastX = pos.x;
                 this.lastY = pos.y;
-                
-                // Mulai titik
+                this.currentStroke = [{ nx: pos.nx, ny: pos.ny }];
+                this.strokes.push(this.currentStroke);
+
+                // Gambar titik awal
                 this.ctx.beginPath();
                 this.ctx.arc(pos.x, pos.y, 1.2, 0, Math.PI * 2);
-                this.ctx.fillStyle = '#0f172a';
                 this.ctx.fill();
 
                 if (!this.hasDrawn) {
@@ -1130,10 +1240,8 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
                 }
             }
 
-            draw(e) {
-                if (!this.isDrawing) return;
-                e.preventDefault();
-                const pos = this.getPos(e);
+            appendPoint(pos) {
+                if (!this.isDrawing || !this.currentStroke) return;
 
                 this.ctx.beginPath();
                 this.ctx.moveTo(this.lastX, this.lastY);
@@ -1142,15 +1250,50 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
 
                 this.lastX = pos.x;
                 this.lastY = pos.y;
+                this.currentStroke.push({ nx: pos.nx, ny: pos.ny });
             }
 
-            stop() {
+            finishStroke() {
                 this.isDrawing = false;
+                this.currentStroke = null;
+            }
+
+            renderStrokesToContext(ctx, width, height, lineWidth) {
+                this.applyInkStyle(ctx, lineWidth);
+                for (let i = 0; i < this.strokes.length; i++) {
+                    const stroke = this.strokes[i];
+                    if (!stroke || stroke.length === 0) continue;
+
+                    if (stroke.length === 1) {
+                        const p = stroke[0];
+                        ctx.beginPath();
+                        ctx.arc(p.nx * width, p.ny * height, lineWidth * 0.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        continue;
+                    }
+
+                    ctx.beginPath();
+                    ctx.moveTo(stroke[0].nx * width, stroke[0].ny * height);
+                    for (let j = 1; j < stroke.length; j++) {
+                        ctx.lineTo(stroke[j].nx * width, stroke[j].ny * height);
+                    }
+                    ctx.stroke();
+                }
+            }
+
+            redrawStrokes() {
+                this.ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
+                if (this.strokes.length > 0) {
+                    this.renderStrokesToContext(this.ctx, this.cssWidth, this.cssHeight, 2.4);
+                }
             }
 
             clear() {
-                const dpr = window.devicePixelRatio || 1;
-                this.ctx.clearRect(0, 0, this.canvas.width / dpr, this.canvas.height / dpr);
+                this.strokes = [];
+                this.currentStroke = null;
+                this.isDrawing = false;
+                this.activePointerId = null;
+                this.ctx.clearRect(0, 0, this.cssWidth, this.cssHeight);
                 this.hasDrawn = false;
                 if (this.hint) this.hint.style.opacity = '1';
                 if (this.container) this.container.classList.remove('has-drawn');
@@ -1161,11 +1304,18 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
             }
 
             isEmpty() {
-                return !this.hasDrawn;
+                return !this.hasDrawn || this.strokes.length === 0;
             }
 
             toDataURL() {
-                return this.canvas.toDataURL('image/png');
+                if (this.isEmpty()) return '';
+                // Render ulang dari koordinat vektor ternormalisasi agar bebas dari bug DPR/resize iPhone
+                const exportCanvas = document.createElement('canvas');
+                exportCanvas.width = 600;
+                exportCanvas.height = 270;
+                const exportCtx = exportCanvas.getContext('2d');
+                this.renderStrokesToContext(exportCtx, exportCanvas.width, exportCanvas.height, 3.2);
+                return exportCanvas.toDataURL('image/png');
             }
         }
 
@@ -1204,9 +1354,17 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
                         return false;
                     }
 
+                    const dataAyah = padAyah.toDataURL();
+                    const dataIbu = padIbu.toDataURL();
+                    if (!dataAyah.startsWith('data:image/png;base64,') || !dataIbu.startsWith('data:image/png;base64,')) {
+                        e.preventDefault();
+                        alert('Gagal memproses gambar tanda tangan. Mohon ulangi penandatanganan.');
+                        return false;
+                    }
+
                     // Isi hidden inputs dengan base64 PNG
-                    document.getElementById('ttdAyahData').value = padAyah.toDataURL();
-                    document.getElementById('ttdIbuData').value = padIbu.toDataURL();
+                    document.getElementById('ttdAyahData').value = dataAyah;
+                    document.getElementById('ttdIbuData').value = dataIbu;
 
                     const btn = document.getElementById('btnSubmitTtd');
                     btn.disabled = true;

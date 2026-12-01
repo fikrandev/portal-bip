@@ -310,24 +310,26 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
 
         .sig-img-box {
             height: 90px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            line-height: 90px;
+            text-align: center;
             position: relative;
             margin-bottom: 6px;
         }
 
         .sig-img-box img {
+            width: auto;
+            height: auto;
             max-height: 85px;
             max-width: 190px;
-            object-fit: contain;
+            vertical-align: middle;
+            display: inline-block;
         }
 
         .sig-empty-line {
-            height: 70px;
-            display: flex;
-            align-items: flex-end;
-            justify-content: center;
+            display: inline-block;
+            vertical-align: bottom;
+            line-height: normal;
+            padding-top: 52px;
             color: #94a3b8;
             font-size: 8.5pt;
             font-style: italic;

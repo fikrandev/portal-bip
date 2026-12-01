@@ -83,6 +83,7 @@ class SignatureCrypto
         if (str_starts_with($encryptedPayload, 'data:image/')) {
             return [
                 'signature_data_url' => $encryptedPayload,
+                'png_base64'         => $encryptedPayload,
                 'signer_role'        => 'Orang Tua',
                 'signer_name'        => '-',
                 'signed_at'          => null,
