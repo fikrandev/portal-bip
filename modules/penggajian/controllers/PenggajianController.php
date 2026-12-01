@@ -223,12 +223,18 @@ class PenggajianController
 
     public static function deleteJenis(): void
     {
-        CSRF::validate();
-        $id = (int)($_POST['id'] ?? 0);
         $redirect = url('penggajian?tab=referensi');
+        if (!CSRF::validate()) {
+            Response::redirect($redirect, 'Token keamanan tidak valid. Silakan muat ulang halaman.', 'error');
+        }
+        $id = (int)($_POST['id'] ?? 0);
         if ($id > 0) {
-            PenggajianModel::deleteJenis($id);
-            Response::redirect($redirect, 'Jenis komponen gaji berhasil dihapus.', 'success');
+            try {
+                PenggajianModel::deleteJenis($id);
+                Response::redirect($redirect, 'Jenis komponen gaji berhasil dihapus.', 'success');
+            } catch (Throwable $e) {
+                Response::redirect($redirect, 'Gagal menghapus komponen gaji: ' . $e->getMessage(), 'error');
+            }
         }
         Response::redirect($redirect, 'ID komponen tidak valid.', 'error');
     }

@@ -182,6 +182,27 @@ class PenggajianModel
 
     private static function seedDefaultJenis(): void
     {
+        $pdo = self::db()->getConnection();
+
+        // Jalankan seed default hanya sekali saat instalasi awal,
+        // agar komponen gaji yang sengaja dihapus admin tidak muncul kembali saat refresh.
+        $alreadySeeded = false;
+        try {
+            $seedFlag = self::db()->find("SELECT setting_value FROM `settings` WHERE setting_key = 'penggajian_default_jenis_seeded' LIMIT 1");
+            if ($seedFlag && (string)($seedFlag['setting_value'] ?? '') === '1') {
+                $alreadySeeded = true;
+            }
+        } catch (Throwable $e) {
+            $cnt = (int)(self::db()->find("SELECT COUNT(*) AS c FROM `penggajian_jenis`")['c'] ?? 0);
+            if ($cnt > 0) {
+                $alreadySeeded = true;
+            }
+        }
+
+        if ($alreadySeeded) {
+            return;
+        }
+
         $defaults = [
             ['GAPOK', 'Gaji Pokok', 'pendapatan', 'tetap', 1500000, 'semua', 1, 1, 'Gaji pokok bulanan sesuai jenis pegawai / jabatan'],
             ['TUNJ_JABATAN', 'Tunjangan Jabatan', 'pendapatan', 'tetap', 300000, 'semua', 1, 2, 'Tunjangan jabatan / amanah pegawai'],
@@ -195,7 +216,6 @@ class PenggajianModel
             ['POT_LAIN', 'Potongan Lainnya', 'potongan', 'tetap', 0, 'semua', 1, 10, 'Potongan koperasi / infaq / pinjaman / lainnya'],
         ];
 
-        $pdo = self::db()->getConnection();
         $stmt = $pdo->prepare("
             INSERT IGNORE INTO `penggajian_jenis`
             (`kode`, `nama`, `kategori`, `basis_hitung`, `nominal_default`, `target_kategori`, `is_default_aktif`, `urutan`, `keterangan`, `is_active`)
@@ -223,6 +243,14 @@ class PenggajianModel
         foreach ($defaults as $d) {
             $stmt->execute($d);
         }
+
+        try {
+            $pdo->prepare("
+                INSERT INTO `settings` (`setting_key`, `setting_value`)
+                VALUES ('penggajian_default_jenis_seeded', '1')
+                ON DUPLICATE KEY UPDATE `setting_value` = '1'
+            ")->execute();
+        } catch (Throwable $e) {}
     }
 
     public static function ensureModuleAndPermissions(): void
