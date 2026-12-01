@@ -117,6 +117,55 @@ class Response
     {
         unset($_SESSION['old_input']);
     }
+
+    /**
+     * Render custom Access Denied (403) error page without letting Nginx intercept the response.
+     * For non-PJAX JSON/API requests, returns JSON with HTTP 403; for browser HTML/PJAX requests,
+     * sends HTTP 200 with noindex/no-store headers so reverse proxies / Nginx never override it.
+     */
+    public static function forbidden(
+        string $message = 'Anda tidak memiliki akses ke halaman ini.',
+        ?string $backUrl = null,
+        ?string $backLabel = null
+    ): void {
+        $isPjax = !empty($_SERVER['HTTP_X_PORTAL_PJAX']);
+        $accept = strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? ''));
+        $contentType = strtolower((string)($_SERVER['CONTENT_TYPE'] ?? ''));
+        $xRequestedWith = strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+
+        $isAjaxJson = !$isPjax && (
+            ($xRequestedWith === 'xmlhttprequest' && strpos($accept, 'text/html') === false)
+            || (strpos($accept, 'application/json') !== false && strpos($accept, 'text/html') === false)
+            || strpos($contentType, 'application/json') !== false
+        );
+
+        if ($isAjaxJson) {
+            self::json([
+                'success' => false,
+                'message' => $message,
+            ], 403);
+        }
+
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+
+        if (!headers_sent()) {
+            // Gunakan status 200 untuk halaman HTML custom agar Nginx (fastcgi/proxy_intercept_errors)
+            // tidak menimpa tampilan dengan halaman default "403 Forbidden nginx"
+            http_response_code(200);
+            header('Content-Type: text/html; charset=utf-8');
+            header('X-Robots-Tag: noindex, nofollow');
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        }
+
+        $errorMessage = $message;
+        $dashboardUrl = $backUrl ?: (function_exists('url') ? url('dashboard') : '/dashboard');
+        $dashboardLabel = $backLabel ?: 'Kembali ke Dashboard';
+
+        include TEMPLATES_PATH . '/errors/403.php';
+        exit;
+    }
 }
 
 /**

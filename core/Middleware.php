@@ -42,9 +42,7 @@ class Middleware
         return function () use ($roleSlug) {
             Middleware::authRequired();
             if (!Auth::hasRole($roleSlug)) {
-                http_response_code(403);
-                include TEMPLATES_PATH . '/errors/403.php';
-                exit;
+                Response::forbidden('Peran akun Anda tidak memiliki akses ke halaman ini.');
             }
             return true;
         };
@@ -64,9 +62,7 @@ class Middleware
                 ? RBAC::hasAnyPermission($permissionSlug)
                 : RBAC::hasPermission($permissionSlug);
             if (!$allowed) {
-                http_response_code(403);
-                include TEMPLATES_PATH . '/errors/403.php';
-                exit;
+                Response::forbidden('Anda tidak memiliki izin untuk mengakses halaman ini.');
             }
             return true;
         };
@@ -90,9 +86,7 @@ class Middleware
                 ? RBAC::hasAnyPermission($permissionSlug)
                 : RBAC::hasPermission($permissionSlug);
             if (!$allowed) {
-                http_response_code(403);
-                include TEMPLATES_PATH . '/errors/403.php';
-                exit;
+                Response::forbidden('Anda tidak memiliki izin untuk mengakses halaman ini.');
             }
             return true;
         };

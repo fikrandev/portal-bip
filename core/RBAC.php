@@ -367,9 +367,7 @@ class RBAC
     public static function requirePermission(string $permissionSlug): void
     {
         if (!self::hasPermission($permissionSlug)) {
-            http_response_code(403);
-            include TEMPLATES_PATH . '/errors/403.php';
-            exit;
+            Response::forbidden('Anda tidak memiliki izin untuk mengakses halaman ini.');
         }
     }
 
@@ -379,9 +377,7 @@ class RBAC
     public static function requireModuleAccess(string $moduleSlug): void
     {
         if (!self::canAccessModule($moduleSlug)) {
-            http_response_code(403);
-            include TEMPLATES_PATH . '/errors/403.php';
-            exit;
+            Response::forbidden('Anda tidak memiliki akses ke modul ini.');
         }
     }
 
@@ -398,8 +394,6 @@ class RBAC
                 exit;
             }
         }
-        http_response_code(403);
-        include TEMPLATES_PATH . '/errors/403.php';
-        exit;
+        Response::forbidden('Anda tidak memiliki akses ke fitur apa pun pada modul ini.');
     }
 }

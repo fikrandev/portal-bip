@@ -70,9 +70,7 @@ class SpmbController
             }
 
             // Jika sama sekali tidak memiliki hak akses di SPMB
-            http_response_code(403);
-            include TEMPLATES_PATH . '/errors/403.php';
-            exit;
+            Response::forbidden('Anda tidak memiliki hak akses pada modul SPMB.');
         }
 
         $activeGroup = SpmbModel::getActiveGroup();

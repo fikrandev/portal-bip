@@ -215,9 +215,7 @@ class MobileSarprasAuthController
         }
 
         if (!RBAC::hasPermission('sarpras.mobile')) {
-            http_response_code(403);
-            include TEMPLATES_PATH . '/errors/403.php';
-            exit;
+            Response::forbidden('Akun Anda belum memiliki izin akses ke Mobile Sarpras.');
         }
 
         // Jika user sudah login tapi belum memiliki cookie persistent, buatkan otomatis
