@@ -1,0 +1,1050 @@
+<?php
+/**
+ * View Utama Modul Penggajian (Group Keuangan)
+ * Tabs:
+ * 1. dashboard - Ringkasan Penggajian, Unit, & Grup Terbaru
+ * 2. data      - Buat Grup Penggajian, Tarik Data Absen & Jurnal (Guru vs Staff), & Data Gaji
+ * 3. referensi - Master Jenis Gaji Default & Pengaturan Komponen Gaji Masing-Masing Pegawai
+ *
+ * @var string $activeTab
+ * @var array  $units
+ * @var array  $basisOptions
+ * @var array  $dashboardData
+ * @var array  $grupList
+ * @var ?array $selectedGrup
+ * @var int    $selectedGrupId
+ * @var array  $dataFilters
+ * @var array  $detailList
+ * @var array  $jenisList
+ * @var array  $refFilters
+ * @var array  $refPegawaiList
+ * @var array  $defaultPeriode
+ */
+
+$bulanNama = [1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'];
+$fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
+?>
+
+<div class="space-y-6">
+    <!-- Header Banner -->
+    <div class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <div class="flex flex-wrap items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Group Keuangan
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                    Integrasi Absen + Jurnal Guru &amp; Jurnal Staff
+                </span>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Modul Penggajian</h1>
+            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Kelola grup penggajian, tarik otomatis data absensi &amp; jurnal (Guru vs Staff), dan atur referensi gaji default maupun per pegawai.
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= url('penggajian?tab=dashboard') ?>"
+               class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all <?= $activeTab === 'dashboard' ? 'bg-primary-600 text-white shadow-xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700' ?>">
+                Dashboard
+            </a>
+            <a href="<?= url('penggajian?tab=data' . ($selectedGrupId > 0 ? '&grup_id=' . $selectedGrupId : '')) ?>"
+               class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all <?= $activeTab === 'data' ? 'bg-primary-600 text-white shadow-xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700' ?>">
+                Data Gaji
+            </a>
+            <a href="<?= url('penggajian?tab=referensi') ?>"
+               class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all <?= $activeTab === 'referensi' ? 'bg-primary-600 text-white shadow-xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700' ?>">
+                Referensi Gaji
+            </a>
+            <button type="button" onclick="openBuatGrupModal()"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-xs cursor-pointer">
+                <span>+ Buat Grup Gaji</span>
+            </button>
+        </div>
+    </div>
+
+    <?php if ($activeTab === 'dashboard'): ?>
+        <!-- ══════════ TAB 1: DASHBOARD PENGGAJIAN ══════════ -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs">
+                <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pegawai Aktif</span>
+                <div class="text-3xl font-extrabold text-slate-900 mt-1"><?= number_format($dashboardData['total_pegawai'] ?? 0) ?></div>
+                <p class="text-xs text-slate-500 mt-1">
+                    Guru: <strong class="text-sky-700"><?= (int)($dashboardData['total_guru'] ?? 0) ?></strong> &bull;
+                    Staff: <strong class="text-violet-700"><?= (int)($dashboardData['total_staff'] ?? 0) ?></strong>
+                </p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-emerald-200/80 shadow-xs">
+                <span class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">Total Gaji Grup Terakhir</span>
+                <div class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1 truncate">
+                    <?= $fmtRp($dashboardData['latest_grup']['total_gaji_bersih'] ?? 0) ?>
+                </div>
+                <p class="text-xs text-slate-500 mt-1 truncate">
+                    <?= !empty($dashboardData['latest_grup']) ? e($dashboardData['latest_grup']['nama_grup']) : 'Belum ada grup penggajian' ?>
+                </p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-sky-200/80 shadow-xs">
+                <span class="text-[11px] font-bold text-sky-600 uppercase tracking-wider">Grup Penggajian</span>
+                <div class="text-3xl font-extrabold text-sky-700 mt-1"><?= number_format($dashboardData['total_grup'] ?? 0) ?></div>
+                <p class="text-xs text-slate-500 mt-1">Periode payroll tersimpan</p>
+            </div>
+            <div class="bg-white rounded-2xl p-5 border border-indigo-200/80 shadow-xs">
+                <span class="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">Referensi Komponen</span>
+                <div class="text-3xl font-extrabold text-indigo-700 mt-1"><?= number_format($dashboardData['jenis_aktif_count'] ?? 0) ?></div>
+                <p class="text-xs text-slate-500 mt-1">
+                    <strong><?= (int)($dashboardData['custom_peg_count'] ?? 0) ?></strong> pegawai sudah disetel khusus
+                </p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Breakdown Guru vs Staff & Per Unit -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-extrabold text-slate-900">Ringkasan Grup Terbaru: Guru vs Staff &amp; Unit</h3>
+                    <?php if (!empty($dashboardData['latest_grup'])): ?>
+                        <a href="<?= url('penggajian?tab=data&grup_id=' . (int)$dashboardData['latest_grup']['id']) ?>"
+                           class="text-xs font-bold text-primary-600 hover:underline">Buka Detail &rarr;</a>
+                    <?php endif; ?>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="p-3.5 rounded-xl bg-sky-50 border border-sky-200">
+                        <div class="text-[11px] font-bold text-sky-700 uppercase">Kelompok Guru (Jurnal Mengajar)</div>
+                        <div class="text-lg font-extrabold text-sky-950 mt-1"><?= $fmtRp($dashboardData['by_kategori']['guru']['total'] ?? 0) ?></div>
+                        <div class="text-xs text-sky-700 mt-0.5"><?= (int)($dashboardData['by_kategori']['guru']['count'] ?? 0) ?> pegawai</div>
+                    </div>
+                    <div class="p-3.5 rounded-xl bg-violet-50 border border-violet-200">
+                        <div class="text-[11px] font-bold text-violet-700 uppercase">Kelompok Staff (Jurnal Staff)</div>
+                        <div class="text-lg font-extrabold text-violet-950 mt-1"><?= $fmtRp($dashboardData['by_kategori']['staff']['total'] ?? 0) ?></div>
+                        <div class="text-xs text-violet-700 mt-0.5"><?= (int)($dashboardData['by_kategori']['staff']['count'] ?? 0) ?> pegawai</div>
+                    </div>
+                </div>
+
+                <?php if (!empty($dashboardData['by_unit'])): ?>
+                    <div class="space-y-2 pt-2 border-t border-slate-100">
+                        <div class="text-[11px] font-bold text-slate-400 uppercase">Distribusi Per Unit</div>
+                        <?php foreach ($dashboardData['by_unit'] as $bu): ?>
+                            <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+                                <span class="font-bold text-slate-800"><?= e($bu['unit']) ?> <span class="text-slate-400 font-normal">(<?= (int)$bu['count'] ?> peg)</span></span>
+                                <span class="font-mono font-extrabold text-emerald-700"><?= $fmtRp($bu['total']) ?></span>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php else: ?>
+                    <div class="text-center py-6 text-xs text-slate-400">
+                        Belum ada data gaji yang ditarik. Klik <strong>+ Buat Grup Gaji</strong> lalu lakukan <strong>Tarik Data Absen &amp; Jurnal</strong>.
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <!-- Daftar Grup Penggajian Terbaru -->
+            <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-extrabold text-slate-900">Riwayat Grup Penggajian</h3>
+                    <a href="<?= url('penggajian?tab=data') ?>" class="text-xs font-bold text-primary-600 hover:underline">Kelola Data Gaji &rarr;</a>
+                </div>
+                <?php if (empty($dashboardData['recent_grups'])): ?>
+                    <div class="py-8 text-center space-y-2">
+                        <p class="text-xs text-slate-400">Belum ada grup penggajian dibuat.</p>
+                        <button type="button" onclick="openBuatGrupModal()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                            + Buat Grup Penggajian Pertama
+                        </button>
+                    </div>
+                <?php else: ?>
+                    <div class="divide-y divide-slate-100">
+                        <?php foreach ($dashboardData['recent_grups'] as $rg):
+                            $st = $rg['status'] ?? 'draft';
+                            $stCls = match ($st) {
+                                'dibayar' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                'final'   => 'bg-sky-50 text-sky-700 border-sky-200',
+                                default   => 'bg-amber-50 text-amber-700 border-amber-200',
+                            };
+                        ?>
+                            <div class="py-3 flex items-center justify-between gap-3 text-xs">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border <?= $stCls ?>"><?= strtoupper($st) ?></span>
+                                        <span class="font-mono text-[11px] text-slate-500 truncate"><?= e($rg['kode_grup']) ?></span>
+                                    </div>
+                                    <div class="font-bold text-slate-900 mt-1 truncate"><?= e($rg['nama_grup']) ?></div>
+                                    <div class="text-[11px] text-slate-400">
+                                        Periode <?= date('d/m/Y', strtotime($rg['periode_awal'])) ?> - <?= date('d/m/Y', strtotime($rg['periode_akhir'])) ?>
+                                        &bull; <?= (int)$rg['total_pegawai'] ?> peg
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0">
+                                    <div class="font-mono font-extrabold text-emerald-700"><?= $fmtRp($rg['total_gaji_bersih']) ?></div>
+                                    <a href="<?= url('penggajian?tab=data&grup_id=' . (int)$rg['id']) ?>" class="inline-block mt-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px]">
+                                        Buka
+                                    </a>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+
+    <?php elseif ($activeTab === 'data'): ?>
+        <!-- ══════════ TAB 2: DATA GAJI (GRUP PENGGAJIAN + TARIK ABSEN & JURNAL) ══════════ -->
+        <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-extrabold text-slate-900">1. Grup Penggajian (Periode Payroll)</h2>
+                    <p class="text-xs text-slate-500">Buat grup periode penggajian terlebih dahulu, lalu pilih grup untuk menarik data Absen Pegawai, Jurnal Guru, dan Jurnal Staff.</p>
+                </div>
+                <button type="button" onclick="openBuatGrupModal()"
+                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer">
+                    + Buat Grup Penggajian Baru
+                </button>
+            </div>
+
+            <?php if (empty($grupList)): ?>
+                <div class="p-6 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-center space-y-2">
+                    <p class="text-sm font-bold text-slate-700">Belum ada grup penggajian.</p>
+                    <p class="text-xs text-slate-500">Klik tombol <strong>+ Buat Grup Penggajian Baru</strong> untuk memulai perhitungan gaji periode bulan ini.</p>
+                </div>
+            <?php else: ?>
+                <div class="flex gap-2.5 overflow-x-auto pb-1">
+                    <?php foreach ($grupList as $gl):
+                        $isSel = ($selectedGrupId === (int)$gl['id']);
+                        $st = $gl['status'] ?? 'draft';
+                    ?>
+                        <a href="<?= url('penggajian?tab=data&grup_id=' . (int)$gl['id']) ?>"
+                           class="min-w-[240px] max-w-[280px] shrink-0 p-3.5 rounded-2xl border-2 transition-all <?= $isSel ? 'border-primary-600 bg-primary-50/50 shadow-xs' : 'border-slate-200 bg-white hover:border-slate-300' ?>">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-mono text-[10px] font-bold text-slate-500 truncate"><?= e($gl['kode_grup']) ?></span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold <?= $st === 'dibayar' ? 'bg-emerald-100 text-emerald-800' : ($st === 'final' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800') ?>">
+                                    <?= strtoupper($st) ?>
+                                </span>
+                            </div>
+                            <div class="text-xs font-extrabold text-slate-900 mt-1 truncate"><?= e($gl['nama_grup']) ?></div>
+                            <div class="text-[11px] text-slate-500 mt-0.5">
+                                <?= date('d/m/y', strtotime($gl['periode_awal'])) ?> - <?= date('d/m/y', strtotime($gl['periode_akhir'])) ?>
+                                &bull; <?= (int)$gl['total_pegawai'] ?> peg
+                            </div>
+                            <div class="text-xs font-mono font-extrabold text-emerald-700 mt-1.5"><?= $fmtRp($gl['total_gaji_bersih']) ?></div>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($selectedGrup):
+            $selId = (int)$selectedGrup['id'];
+            $sumPend = 0.0; $sumPot = 0.0; $sumNet = 0.0;
+            $cntGuru = 0; $cntStaff = 0; $totJpGuru = 0; $totSesiStaff = 0;
+            foreach ($detailList as $dl) {
+                $sumPend += (float)$dl['total_pendapatan'] + max(0, (float)$dl['penyesuaian_lain']);
+                $sumPot += (float)$dl['total_potongan'] + abs(min(0, (float)$dl['penyesuaian_lain']));
+                $sumNet += (float)$dl['gaji_bersih'];
+                if ($dl['kategori_pegawai'] === 'guru') {
+                    $cntGuru++;
+                    $totJpGuru += (int)$dl['jurnal_guru_jp'];
+                } else {
+                    $cntStaff++;
+                    $totSesiStaff += (int)$dl['jurnal_staff_sesi'];
+                }
+            }
+        ?>
+            <!-- Toolbar Tarik Data & Aksi Grup Terpilih -->
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-mono text-xs font-bold"><?= e($selectedGrup['kode_grup']) ?></span>
+                            <h3 class="text-base sm:text-lg font-extrabold text-slate-900"><?= e($selectedGrup['nama_grup']) ?></h3>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">
+                            Periode Tarik Data: <strong><?= date('d M Y', strtotime($selectedGrup['periode_awal'])) ?> s/d <?= date('d M Y', strtotime($selectedGrup['periode_akhir'])) ?></strong>
+                            &bull; Unit: <strong><?= e($selectedGrup['unit_filter'] ?: 'Semua Unit') ?></strong>
+                            &bull; Terakhir Tarik Data: <strong><?= !empty($selectedGrup['last_pulled_at']) ? date('d/m/Y H:i', strtotime($selectedGrup['last_pulled_at'])) : 'Belum Pernah' ?></strong>
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <form method="POST" action="<?= url('penggajian/grup/pull') ?>" class="inline">
+                            <?= CSRF::field() ?>
+                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                            <button type="submit"
+                                    class="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white text-xs font-bold shadow-xs cursor-pointer">
+                                ↻ Tarik Data Absen &amp; Jurnal (Guru/Staff)
+                            </button>
+                        </form>
+                        <form method="POST" action="<?= url('penggajian/grup/recalculate') ?>" class="inline">
+                            <?= CSRF::field() ?>
+                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                            <button type="submit"
+                                    class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold cursor-pointer">
+                                Hitung Ulang Referensi
+                            </button>
+                        </form>
+                        <a href="<?= url('penggajian/grup/cetak/' . $selId . '?' . http_build_query($dataFilters)) ?>" target="_blank"
+                           class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+                            Cetak Rekap
+                        </a>
+                        <a href="<?= url('penggajian/export?' . http_build_query(['grup_id' => $selId] + $dataFilters)) ?>"
+                           class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                            CSV
+                        </a>
+                        <form method="POST" action="<?= url('penggajian/grup/status') ?>" class="inline-flex items-center gap-1">
+                            <?= CSRF::field() ?>
+                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                            <select name="status" onchange="this.form.submit()" class="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-700">
+                                <option value="draft" <?= $selectedGrup['status'] === 'draft' ? 'selected' : '' ?>>Status: Draft</option>
+                                <option value="final" <?= $selectedGrup['status'] === 'final' ? 'selected' : '' ?>>Status: Final</option>
+                                <option value="dibayar" <?= $selectedGrup['status'] === 'dibayar' ? 'selected' : '' ?>>Status: Dibayar</option>
+                            </select>
+                        </form>
+                        <form method="POST" action="<?= url('penggajian/grup/delete') ?>" onsubmit="return confirm('Hapus seluruh grup penggajian ini beserta datanya?')" class="inline">
+                            <?= CSRF::field() ?>
+                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                            <button type="submit" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+                                Hapus
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Summary Strip -->
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div class="text-slate-500 font-semibold">Pegawai di Grup</div>
+                        <div class="text-base font-extrabold text-slate-900 mt-0.5"><?= count($detailList) ?> <span class="text-[11px] font-normal text-slate-500">(<?= $cntGuru ?> Guru, <?= $cntStaff ?> Staff)</span></div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-sky-50 border border-sky-200">
+                        <div class="text-sky-700 font-semibold">Total Jurnal Guru</div>
+                        <div class="text-base font-extrabold text-sky-900 mt-0.5"><?= number_format($totJpGuru) ?> JP</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-violet-50 border border-violet-200">
+                        <div class="text-violet-700 font-semibold">Total Jurnal Staff</div>
+                        <div class="text-base font-extrabold text-violet-900 mt-0.5"><?= number_format($totSesiStaff) ?> Sesi</div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                        <div class="text-rose-700 font-semibold">Total Potongan</div>
+                        <div class="text-base font-mono font-extrabold text-rose-800 mt-0.5"><?= $fmtRp($sumPot) ?></div>
+                    </div>
+                    <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <div class="text-emerald-700 font-semibold">Total Gaji Bersih</div>
+                        <div class="text-base font-mono font-extrabold text-emerald-800 mt-0.5"><?= $fmtRp($sumNet) ?></div>
+                    </div>
+                </div>
+
+                <!-- Filter Bar -->
+                <form method="GET" action="<?= url('penggajian') ?>" class="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+                    <input type="hidden" name="tab" value="data">
+                    <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                    <input type="text" name="search" value="<?= e($dataFilters['search']) ?>" placeholder="Cari nama pegawai / NIY / jabatan..."
+                           class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none focus:bg-white focus:border-primary-500">
+                    <select name="kategori" class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none">
+                        <option value="">Semua Kategori (Guru &amp; Staff)</option>
+                        <option value="guru" <?= $dataFilters['kategori'] === 'guru' ? 'selected' : '' ?>>Khusus Guru (Jurnal Guru)</option>
+                        <option value="staff" <?= $dataFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Staff (Jurnal Staff)</option>
+                    </select>
+                    <select name="unit_nama" class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium outline-none">
+                        <option value="">Semua Unit</option>
+                        <?php foreach ($units as $u): ?>
+                            <option value="<?= e($u) ?>" <?= strcasecmp($dataFilters['unit_nama'], $u) === 0 ? 'selected' : '' ?>><?= e($u) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold cursor-pointer">
+                        Filter Data Gaji
+                    </button>
+                </form>
+
+                <!-- Tabel Data Gaji -->
+                <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                                <th class="py-3 px-3 text-center w-10">No</th>
+                                <th class="py-3 px-3">Pegawai &amp; Unit</th>
+                                <th class="py-3 px-3 text-center">Kategori</th>
+                                <th class="py-3 px-3">Rekap Absen</th>
+                                <th class="py-3 px-3">Data Jurnal (Guru vs Staff)</th>
+                                <th class="py-3 px-3 text-right">Pendapatan</th>
+                                <th class="py-3 px-3 text-right">Potongan</th>
+                                <th class="py-3 px-3 text-right">Gaji Bersih</th>
+                                <th class="py-3 px-3 text-center">Bayar</th>
+                                <th class="py-3 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php if (empty($detailList)): ?>
+                                <tr>
+                                    <td colspan="10" class="py-10 text-center text-slate-400">
+                                        Belum ada data pegawai di grup ini. Klik tombol <strong>↻ Tarik Data Absen &amp; Jurnal (Guru/Staff)</strong> di atas!
+                                    </td>
+                                </tr>
+                            <?php else: foreach ($detailList as $idx => $d):
+                                $isGuru = ($d['kategori_pegawai'] === 'guru');
+                                $pendEff = (float)$d['total_pendapatan'] + max(0, (float)$d['penyesuaian_lain']);
+                                $potEff = (float)$d['total_potongan'] + abs(min(0, (float)$d['penyesuaian_lain']));
+                            ?>
+                                <tr class="hover:bg-slate-50/70">
+                                    <td class="py-3 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
+                                    <td class="py-3 px-3">
+                                        <div class="font-extrabold text-slate-900"><?= e($d['nama_pegawai']) ?></div>
+                                        <div class="text-[11px] text-slate-500">
+                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 font-semibold text-slate-700"><?= e($d['unit_tugas'] ?: '-') ?></span>
+                                            &bull; <?= e($d['jabatan'] ?: '-') ?>
+                                        </div>
+                                    </td>
+                                    <td class="py-3 px-3 text-center">
+                                        <?php if ($isGuru): ?>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">GURU</span>
+                                        <?php else: ?>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">STAFF</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <div class="font-bold text-slate-800">Hadir: <?= (int)$d['hadir'] ?> / <?= (int)$d['hari_kerja'] ?> HK</div>
+                                        <div class="text-[10px] text-slate-500">
+                                            Telat: <strong class="text-amber-700"><?= (int)$d['terlambat'] ?></strong> &bull;
+                                            I/S/C: <strong><?= (int)$d['izin'] + (int)$d['sakit'] + (int)$d['cuti'] ?></strong> &bull;
+                                            Alpa: <strong class="text-rose-700"><?= (int)$d['alpa'] ?></strong>
+                                        </div>
+                                    </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <?php if ($isGuru): ?>
+                                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 font-bold">
+                                                <span>Jurnal Guru:</span>
+                                                <span><?= (int)$d['jurnal_guru_sesi'] ?> Pertemuan / <?= (int)$d['jurnal_guru_jp'] ?> JP</span>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-900 font-bold">
+                                                <span>Jurnal Staff:</span>
+                                                <span><?= (int)$d['jurnal_staff_sesi'] ?> Sesi (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)</span>
+                                            </div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="py-3 px-3 text-right font-mono font-semibold text-slate-700 whitespace-nowrap"><?= $fmtRp($pendEff) ?></td>
+                                    <td class="py-3 px-3 text-right font-mono font-semibold text-rose-700 whitespace-nowrap"><?= $fmtRp($potEff) ?></td>
+                                    <td class="py-3 px-3 text-right font-mono font-extrabold text-emerald-700 whitespace-nowrap"><?= $fmtRp($d['gaji_bersih']) ?></td>
+                                    <td class="py-3 px-3 text-center">
+                                        <form method="POST" action="<?= url('penggajian/detail/toggle-pay') ?>" class="inline">
+                                            <?= CSRF::field() ?>
+                                            <input type="hidden" name="detail_id" value="<?= (int)$d['id'] ?>">
+                                            <input type="hidden" name="grup_id" value="<?= $selId ?>">
+                                            <button type="submit" class="px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer <?= $d['status_bayar'] === 'sudah' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-amber-50' ?>">
+                                                <?= $d['status_bayar'] === 'sudah' ? '✓ Dibayar' : 'Belum' ?>
+                                            </button>
+                                        </form>
+                                    </td>
+                                    <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+                                        <button type="button" onclick='openDetailGajiModal(<?= json_encode($d, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold cursor-pointer">
+                                            Rincian
+                                        </button>
+                                        <a href="<?= url('penggajian/slip/' . (int)$d['id']) ?>" target="_blank"
+                                           class="inline-block px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">
+                                            Slip
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php endif; ?>
+
+    <?php elseif ($activeTab === 'referensi'): ?>
+        <!-- ══════════ TAB 3: REFERENSI GAJI (DEFAULT & PER PEGAWAI) ══════════ -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <!-- Kiri: Master Jenis Gaji & Default -->
+            <div class="xl:col-span-5 space-y-4">
+                <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-base font-extrabold text-slate-900">1. Master Jenis Gaji Default</h2>
+                            <p class="text-xs text-slate-500">Atur komponen pendapatan &amp; potongan beserta tarif default dan basis hitungnya.</p>
+                        </div>
+                        <button type="button" onclick="resetJenisGajiForm()" class="text-xs font-bold text-primary-600 hover:underline cursor-pointer">+ Baru</button>
+                    </div>
+
+                    <form method="POST" action="<?= url('penggajian/referensi/jenis/store') ?>" id="formJenisGaji" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                        <?= CSRF::field() ?>
+                        <input type="hidden" name="id" id="jg_id" value="">
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Kode *</label>
+                                <input type="text" name="kode" id="jg_kode" required placeholder="GAPOK"
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono uppercase font-bold outline-none focus:border-primary-500">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Kategori *</label>
+                                <select name="kategori" id="jg_kategori" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
+                                    <option value="pendapatan">Pendapatan / Tunjangan (+)</option>
+                                    <option value="potongan">Potongan (-)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Nama Jenis Gaji *</label>
+                            <input type="text" name="nama" id="jg_nama" required placeholder="Misal: Gaji Pokok / Honor Mengajar"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none focus:border-primary-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Basis Hitung</label>
+                                <select name="basis_hitung" id="jg_basis" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium outline-none">
+                                    <?php foreach ($basisOptions as $bk => $bl): ?>
+                                        <option value="<?= e($bk) ?>"><?= e($bl) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Nominal Default (Rp)</label>
+                                <input type="number" step="1" name="nominal_default" id="jg_nominal" value="0"
+                                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold outline-none focus:border-primary-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 items-center">
+                            <div>
+                                <label class="block font-bold text-slate-700 mb-1">Berlaku Default Untuk</label>
+                                <select name="target_kategori" id="jg_target" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none">
+                                    <option value="semua">Semua Pegawai (Guru &amp; Staff)</option>
+                                    <option value="guru">Khusus Guru</option>
+                                    <option value="staff">Khusus Staff</option>
+                                </select>
+                            </div>
+                            <div class="space-y-1 pt-4">
+                                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                                    <input type="checkbox" name="is_default_aktif" id="jg_def_aktif" value="1" checked class="w-4 h-4 rounded text-emerald-600">
+                                    <span>Aktif Default</span>
+                                </label>
+                                <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer ml-3">
+                                    <input type="checkbox" name="is_active" id="jg_active" value="1" checked class="w-4 h-4 rounded text-primary-600">
+                                    <span>Tersedia</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end gap-2 pt-1">
+                            <button type="button" onclick="resetJenisGajiForm()" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold cursor-pointer">Reset</button>
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Jenis Gaji</button>
+                        </div>
+                    </form>
+
+                    <!-- List Jenis Gaji -->
+                    <div class="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
+                        <?php foreach ($jenisList as $jl):
+                            $isPot = ($jl['kategori'] === 'potongan');
+                        ?>
+                            <div class="py-2.5 flex items-start justify-between gap-2 text-xs">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="px-1.5 py-0.5 rounded font-mono font-bold text-[10px] <?= $isPot ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200' ?>">
+                                            <?= e($jl['kode']) ?>
+                                        </span>
+                                        <span class="font-extrabold text-slate-900"><?= e($jl['nama']) ?></span>
+                                        <?php if ((int)$jl['is_default_aktif'] === 1): ?>
+                                            <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[9px] font-bold">Default</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5">
+                                        <?= e($basisOptions[$jl['basis_hitung']] ?? $jl['basis_hitung']) ?>
+                                        &bull; Target: <strong><?= strtoupper($jl['target_kategori']) ?></strong>
+                                    </div>
+                                    <div class="font-mono font-bold <?= $isPot ? 'text-rose-700' : 'text-emerald-700' ?> mt-0.5">
+                                        Default: <?= $fmtRp($jl['nominal_default']) ?>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button type="button" onclick='editJenisGaji(<?= json_encode($jl, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                            class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Edit</button>
+                                    <form method="POST" action="<?= url('penggajian/referensi/jenis/delete') ?>" onsubmit="return confirm('Hapus jenis komponen gaji ini?')" class="inline">
+                                        <?= CSRF::field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$jl['id'] ?>">
+                                        <button type="submit" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button>
+                                    </form>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kanan: Input Referensi Gaji Masing-Masing Pegawai -->
+            <div class="xl:col-span-7 space-y-4">
+                <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 class="text-base font-extrabold text-slate-900">2. Referensi Gaji Masing-Masing Pegawai</h2>
+                            <p class="text-xs text-slate-500">Sesuaikan nominal komponen gaji tiap Guru/Staff atau gunakan tarif default secara massal.</p>
+                        </div>
+                        <button type="button" onclick="document.getElementById('modalBulkDefault').classList.remove('hidden'); document.getElementById('modalBulkDefault').classList.add('flex');"
+                                class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer">
+                            Terapkan Default Massal
+                        </button>
+                    </div>
+
+                    <form method="GET" action="<?= url('penggajian') ?>" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                        <input type="hidden" name="tab" value="referensi">
+                        <input type="text" name="ref_search" value="<?= e($refFilters['search']) ?>" placeholder="Cari nama / NIY / jabatan..."
+                               class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:bg-white focus:border-primary-500">
+                        <select name="ref_unit" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-medium outline-none">
+                            <option value="">Semua Unit</option>
+                            <?php foreach ($units as $u): ?>
+                                <option value="<?= e($u) ?>" <?= strcasecmp($refFilters['unit_nama'], $u) === 0 ? 'selected' : '' ?>><?= e($u) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <select name="ref_kategori" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold outline-none">
+                            <option value="semua" <?= $refFilters['kategori'] === 'semua' ? 'selected' : '' ?>>Guru &amp; Staff</option>
+                            <option value="guru" <?= $refFilters['kategori'] === 'guru' ? 'selected' : '' ?>>Khusus Guru</option>
+                            <option value="staff" <?= $refFilters['kategori'] === 'staff' ? 'selected' : '' ?>>Khusus Staff</option>
+                        </select>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Filter</button>
+                    </form>
+
+                    <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                                    <th class="py-3 px-3">Nama Pegawai</th>
+                                    <th class="py-3 px-3">Unit / Kat</th>
+                                    <th class="py-3 px-3 text-center">Setting</th>
+                                    <th class="py-3 px-3 text-right">Estimasi Gaji Tetap</th>
+                                    <th class="py-3 px-3 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if (empty($refPegawaiList)): ?>
+                                    <tr><td colspan="5" class="py-8 text-center text-slate-400">Tidak ada data pegawai sesuai filter.</td></tr>
+                                <?php else: foreach ($refPegawaiList as $rp): ?>
+                                    <tr class="hover:bg-slate-50/70">
+                                        <td class="py-2.5 px-3">
+                                            <div class="font-extrabold text-slate-900"><?= e($rp['nama']) ?></div>
+                                            <div class="text-[11px] text-slate-400">NIY: <?= e($rp['niy']) ?> &bull; <?= e($rp['jabatan']) ?></div>
+                                        </td>
+                                        <td class="py-2.5 px-3">
+                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-slate-700"><?= e($rp['unit_tugas']) ?></span>
+                                            <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold <?= $rp['kategori'] === 'guru' ? 'bg-sky-100 text-sky-800' : 'bg-violet-100 text-violet-800' ?>">
+                                                <?= strtoupper($rp['kategori']) ?>
+                                            </span>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-center">
+                                            <?php if ($rp['has_custom']): ?>
+                                                <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                                    Custom (<?= (int)$rp['active_count'] ?>)
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                                                    Default (<?= (int)$rp['active_count'] ?>)
+                                                </span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-700 whitespace-nowrap">
+                                            <?= $fmtRp($rp['estimasi_tetap_bersih']) ?>
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right">
+                                            <button type="button" onclick="openPegawaiKomponenModal(<?= (int)$rp['pegawai_id'] ?>)"
+                                                    class="px-3 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-600 text-primary-700 hover:text-white border border-primary-200 font-bold cursor-pointer transition-colors">
+                                                Atur Gaji
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+</div>
+
+<!-- Modal 1: Buat Grup Penggajian -->
+<div id="modalBuatGrup" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <h3 class="text-lg font-extrabold text-slate-900">Buat Grup Penggajian</h3>
+            <button type="button" onclick="closeBuatGrupModal()" class="p-2 rounded-full text-slate-400 hover:bg-slate-100 cursor-pointer">✕</button>
+        </div>
+        <form method="POST" action="<?= url('penggajian/grup/store') ?>" class="space-y-4 mt-4 text-sm">
+            <?= CSRF::field() ?>
+            <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Grup Penggajian</label>
+                <input type="text" name="nama_grup" id="bg_nama" placeholder="Kosongkan untuk otomatis (misal: Penggajian Desember 2026)"
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-sm font-semibold outline-none">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Bulan *</label>
+                    <select name="bulan" id="bg_bulan" onchange="syncBuatGrupPeriode()" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                        <?php foreach ($bulanNama as $bm => $bn): ?>
+                            <option value="<?= $bm ?>" <?= (int)$defaultPeriode['bulan'] === $bm ? 'selected' : '' ?>><?= e($bn) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Tahun *</label>
+                    <input type="number" name="tahun" id="bg_tahun" value="<?= (int)$defaultPeriode['tahun'] ?>" min="2020" max="2100" onchange="syncBuatGrupPeriode()"
+                           class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Periode Tarik Absen/Jurnal Awal</label>
+                    <input type="date" name="periode_awal" id="bg_awal" value="<?= e($defaultPeriode['awal']) ?>" required
+                           class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Periode Tarik Absen/Jurnal Akhir</label>
+                    <input type="date" name="periode_akhir" id="bg_akhir" value="<?= e($defaultPeriode['akhir']) ?>" required
+                           class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Filter Unit (Opsional)</label>
+                    <select name="unit_filter" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
+                        <option value="">Semua Unit</option>
+                        <?php foreach ($units as $u): ?>
+                            <option value="<?= e($u) ?>"><?= e($u) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Kelompok Pegawai</label>
+                    <select name="kategori_filter" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
+                        <option value="semua">Semua (Guru &amp; Staff)</option>
+                        <option value="guru">Khusus Guru</option>
+                        <option value="staff">Khusus Staff</option>
+                    </select>
+                </div>
+            </div>
+            <label class="flex items-center gap-2 p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs font-bold text-sky-900 cursor-pointer">
+                <input type="checkbox" name="auto_pull" value="1" checked class="w-4 h-4 rounded text-sky-600">
+                <span>Langsung tarik data Absen Pegawai + Jurnal Guru &amp; Jurnal Staff setelah grup dibuat</span>
+            </label>
+            <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button type="button" onclick="closeBuatGrupModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">Simpan Grup</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 2: Edit Rincian Gaji Pegawai dalam Grup -->
+<div id="modalDetailGaji" class="fixed inset-0 z-50 hidden items-start justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-slate-100 my-6">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div>
+                <h3 id="mdg_title" class="text-lg font-extrabold text-slate-900">Rincian Gaji Pegawai</h3>
+                <p id="mdg_sub" class="text-xs text-slate-500"></p>
+            </div>
+            <button type="button" onclick="closeDetailGajiModal()" class="p-2 rounded-full text-slate-400 hover:bg-slate-100 cursor-pointer">✕</button>
+        </div>
+        <form method="POST" action="<?= url('penggajian/detail/store') ?>" class="space-y-4 mt-4 text-xs">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="detail_id" id="mdg_detail_id" value="">
+            <input type="hidden" name="grup_id" id="mdg_grup_id" value="">
+
+            <div id="mdg_stats_bar" class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200"></div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="font-extrabold text-slate-800">Komponen Pendapatan &amp; Potongan</span>
+                    <button type="button" onclick="addDetailItemRow()" class="px-2.5 py-1 rounded-lg bg-primary-50 text-primary-700 font-bold cursor-pointer">+ Tambah Baris</button>
+                </div>
+                <div id="mdg_items_wrap" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Penyesuaian Lain (+/- Rp)</label>
+                    <input type="number" step="1" name="penyesuaian_lain" id="mdg_penyesuaian" value="0" oninput="recalcModalDetailTotal()"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Status Pembayaran</label>
+                    <select name="status_bayar" id="mdg_status" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold">
+                        <option value="belum">Belum Dibayar</option>
+                        <option value="sudah">Sudah Dibayar</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Estimasi Gaji Bersih</label>
+                    <div id="mdg_net_preview" class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 font-mono font-extrabold text-emerald-800 text-sm">Rp 0</div>
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Catatan</label>
+                <input type="text" name="catatan" id="mdg_catatan" placeholder="Catatan tambahan (opsional)"
+                       class="w-full px-3 py-2 rounded-xl border border-slate-200">
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closeDetailGajiModal()" class="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-600 cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 3: Atur Referensi Gaji Masing-Masing Pegawai -->
+<div id="modalPegawaiKomponen" class="fixed inset-0 z-50 hidden items-start justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-100 my-6">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div>
+                <h3 id="mpk_title" class="text-lg font-extrabold text-slate-900">Atur Referensi Gaji Pegawai</h3>
+                <p id="mpk_sub" class="text-xs text-slate-500"></p>
+            </div>
+            <button type="button" onclick="closePegawaiKomponenModal()" class="p-2 rounded-full text-slate-400 hover:bg-slate-100 cursor-pointer">✕</button>
+        </div>
+        <form method="POST" action="<?= url('penggajian/referensi/pegawai/store') ?>" class="space-y-4 mt-4 text-xs">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="pegawai_id" id="mpk_pegawai_id" value="">
+            <input type="hidden" name="ref_unit" value="<?= e($refFilters['unit_nama']) ?>">
+            <input type="hidden" name="ref_kategori" value="<?= e($refFilters['kategori']) ?>">
+            <input type="hidden" name="ref_search" value="<?= e($refFilters['search']) ?>">
+
+            <div id="mpk_body" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="closePegawaiKomponenModal()" class="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-600 cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Referensi Pegawai</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 4: Terapkan Default Massal -->
+<div id="modalBulkDefault" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <h3 class="text-base font-extrabold text-slate-900">Terapkan Referensi Default Massal</h3>
+            <button type="button" onclick="document.getElementById('modalBulkDefault').classList.add('hidden'); document.getElementById('modalBulkDefault').classList.remove('flex');" class="p-2 rounded-full text-slate-400 hover:bg-slate-100 cursor-pointer">✕</button>
+        </div>
+        <form method="POST" action="<?= url('penggajian/referensi/apply-default') ?>" class="space-y-3 mt-4 text-xs">
+            <?= CSRF::field() ?>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Unit Target</label>
+                <select name="unit_filter" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                    <option value="">Semua Unit</option>
+                    <?php foreach ($units as $u): ?>
+                        <option value="<?= e($u) ?>"><?= e($u) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Kategori Target</label>
+                <select name="kategori_filter" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                    <option value="semua">Semua Pegawai (Guru &amp; Staff)</option>
+                    <option value="guru">Khusus Guru</option>
+                    <option value="staff">Khusus Staff</option>
+                </select>
+            </div>
+            <label class="flex items-start gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold cursor-pointer">
+                <input type="checkbox" name="overwrite" value="1" class="w-4 h-4 mt-0.5 rounded text-amber-600">
+                <span>Timpa juga pegawai yang sudah memiliki nominal custom (jika tidak dicentang, hanya mengisi pegawai yang belum disetel).</span>
+            </label>
+            <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="document.getElementById('modalBulkDefault').classList.add('hidden'); document.getElementById('modalBulkDefault').classList.remove('flex');" class="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-600 cursor-pointer">Batal</button>
+                <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Terapkan Sekarang</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+const PENGGAJIAN_BASIS_MAP = <?= json_encode($basisOptions, JSON_UNESCAPED_UNICODE) ?>;
+
+function fmtRpJS(num) {
+    const n = Math.round(Number(num) || 0);
+    return (n < 0 ? '-Rp ' : 'Rp ') + Math.abs(n).toLocaleString('id-ID');
+}
+
+function openBuatGrupModal() {
+    const m = document.getElementById('modalBuatGrup');
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+}
+function closeBuatGrupModal() {
+    const m = document.getElementById('modalBuatGrup');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+}
+function syncBuatGrupPeriode() {
+    const b = parseInt(document.getElementById('bg_bulan').value || 1, 10);
+    const y = parseInt(document.getElementById('bg_tahun').value || new Date().getFullYear(), 10);
+    const lastDay = new Date(y, b, 0).getDate();
+    document.getElementById('bg_awal').value = `${y}-${String(b).padStart(2, '0')}-01`;
+    document.getElementById('bg_akhir').value = `${y}-${String(b).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+}
+
+function editJenisGaji(j) {
+    document.getElementById('jg_id').value = j.id || '';
+    document.getElementById('jg_kode').value = j.kode || '';
+    document.getElementById('jg_nama').value = j.nama || '';
+    document.getElementById('jg_kategori').value = j.kategori || 'pendapatan';
+    document.getElementById('jg_basis').value = j.basis_hitung || 'tetap';
+    document.getElementById('jg_nominal').value = Math.round(parseFloat(j.nominal_default || 0));
+    document.getElementById('jg_target').value = j.target_kategori || 'semua';
+    document.getElementById('jg_def_aktif').checked = parseInt(j.is_default_aktif || 0, 10) === 1;
+    document.getElementById('jg_active').checked = parseInt(j.is_active || 1, 10) === 1;
+    document.getElementById('formJenisGaji').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function resetJenisGajiForm() {
+    document.getElementById('jg_id').value = '';
+    document.getElementById('jg_kode').value = '';
+    document.getElementById('jg_nama').value = '';
+    document.getElementById('jg_kategori').value = 'pendapatan';
+    document.getElementById('jg_basis').value = 'tetap';
+    document.getElementById('jg_nominal').value = '0';
+    document.getElementById('jg_target').value = 'semua';
+    document.getElementById('jg_def_aktif').checked = true;
+    document.getElementById('jg_active').checked = true;
+}
+
+let mdgRowIdx = 0;
+function openDetailGajiModal(d) {
+    document.getElementById('mdg_detail_id').value = d.id;
+    document.getElementById('mdg_grup_id').value = d.grup_id;
+    document.getElementById('mdg_title').textContent = d.nama_pegawai || 'Rincian Gaji';
+    const isGuru = d.kategori_pegawai === 'guru';
+    document.getElementById('mdg_sub').textContent = `${d.unit_tugas || '-'} • ${d.jabatan || '-'} • ${isGuru ? 'GURU (Jurnal Mengajar)' : 'STAFF (Jurnal Staff)'}`;
+
+    const statsBar = document.getElementById('mdg_stats_bar');
+    statsBar.innerHTML = `
+        <div><span class="text-slate-400">Hadir:</span> <strong>${d.hadir}/${d.hari_kerja} HK</strong></div>
+        <div><span class="text-slate-400">Telat/Alpa:</span> <strong class="text-amber-700">${d.terlambat}</strong> / <strong class="text-rose-700">${d.alpa}</strong></div>
+        <div><span class="text-slate-400">Izin/Sakit/Cuti:</span> <strong>${parseInt(d.izin||0)+parseInt(d.sakit||0)+parseInt(d.cuti||0)}</strong></div>
+        <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Staff:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi}x (${d.jurnal_guru_jp} JP)` : `${d.jurnal_staff_sesi} sesi`}</strong></div>
+    `;
+
+    const wrap = document.getElementById('mdg_items_wrap');
+    wrap.innerHTML = '';
+    mdgRowIdx = 0;
+    (d.rincian || []).forEach(it => addDetailItemRow(it));
+    document.getElementById('mdg_penyesuaian').value = Math.round(parseFloat(d.penyesuaian_lain || 0));
+    document.getElementById('mdg_status').value = d.status_bayar || 'belum';
+    document.getElementById('mdg_catatan').value = d.catatan || '';
+    recalcModalDetailTotal();
+
+    const m = document.getElementById('modalDetailGaji');
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+}
+function closeDetailGajiModal() {
+    const m = document.getElementById('modalDetailGaji');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+}
+function addDetailItemRow(it = {}) {
+    const idx = mdgRowIdx++;
+    const wrap = document.getElementById('mdg_items_wrap');
+    const row = document.createElement('div');
+    row.className = 'grid grid-cols-12 gap-2 items-center p-2 rounded-xl bg-slate-50 border border-slate-200 mdg-item-row';
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+    row.innerHTML = `
+        <input type="hidden" name="items[${idx}][jenis_gaji_id]" value="${esc(it.jenis_gaji_id || 0)}">
+        <input type="hidden" name="items[${idx}][kode]" value="${esc(it.kode || 'CUSTOM')}">
+        <input type="hidden" name="items[${idx}][basis_hitung]" value="${esc(it.basis_hitung || 'tetap')}">
+        <div class="col-span-4">
+            <input type="text" name="items[${idx}][nama]" value="${esc(it.nama || '')}" placeholder="Nama Komponen" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold">
+        </div>
+        <div class="col-span-2">
+            <select name="items[${idx}][kategori]" onchange="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold mdg-kat">
+                <option value="pendapatan" ${it.kategori !== 'potongan' ? 'selected' : ''}>(+) Masuk</option>
+                <option value="potongan" ${it.kategori === 'potongan' ? 'selected' : ''}>(-) Potong</option>
+            </select>
+        </div>
+        <div class="col-span-2">
+            <input type="number" step="1" name="items[${idx}][qty]" value="${esc(it.qty ?? 1)}" oninput="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-qty">
+        </div>
+        <div class="col-span-3">
+            <input type="number" step="1" name="items[${idx}][tarif]" value="${Math.round(parseFloat(it.tarif || 0))}" oninput="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-tarif">
+        </div>
+        <div class="col-span-1 text-right">
+            <button type="button" onclick="this.closest('.mdg-item-row').remove(); recalcModalDetailTotal();" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold cursor-pointer">✕</button>
+        </div>
+    `;
+    wrap.appendChild(row);
+}
+function recalcModalDetailTotal() {
+    let net = 0;
+    document.querySelectorAll('#mdg_items_wrap .mdg-item-row').forEach(r => {
+        const kat = r.querySelector('.mdg-kat').value;
+        const qty = parseFloat(r.querySelector('.mdg-qty').value || 0);
+        const tarif = parseFloat(r.querySelector('.mdg-tarif').value || 0);
+        const sub = qty * tarif;
+        net += (kat === 'potongan' ? -sub : sub);
+    });
+    net += parseFloat(document.getElementById('mdg_penyesuaian').value || 0);
+    document.getElementById('mdg_net_preview').textContent = fmtRpJS(net);
+}
+
+function openPegawaiKomponenModal(pegId) {
+    const m = document.getElementById('modalPegawaiKomponen');
+    const body = document.getElementById('mpk_body');
+    document.getElementById('mpk_pegawai_id').value = pegId;
+    body.innerHTML = '<div class="py-6 text-center text-slate-400">Memuat komponen gaji pegawai...</div>';
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+
+    fetch(`<?= url('penggajian/api/pegawai-komponen') ?>/${pegId}?_=${Date.now()}`, { cache: 'no-store' })
+        .then(r => r.json())
+        .then(res => {
+            if (!res || !res.success) {
+                body.innerHTML = '<div class="py-6 text-center text-rose-600">Gagal memuat data pegawai.</div>';
+                return;
+            }
+            const p = res.pegawai || {};
+            document.getElementById('mpk_title').textContent = 'Referensi Gaji: ' + (p.nama || '');
+            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • ${p.jabatan || '-'} • Kategori: ${(res.kategori || '').toUpperCase()}`;
+
+            body.innerHTML = '';
+            (res.items || []).forEach(it => {
+                const isPot = it.kategori === 'potongan';
+                const row = document.createElement('div');
+                row.className = 'p-3 rounded-xl border ' + (isPot ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-slate-50/70');
+                const basisLbl = PENGGAJIAN_BASIS_MAP[it.basis_hitung] || it.basis_hitung;
+                const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+                row.innerHTML = `
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="inline-flex items-center gap-2 font-extrabold text-slate-900 cursor-pointer">
+                            <input type="checkbox" name="komponen[${it.jenis_gaji_id}][is_active]" value="1" ${it.is_active ? 'checked' : ''} class="w-4 h-4 rounded text-primary-600">
+                            <span>${esc(it.nama)}</span>
+                            <span class="px-1.5 py-0.5 rounded font-mono text-[10px] ${isPot ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">${esc(it.kode)}</span>
+                        </label>
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] text-slate-500">Default: ${fmtRpJS(it.nominal_default)}</span>
+                            <button type="button" onclick="this.closest('div').parentElement.nextElementSibling.querySelector('.mpk-nom').value=${Math.round(it.nominal_default)}"
+                                    class="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Default</button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                        <div class="text-[11px] text-slate-500 flex items-center">${esc(basisLbl)}</div>
+                        <div>
+                            <input type="number" step="1" name="komponen[${it.jenis_gaji_id}][nominal]" value="${Math.round(it.nominal)}"
+                                   class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono font-bold mpk-nom">
+                        </div>
+                        <div>
+                            <input type="text" name="komponen[${it.jenis_gaji_id}][catatan]" value="${esc(it.catatan || '')}" placeholder="Catatan (opsional)"
+                                   class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                    </div>
+                `;
+                body.appendChild(row);
+            });
+        })
+        .catch(() => {
+            body.innerHTML = '<div class="py-6 text-center text-rose-600">Gagal memuat data pegawai.</div>';
+        });
+}
+function closePegawaiKomponenModal() {
+    const m = document.getElementById('modalPegawaiKomponen');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+}
+</script>

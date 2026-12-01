@@ -110,6 +110,7 @@ class AutoMigrate
             '2026_11_25_000072_widen_spmb_observasi_respon_columns'        => 'migration072WidenSpmbObservasiResponColumns',
             '2026_11_27_000073_add_spmb_kartu_qr_rbac_permissions'         => 'migration073AddSpmbKartuQrRbacPermissions',
             '2026_11_28_000074_create_pusat_notifikasi_module'             => 'migration074CreatePusatNotifikasiModule',
+            '2026_12_01_000075_create_penggajian_module'                   => 'migration075CreatePenggajianModule',
         ];
     }
     /**
@@ -5316,6 +5317,19 @@ class AutoMigrate
             }
         } catch (Throwable $e) {
             error_log('migration074CreatePusatNotifikasiModule warning: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 075. Buat tabel & registrasi Modul Penggajian (Group Keuangan) beserta permission RBAC
+     */
+    protected static function migration075CreatePenggajianModule(PDO $pdo): void
+    {
+        if (file_exists(BASE_PATH . '/modules/penggajian/models/PenggajianModel.php')) {
+            require_once BASE_PATH . '/modules/penggajian/models/PenggajianModel.php';
+            if (class_exists('PenggajianModel')) {
+                PenggajianModel::init();
+            }
         }
     }
 }

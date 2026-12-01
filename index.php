@@ -230,6 +230,8 @@ spl_autoload_register(static function (string $class): void {
         'MobileSarprasController'   => '/modules/mobile-sarpras/controllers/MobileSarprasController.php',
         'MobileSarprasAuthController' => '/modules/mobile-sarpras/controllers/MobileSarprasAuthController.php',
         'PersuratanController'      => '/modules/persuratan/controllers/PersuratanController.php',
+        'PenggajianController'      => '/modules/penggajian/controllers/PenggajianController.php',
+        'PenggajianModel'           => '/modules/penggajian/models/PenggajianModel.php',
         'PusatNotifikasiController' => '/modules/pusat-notifikasi/controllers/PusatNotifikasiController.php',
         'PusatNotifikasiModel'      => '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php',
         'WebPushService'            => '/core/WebPushService.php',
@@ -807,6 +809,24 @@ $router->post('/persuratan/approve/{token}', [PersuratanController::class, 'subm
 $router->post('/persuratan/template/store', [PersuratanController::class, 'storeTemplate'], [[Middleware::class, 'authRequired']]);
 $router->post('/persuratan/template/duplicate', [PersuratanController::class, 'duplicateTemplate'], [[Middleware::class, 'authRequired']]);
 $router->post('/persuratan/template/delete', [PersuratanController::class, 'deleteTemplate'], [[Middleware::class, 'authRequired']]);
+
+// -- Modul Penggajian (Group Keuangan) --
+$router->get('/penggajian', [PenggajianController::class, 'index'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.create', 'penggajian.update', 'penggajian.approve'])]);
+$router->post('/penggajian/grup/store', [PenggajianController::class, 'storeGrup'], [Middleware::permissionRequired('penggajian.create')]);
+$router->post('/penggajian/grup/pull', [PenggajianController::class, 'pullData'], [Middleware::permissionRequired(['penggajian.update', 'penggajian.create'])]);
+$router->post('/penggajian/grup/recalculate', [PenggajianController::class, 'recalculate'], [Middleware::permissionRequired('penggajian.update')]);
+$router->post('/penggajian/grup/status', [PenggajianController::class, 'updateGrupStatus'], [Middleware::permissionRequired(['penggajian.approve', 'penggajian.update'])]);
+$router->post('/penggajian/grup/delete', [PenggajianController::class, 'deleteGrup'], [Middleware::permissionRequired('penggajian.delete')]);
+$router->post('/penggajian/detail/store', [PenggajianController::class, 'storeDetail'], [Middleware::permissionRequired('penggajian.update')]);
+$router->post('/penggajian/detail/toggle-pay', [PenggajianController::class, 'togglePayStatus'], [Middleware::permissionRequired(['penggajian.approve', 'penggajian.update'])]);
+$router->get('/penggajian/slip/{id}', [PenggajianController::class, 'cetakSlip'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.approve'])]);
+$router->get('/penggajian/grup/cetak/{id}', [PenggajianController::class, 'cetakRekap'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.approve'])]);
+$router->get('/penggajian/export', [PenggajianController::class, 'exportCsv'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.approve'])]);
+$router->post('/penggajian/referensi/jenis/store', [PenggajianController::class, 'storeJenis'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
+$router->post('/penggajian/referensi/jenis/delete', [PenggajianController::class, 'deleteJenis'], [Middleware::permissionRequired('penggajian.delete')]);
+$router->get('/penggajian/api/pegawai-komponen/{id}', [PenggajianController::class, 'apiPegawaiKomponen'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.update'])]);
+$router->post('/penggajian/referensi/pegawai/store', [PenggajianController::class, 'storePegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
+$router->post('/penggajian/referensi/apply-default', [PenggajianController::class, 'applyDefaultBulk'], [Middleware::permissionRequired('penggajian.update')]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);
