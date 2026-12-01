@@ -329,11 +329,7 @@ class AbsenPegawaiModel
             }
         }
 
-        // 4. Session jenjang
-        if (!empty($_SESSION['user_active_jenjang'])) {
-            return $_SESSION['user_active_jenjang'];
-        }
-
+        // User tidak dibatasi jenjang (Admin / Operator / Yayasan bebas pilih semua unit)
         return null;
     }
 
