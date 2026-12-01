@@ -183,7 +183,7 @@ class PenggajianModel
             $pdo = self::db()->getConnection();
             $iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0 1 15.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 0 1 3 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 0 0-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 0 1-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 0 0 3 15h-.75M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm3 0h.008v.008H18V10.5Zm-12 0h.008v.008H6V10.5Z" /></svg>';
 
-            $modRow = self::db()->find("SELECT id, module_group FROM `modules` WHERE slug = 'penggajian' LIMIT 1");
+            $modRow = self::db()->find("SELECT id, module_group, route, is_active FROM `modules` WHERE slug = 'penggajian' LIMIT 1");
             if (!$modRow) {
                 self::db()->query("
                     INSERT INTO `modules` (`name`, `slug`, `description`, `module_group`, `icon_svg`, `color`, `route`, `sort_order`, `is_active`, `created_at`, `updated_at`)
@@ -201,8 +201,8 @@ class PenggajianModel
                 $modId = (int)self::db()->lastInsertId();
             } else {
                 $modId = (int)$modRow['id'];
-                if (($modRow['module_group'] ?? '') !== 'Keuangan') {
-                    self::db()->query("UPDATE `modules` SET `module_group` = 'Keuangan', `updated_at` = NOW() WHERE id = ?", [$modId]);
+                if (($modRow['module_group'] ?? '') !== 'Keuangan' || ($modRow['route'] ?? '') !== '/penggajian' || (int)($modRow['is_active'] ?? 0) !== 1) {
+                    self::db()->query("UPDATE `modules` SET `module_group` = 'Keuangan', `route` = '/penggajian', `is_active` = 1, `updated_at` = NOW() WHERE id = ?", [$modId]);
                 }
             }
 
@@ -215,7 +215,7 @@ class PenggajianModel
             ];
 
             $hasMp = !empty($pdo->query("SHOW TABLES LIKE 'module_permissions'")->fetchAll());
-            $adminRoleIds = $pdo->query("SELECT id FROM `roles` WHERE LOWER(name) IN ('super admin','admin','operator') OR `slug` IN ('super_admin','super-admin','admin')")->fetchAll(PDO::FETCH_COLUMN);
+            $adminRoleIds = $pdo->query("SELECT id FROM `roles` WHERE LOWER(name) LIKE '%admin%' OR LOWER(name) IN ('operator','keuangan','bendahara') OR LOWER(name) LIKE '%keuangan%' OR LOWER(name) LIKE '%bendahara%' OR LOWER(slug) IN ('super_admin','super-admin','admin','operator','keuangan','bendahara')")->fetchAll(PDO::FETCH_COLUMN);
 
             foreach ($perms as [$slug, $name, $desc]) {
                 $pRow = self::db()->find("SELECT id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);

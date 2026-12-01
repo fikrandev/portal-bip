@@ -24,6 +24,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Penggajian (Group Keuangan) otomatis terdaftar & cache RBAC session ter-refresh
+        if (empty($_SESSION['_penggajian_bootstrapped_v1'])) {
+            $penggajianModelFile = MODULES_PATH . '/penggajian/models/PenggajianModel.php';
+            if (is_file($penggajianModelFile)) {
+                require_once $penggajianModelFile;
+                PenggajianModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_penggajian_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');
