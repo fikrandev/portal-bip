@@ -792,6 +792,7 @@ $router->post('/persuratan/surat/store', [PersuratanController::class, 'storeSur
 $router->post('/persuratan/surat/delete', [PersuratanController::class, 'deleteSurat'], [[Middleware::class, 'authRequired']]);
 $router->get('/persuratan/cetak/{id}', [PersuratanController::class, 'cetakSurat'], [[Middleware::class, 'authRequired']]);
 $router->get('/persuratan/api/next-nomor', [PersuratanController::class, 'apiNextNomor'], [[Middleware::class, 'authRequired']]);
+$router->get('/persuratan/api/subject-search', [PersuratanController::class, 'apiSubjectSearch'], [[Middleware::class, 'authRequired']]);
 $router->post('/persuratan/jenis/store', [PersuratanController::class, 'storeJenis'], [[Middleware::class, 'authRequired']]);
 $router->post('/persuratan/jenis/delete', [PersuratanController::class, 'deleteJenis'], [[Middleware::class, 'authRequired']]);
 $router->post('/persuratan/kop/save', [PersuratanController::class, 'saveKop'], [[Middleware::class, 'authRequired']]);

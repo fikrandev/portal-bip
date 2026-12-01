@@ -177,6 +177,19 @@ class PersuratanController
         exit;
     }
 
+    public static function apiSubjectSearch(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $type = trim((string)($_GET['type'] ?? ''));
+        $unit = trim((string)($_GET['unit_nama'] ?? ''));
+        $query = trim((string)($_GET['q'] ?? ''));
+        $limit = max(1, min(60, (int)($_GET['limit'] ?? 40)));
+
+        $items = PersuratanModel::searchSubjectForTemplate($type, $unit, $query, $limit);
+        echo json_encode(['success' => true, 'items' => $items]);
+        exit;
+    }
+
     public static function storeJenis(): void
     {
         CSRF::validate();

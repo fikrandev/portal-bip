@@ -725,6 +725,7 @@ $modalTemplatesPayload = array_map(static function ($t) {
         'nama_template'    => $t['nama_template'],
         'unit_nama'        => $t['unit_nama'] ?? '',
         'jenis_id'         => $t['jenis_id'] ? (string)$t['jenis_id'] : '',
+        'target_source'    => $t['target_source'] ?? 'none',
         'default_perihal'  => $t['default_perihal'] ?? '',
         'default_lampiran' => $t['default_lampiran'] ?? '-',
         'isi_template'     => $t['isi_template'] ?? '',
@@ -830,7 +831,33 @@ $modalTemplatesPayload = array_map(static function ($t) {
                 </div>
 
                 <!-- Dynamic Quick-Fill Fields dari Template -->
-                <div id="wrap_template_fields" class="hidden pt-3 border-t border-indigo-200/70 space-y-2.5">
+                <div id="wrap_template_fields" class="hidden pt-3 border-t border-indigo-200/70 space-y-3">
+                    <!-- Lookup Dropdown Siswa / Guru otomatis -->
+                    <div id="wrap_subject_lookup" class="hidden p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 space-y-2 relative">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span id="lblSubjectLookupTitle" class="text-xs font-extrabold text-emerald-950">Cari &amp; Pilih Siswa (Auto-Fill)</span>
+                                <p id="lblSubjectLookupDesc" class="text-[11px] text-emerald-700">Ketik nama, NIS/NIY, atau kelas — semua kolom biodata di bawah langsung terisi otomatis.</p>
+                            </div>
+                            <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-900 cursor-pointer select-none">
+                                <input type="checkbox" id="subjectSearchAllUnit" onchange="fetchSubjectLookup(false)" class="w-3.5 h-3.5 rounded text-emerald-600">
+                                <span>Semua Unit</span>
+                            </label>
+                        </div>
+                        <div class="relative">
+                            <input type="text" id="subjectSearchInput" autocomplete="off"
+                                   onfocus="onSubjectSearchFocus()" oninput="onSubjectSearchInput()"
+                                   placeholder="Ketik nama untuk mencari & memilih..."
+                                   class="w-full px-3.5 py-2.5 pr-20 rounded-xl border border-emerald-300 bg-white text-xs font-bold text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200">
+                            <button type="button" onclick="clearSubjectSelection()"
+                                    class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer">
+                                Reset
+                            </button>
+                            <div id="subjectSearchDropdown" class="hidden absolute left-0 right-0 top-full mt-1 z-40 max-h-60 overflow-y-auto rounded-xl border border-emerald-200 bg-white shadow-xl divide-y divide-slate-100"></div>
+                        </div>
+                        <div id="subjectSelectedBadge" class="hidden items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-[11px] text-emerald-900 font-semibold"></div>
+                    </div>
+
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-extrabold text-indigo-950">Data Isian Template (Otomatis Mengisi Isi Surat):</span>
                         <button type="button" onclick="applyTemplateFieldsToBody(true)" class="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer">
@@ -1034,6 +1061,10 @@ const PERSURATAN_DEFAULT_LAYOUT = <?= json_encode(PersuratanModel::defaultLayout
 
 let modalCurrentTemplate = null;
 let modalTemplateValues = {};
+let modalFieldInputMap = {};
+let modalSubjectExtras = {};
+let modalSubjectSearchTimer = null;
+let modalCurrentSubjectType = 'none';
 let modalCurrentLayout = Object.assign({}, PERSURATAN_DEFAULT_LAYOUT);
 let modalHasCustomLayout = false;
 
@@ -1274,6 +1305,9 @@ function onSuratUnitChanged() {
             filterTemplatesByJenjang();
         }
         applyTtdModeFromSettings();
+        if (modalCurrentSubjectType === 'siswa' || modalCurrentSubjectType === 'pegawai') {
+            fetchSubjectLookup(false);
+        }
     }
     autoGenerateNomorIfKeluar();
     refreshModalPreviewIfOpen();
@@ -1372,9 +1406,17 @@ function renderModalDynamicFields(fields, presetValues = {}) {
     const container = document.getElementById('templateDynamicInputs');
     container.innerHTML = '';
     modalTemplateValues = {};
+    modalFieldInputMap = {};
+    modalSubjectExtras = {};
+
+    setupSubjectLookupUI(modalCurrentTemplate);
 
     if (!fields || !fields.length) {
-        wrap.classList.add('hidden');
+        if (modalCurrentSubjectType === 'none') {
+            wrap.classList.add('hidden');
+        } else {
+            wrap.classList.remove('hidden');
+        }
         document.getElementById('surat_template_values_json').value = '';
         return;
     }
@@ -1430,11 +1472,188 @@ function renderModalDynamicFields(fields, presetValues = {}) {
             applyTemplateFieldsToBody(false);
         });
 
+        modalFieldInputMap[key] = inputEl;
         fieldDiv.appendChild(inputEl);
         container.appendChild(fieldDiv);
     });
     document.getElementById('surat_template_values_json').value = JSON.stringify(modalTemplateValues);
 }
+
+function resolveTemplateSubjectType(tpl) {
+    if (!tpl) return 'none';
+    const src = String(tpl.target_source || '').toLowerCase();
+    if (src === 'siswa' || src === 'pegawai') return src;
+    if (src === 'none') return 'none';
+    const keys = (tpl.fields || []).map(f => String(f.key || '').toLowerCase());
+    if (keys.includes('nama_siswa') || keys.includes('nis_nisn')) return 'siswa';
+    if (keys.includes('nama_pegawai') || keys.includes('nama_guru')) return 'pegawai';
+    return 'none';
+}
+
+function setupSubjectLookupUI(tpl) {
+    const box = document.getElementById('wrap_subject_lookup');
+    const titleEl = document.getElementById('lblSubjectLookupTitle');
+    const descEl = document.getElementById('lblSubjectLookupDesc');
+    const inputEl = document.getElementById('subjectSearchInput');
+    const ddEl = document.getElementById('subjectSearchDropdown');
+    const badgeEl = document.getElementById('subjectSelectedBadge');
+    const allUnitEl = document.getElementById('subjectSearchAllUnit');
+
+    modalCurrentSubjectType = resolveTemplateSubjectType(tpl);
+    if (ddEl) {
+        ddEl.classList.add('hidden');
+        ddEl.innerHTML = '';
+    }
+    if (badgeEl) {
+        badgeEl.classList.add('hidden');
+        badgeEl.classList.remove('flex');
+        badgeEl.innerHTML = '';
+    }
+    if (inputEl) inputEl.value = '';
+
+    if (modalCurrentSubjectType === 'none') {
+        box.classList.add('hidden');
+        return;
+    }
+
+    box.classList.remove('hidden');
+    if (modalCurrentSubjectType === 'siswa') {
+        titleEl.textContent = 'Cari & Pilih Siswa (Auto-Fill Data Siswa)';
+        descEl.textContent = 'Ketik nama siswa, NIS/NISN, atau kelas — semua data biodata surat siswa otomatis terisi.';
+        inputEl.placeholder = 'Ketik nama siswa / NIS / NISN / kelas...';
+        if (allUnitEl) allUnitEl.checked = (tpl && !tpl.unit_nama && !IS_SEKOLAH_SCOPE);
+    } else {
+        titleEl.textContent = 'Cari & Pilih Guru / Pegawai (Auto-Fill Data Pegawai)';
+        descEl.textContent = 'Ketik nama guru/pegawai, NIY, atau jabatan — semua data di bawah otomatis terisi.';
+        inputEl.placeholder = 'Ketik nama guru/pegawai / NIY / jabatan...';
+        if (allUnitEl) allUnitEl.checked = (tpl && !tpl.unit_nama);
+    }
+}
+
+function onSubjectSearchFocus() {
+    fetchSubjectLookup(true);
+}
+
+function onSubjectSearchInput() {
+    clearTimeout(modalSubjectSearchTimer);
+    modalSubjectSearchTimer = setTimeout(() => fetchSubjectLookup(true), 180);
+}
+
+function fetchSubjectLookup(openDropdown = true) {
+    if (modalCurrentSubjectType !== 'siswa' && modalCurrentSubjectType !== 'pegawai') return;
+    const ddEl = document.getElementById('subjectSearchDropdown');
+    const inputEl = document.getElementById('subjectSearchInput');
+    const allUnitEl = document.getElementById('subjectSearchAllUnit');
+    const unitVal = (allUnitEl && allUnitEl.checked) ? '' : (document.getElementById('surat_unit').value || '');
+    const q = inputEl ? inputEl.value.trim() : '';
+
+    if (openDropdown && ddEl) {
+        ddEl.innerHTML = '<div class="p-3 text-xs text-slate-400">Memuat data...</div>';
+        ddEl.classList.remove('hidden');
+    }
+
+    const endpoint = `<?= url('persuratan/api/subject-search') ?>?type=${encodeURIComponent(modalCurrentSubjectType)}&unit_nama=${encodeURIComponent(unitVal)}&q=${encodeURIComponent(q)}&limit=40`;
+    fetch(endpoint)
+        .then(r => r.json())
+        .then(res => {
+            if (!ddEl) return;
+            const items = (res && res.success && Array.isArray(res.items)) ? res.items : [];
+            if (!items.length) {
+                ddEl.innerHTML = `<div class="p-3 text-xs text-slate-500">Tidak ada data ${modalCurrentSubjectType === 'siswa' ? 'siswa' : 'guru/pegawai'} yang cocok.${unitVal ? ' Coba centang <strong>Semua Unit</strong> di kanan atas.' : ''}</div>`;
+                if (openDropdown) ddEl.classList.remove('hidden');
+                return;
+            }
+            ddEl.innerHTML = '';
+            items.forEach(item => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-full text-left px-3.5 py-2.5 hover:bg-emerald-50 transition-colors cursor-pointer block';
+                const titleDiv = document.createElement('div');
+                titleDiv.className = 'text-xs font-extrabold text-slate-900';
+                titleDiv.textContent = item.label || '';
+                btn.appendChild(titleDiv);
+                if (item.sublabel) {
+                    const subDiv = document.createElement('div');
+                    subDiv.className = 'text-[10px] text-slate-500 mt-0.5';
+                    subDiv.textContent = item.sublabel;
+                    btn.appendChild(subDiv);
+                }
+                btn.onclick = () => applySubjectToTemplate(item);
+                ddEl.appendChild(btn);
+            });
+            if (openDropdown) ddEl.classList.remove('hidden');
+        })
+        .catch(() => {
+            if (ddEl && openDropdown) {
+                ddEl.innerHTML = '<div class="p-3 text-xs text-rose-600">Gagal memuat data pencarian.</div>';
+            }
+        });
+}
+
+function applySubjectToTemplate(item) {
+    if (!item || !item.fields) return;
+    const fMap = item.fields;
+    modalSubjectExtras = Object.assign({}, fMap);
+
+    const fields = modalCurrentTemplate ? (modalCurrentTemplate.fields || []) : [];
+    fields.forEach(f => {
+        const key = String(f.key || '');
+        if (!key) return;
+        let matched = Object.prototype.hasOwnProperty.call(fMap, key) ? fMap[key] : undefined;
+        if (matched === undefined) {
+            const lk = key.toLowerCase();
+            if (Object.prototype.hasOwnProperty.call(fMap, lk)) matched = fMap[lk];
+        }
+        if (matched !== undefined) {
+            modalTemplateValues[key] = matched;
+            const el = modalFieldInputMap[key];
+            if (el) {
+                if (el.tagName === 'SELECT') {
+                    const optMatch = Array.from(el.options).find(o => o.value.toLowerCase() === String(matched).toLowerCase());
+                    if (optMatch) el.value = optMatch.value;
+                } else {
+                    el.value = matched;
+                }
+            }
+        }
+    });
+
+    document.getElementById('surat_template_values_json').value = JSON.stringify(modalTemplateValues);
+    const inputEl = document.getElementById('subjectSearchInput');
+    const ddEl = document.getElementById('subjectSearchDropdown');
+    const badgeEl = document.getElementById('subjectSelectedBadge');
+    if (inputEl) inputEl.value = fMap.nama_siswa || fMap.nama_pegawai || fMap.nama || item.label || '';
+    if (ddEl) ddEl.classList.add('hidden');
+    if (badgeEl) {
+        badgeEl.textContent = 'Terpilih: ' + (item.label || '');
+        badgeEl.classList.remove('hidden');
+        badgeEl.classList.add('flex');
+    }
+
+    applyTemplateFieldsToBody(true);
+}
+
+function clearSubjectSelection() {
+    modalSubjectExtras = {};
+    const inputEl = document.getElementById('subjectSearchInput');
+    const ddEl = document.getElementById('subjectSearchDropdown');
+    const badgeEl = document.getElementById('subjectSelectedBadge');
+    if (inputEl) inputEl.value = '';
+    if (ddEl) ddEl.classList.add('hidden');
+    if (badgeEl) {
+        badgeEl.classList.add('hidden');
+        badgeEl.classList.remove('flex');
+        badgeEl.textContent = '';
+    }
+}
+
+document.addEventListener('click', function(ev) {
+    const wrap = document.getElementById('wrap_subject_lookup');
+    const dd = document.getElementById('subjectSearchDropdown');
+    if (wrap && dd && !wrap.contains(ev.target)) {
+        dd.classList.add('hidden');
+    }
+});
 
 function resolvePlaceholders(str, valuesMap) {
     const sysMap = {
@@ -1448,6 +1667,9 @@ function resolvePlaceholders(str, valuesMap) {
     return String(str || '').replace(/\{\{([a-zA-Z0-9_]+)\}\}/g, (full, k) => {
         if (Object.prototype.hasOwnProperty.call(valuesMap, k) && String(valuesMap[k]).trim() !== '') {
             return valuesMap[k];
+        }
+        if (Object.prototype.hasOwnProperty.call(modalSubjectExtras, k) && String(modalSubjectExtras[k]).trim() !== '') {
+            return modalSubjectExtras[k];
         }
         if (Object.prototype.hasOwnProperty.call(sysMap, k) && String(sysMap[k]).trim() !== '') {
             return sysMap[k];

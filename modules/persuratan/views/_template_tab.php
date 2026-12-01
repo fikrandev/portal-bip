@@ -17,6 +17,7 @@ $tpl = $editingTemplate ?: [
     'id'               => '',
     'unit_nama'        => '',
     'jenis_id'         => '',
+    'target_source'    => 'none',
     'nama_template'    => '',
     'deskripsi'        => '',
     'default_perihal'  => '',
@@ -274,6 +275,25 @@ foreach ($units as $u) {
                             <input type="checkbox" name="is_active" value="1" <?= !empty($tpl['is_active']) ? 'checked' : '' ?> class="w-4 h-4 rounded text-primary-600">
                             <span>Template Aktif Dipakai</span>
                         </label>
+                    </div>
+
+                    <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div class="flex-1">
+                            <label class="block text-xs font-extrabold text-indigo-950 mb-1">Auto-Fill Data Dari Dropdown Pencarian</label>
+                            <p class="text-[11px] text-indigo-700">Aktifkan agar saat membuat surat keluar tinggal ketik/pilih Siswa atau Guru, semua kolom biodata otomatis terisi.</p>
+                        </div>
+                        <div class="flex items-center gap-2 sm:w-80">
+                            <select name="target_source" id="tpl_target_source" onchange="onTplTargetSourceChanged()"
+                                    class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-bold text-slate-800 outline-none focus:border-indigo-500">
+                                <option value="none" <?= ($tpl['target_source'] ?? 'none') === 'none' ? 'selected' : '' ?>>Tidak Pakai (Isi Manual)</option>
+                                <option value="siswa" <?= ($tpl['target_source'] ?? 'none') === 'siswa' ? 'selected' : '' ?>>Master Data Siswa (Surat Siswa)</option>
+                                <option value="pegawai" <?= ($tpl['target_source'] ?? 'none') === 'pegawai' ? 'selected' : '' ?>>Master Data Guru / Pegawai</option>
+                            </select>
+                            <button type="button" id="btnLoadPresetSubjectFields" onclick="loadSubjectPresetFields()"
+                                    class="<?= in_array($tpl['target_source'] ?? 'none', ['siswa', 'pegawai'], true) ? '' : 'hidden' ?> shrink-0 px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer">
+                                + Field Standar
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Field Isian Cepat -->
@@ -993,9 +1013,55 @@ foreach ($units as $u) {
             ['nomor_surat', 'tanggal_surat', 'tujuan', 'perihal'].forEach(sysVar => {
                 pillHtml += `<button type="button" onclick="insertSnippet('{{${sysVar}}}')" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-700 hover:text-white text-slate-700 font-mono cursor-pointer transition-colors">{{${sysVar}}}</button>`;
             });
+            const srcEl = document.getElementById('tpl_target_source');
+            const srcVal = srcEl ? srcEl.value : 'none';
+            if (srcVal === 'siswa') {
+                pillHtml += '<span class="ml-1 font-bold text-emerald-800">Auto Siswa:</span>';
+                ['nama_siswa', 'nis_nisn', 'ttl', 'kelas', 'nama_ortu', 'unit_sekolah', 'tahun_pelajaran', 'alamat'].forEach(sv => {
+                    pillHtml += `<button type="button" onclick="insertSnippet('{{${sv}}}')" class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-emerald-800 font-mono cursor-pointer transition-colors">{{${sv}}}</button>`;
+                });
+            } else if (srcVal === 'pegawai') {
+                pillHtml += '<span class="ml-1 font-bold text-emerald-800">Auto Guru/Staf:</span>';
+                ['nama_pegawai', 'nama_guru', 'jabatan', 'niy', 'nik', 'ttl', 'unit_tugas', 'alamat'].forEach(pv => {
+                    pillHtml += `<button type="button" onclick="insertSnippet('{{${pv}}}')" class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-600 hover:text-white border border-emerald-200 text-emerald-800 font-mono cursor-pointer transition-colors">{{${pv}}}</button>`;
+                });
+            }
             pills.innerHTML = pillHtml;
             document.getElementById('tpl_fields_json').value = JSON.stringify(currentFields);
         }
+
+        window.onTplTargetSourceChanged = function() {
+            const src = document.getElementById('tpl_target_source')?.value || 'none';
+            const btn = document.getElementById('btnLoadPresetSubjectFields');
+            if (btn) btn.classList.toggle('hidden', src !== 'siswa' && src !== 'pegawai');
+            renderFieldRows();
+        };
+
+        window.loadSubjectPresetFields = function() {
+            const src = document.getElementById('tpl_target_source')?.value || 'none';
+            const presets = src === 'siswa' ? [
+                { key: 'nama_siswa', label: 'Nama Lengkap Siswa', type: 'text', placeholder: 'Otomatis dari pilih siswa', default_value: '', options: '', required: true },
+                { key: 'nis_nisn', label: 'NIS / NISN', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'ttl', label: 'Tempat, Tanggal Lahir', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'kelas', label: 'Kelas / Rombel', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'nama_ortu', label: 'Nama Orang Tua / Wali', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'unit_sekolah', label: 'Unit Sekolah', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'tahun_pelajaran', label: 'Tahun Pelajaran', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+            ] : (src === 'pegawai' ? [
+                { key: 'nama_pegawai', label: 'Nama Guru / Pegawai', type: 'text', placeholder: 'Otomatis dari pilih guru/pegawai', default_value: '', options: '', required: true },
+                { key: 'jabatan', label: 'Jabatan', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'niy', label: 'NIY / NIP', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'ttl', label: 'Tempat, Tanggal Lahir', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'unit_tugas', label: 'Unit Tugas', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+                { key: 'alamat', label: 'Alamat', type: 'text', placeholder: 'Otomatis', default_value: '', options: '', required: false },
+            ] : []);
+
+            const existingKeys = new Set(currentFields.map(f => String(f.key || '')));
+            presets.forEach(p => {
+                if (!existingKeys.has(p.key)) currentFields.push(p);
+            });
+            renderFieldRows();
+        };
 
         window.addTemplateFieldRow = function() {
             const n = currentFields.length + 1;

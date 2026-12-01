@@ -156,6 +156,7 @@ class PersuratanModel
                 `scope` ENUM('yayasan','sekolah') NOT NULL DEFAULT 'sekolah',
                 `unit_nama` VARCHAR(50) DEFAULT NULL,
                 `jenis_id` INT(11) DEFAULT NULL,
+                `target_source` ENUM('none','siswa','pegawai') NOT NULL DEFAULT 'none',
                 `nama_template` VARCHAR(150) NOT NULL,
                 `deskripsi` VARCHAR(255) DEFAULT NULL,
                 `default_perihal` VARCHAR(255) DEFAULT NULL,
@@ -172,6 +173,15 @@ class PersuratanModel
                 KEY `idx_tpl_active` (`is_active`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
+
+        try {
+            $chkTplSrc = $pdo->query("SHOW COLUMNS FROM `persuratan_template` LIKE 'target_source'")->fetchAll();
+            if (empty($chkTplSrc)) {
+                $pdo->exec("ALTER TABLE `persuratan_template` ADD COLUMN `target_source` ENUM('none','siswa','pegawai') NOT NULL DEFAULT 'none' AFTER `jenis_id`");
+                $pdo->exec("UPDATE `persuratan_template` SET `target_source` = 'siswa' WHERE `target_source` = 'none' AND (LOWER(`nama_template`) LIKE '%siswa%' OR `fields_json` LIKE '%\"nama_siswa\"%')");
+                $pdo->exec("UPDATE `persuratan_template` SET `target_source` = 'pegawai' WHERE `target_source` = 'none' AND (LOWER(`nama_template`) LIKE '%guru%' OR LOWER(`nama_template`) LIKE '%pegawai%' OR `fields_json` LIKE '%\"nama_pegawai\"%')");
+            }
+        } catch (Throwable $e) {}
 
         $pdo->exec("
             CREATE TABLE IF NOT EXISTS `persuratan_tahun` (
@@ -1621,6 +1631,9 @@ class PersuratanModel
 
         $unitNama = trim((string)($data['unit_nama'] ?? '')) ?: null;
         $jenisId = !empty($data['jenis_id']) ? (int)$data['jenis_id'] : null;
+        $targetSource = in_array($data['target_source'] ?? 'none', ['none', 'siswa', 'pegawai'], true)
+            ? $data['target_source']
+            : 'none';
         $deskripsi = trim((string)($data['deskripsi'] ?? '')) ?: null;
         $defPerihal = trim((string)($data['default_perihal'] ?? '')) ?: null;
         $defLampiran = trim((string)($data['default_lampiran'] ?? '')) ?: null;
@@ -1657,12 +1670,12 @@ class PersuratanModel
         if ($id && $id > 0) {
             self::db()->query("
                 UPDATE `persuratan_template` SET
-                    `unit_nama` = ?, `jenis_id` = ?, `nama_template` = ?, `deskripsi` = ?,
+                    `unit_nama` = ?, `jenis_id` = ?, `target_source` = ?, `nama_template` = ?, `deskripsi` = ?,
                     `default_perihal` = ?, `default_lampiran` = ?, `isi_template` = ?,
                     `fields_json` = ?, `layout_json` = ?, `is_active` = ?
                 WHERE `id` = ? AND `scope` = ?
             ", [
-                $unitNama, $jenisId, $nama, $deskripsi,
+                $unitNama, $jenisId, $targetSource, $nama, $deskripsi,
                 $defPerihal, $defLampiran, $isi,
                 $fieldsJson, $layoutJson, $isActive,
                 $id, $scope
@@ -1672,12 +1685,12 @@ class PersuratanModel
 
         self::db()->query("
             INSERT INTO `persuratan_template` (
-                `scope`, `unit_nama`, `jenis_id`, `nama_template`, `deskripsi`,
+                `scope`, `unit_nama`, `jenis_id`, `target_source`, `nama_template`, `deskripsi`,
                 `default_perihal`, `default_lampiran`, `isi_template`, `fields_json`,
                 `layout_json`, `is_active`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
-            $scope, $unitNama, $jenisId, $nama, $deskripsi,
+            $scope, $unitNama, $jenisId, $targetSource, $nama, $deskripsi,
             $defPerihal, $defLampiran, $isi, $fieldsJson,
             $layoutJson, $isActive, class_exists('Auth') ? (int)(Auth::id() ?? 0) : null
         ]);
@@ -1693,6 +1706,7 @@ class PersuratanModel
         return self::saveTemplate($scope, [
             'unit_nama'        => $tpl['unit_nama'],
             'jenis_id'         => $tpl['jenis_id'],
+            'target_source'    => $tpl['target_source'] ?? 'none',
             'nama_template'    => $tpl['nama_template'] . ' (Salinan)',
             'deskripsi'        => $tpl['deskripsi'],
             'default_perihal'  => $tpl['default_perihal'],
@@ -1790,6 +1804,7 @@ class PersuratanModel
                     'nama_template'    => 'Surat Keterangan Siswa Aktif',
                     'deskripsi'        => 'Judul tengah + tabel biodata siswa + tanggal & TTD di kanan bawah.',
                     'jenis_id'         => $jenisMap['KET'] ?? null,
+                    'target_source'    => 'siswa',
                     'default_perihal'  => 'Surat Keterangan Siswa Aktif a.n. {{nama_siswa}}',
                     'default_lampiran' => '-',
                     'isi_template'     => "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nYang bertanda tangan di bawah ini Kepala {{unit_sekolah}}, menerangkan dengan sesungguhnya bahwa:\n\nNama Lengkap :: **{{nama_siswa}}**\nNIS / NISN :: {{nis_nisn}}\nTempat, Tanggal Lahir :: {{ttl}}\nKelas :: {{kelas}}\nNama Orang Tua / Wali :: {{nama_ortu}}\n\nAdalah benar peserta didik aktif pada {{unit_sekolah}} Tahun Pelajaran {{tahun_pelajaran}} dan berkelakuan baik.\n\nSurat keterangan ini dibuat untuk keperluan **{{keperluan}}**. Demikian untuk dapat dipergunakan sebagaimana mestinya.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.",
@@ -1816,6 +1831,7 @@ class PersuratanModel
                     'nama_template'    => 'Surat Tugas Guru / Pegawai',
                     'deskripsi'        => 'Format Surat Tugas dengan judul tengah dan rincian kegiatan.',
                     'jenis_id'         => $jenisMap['ST'] ?? null,
+                    'target_source'    => 'pegawai',
                     'default_perihal'  => 'Surat Tugas {{nama_kegiatan}}',
                     'default_lampiran' => '-',
                     'isi_template'     => "Yang bertanda tangan di bawah ini Kepala Sekolah memberikan tugas kepada:\n\nNama Pegawai :: **{{nama_pegawai}}**\nJabatan / Unit :: {{jabatan}}\n\nUntuk melaksanakan tugas mengikuti kegiatan **{{nama_kegiatan}}**, yang insyaAllah akan dilaksanakan pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nWaktu :: {{waktu}}\nTempat :: {{tempat}}\n\nDemikian surat tugas ini dibuat agar dilaksanakan dengan penuh tanggung jawab dan melaporkan hasilnya setelah kegiatan selesai.",
@@ -1862,6 +1878,7 @@ class PersuratanModel
                     'nama_template'    => 'Surat Tugas Yayasan',
                     'deskripsi'        => 'Format Surat Tugas pengurus Yayasan dengan judul tengah.',
                     'jenis_id'         => $jenisMap['ST'] ?? null,
+                    'target_source'    => 'pegawai',
                     'default_perihal'  => 'Surat Tugas {{nama_kegiatan}}',
                     'default_lampiran' => '-',
                     'isi_template'     => "Pengurus Yayasan Bina Insan Palu menugaskan kepada:\n\nNama :: **{{nama_pegawai}}**\nJabatan / Unit :: {{jabatan}}\n\nUntuk melaksanakan tugas: **{{nama_kegiatan}}** pada:\n\nHari / Tanggal :: {{hari_tanggal}}\nTempat :: {{tempat}}\n\nDemikian surat tugas ini dibuat untuk dilaksanakan dengan sebaik-baiknya.",
@@ -1910,6 +1927,7 @@ class PersuratanModel
                 try {
                     self::saveTemplate($sc, [
                         'jenis_id'         => $st['jenis_id'],
+                        'target_source'    => $st['target_source'] ?? 'none',
                         'nama_template'    => $st['nama_template'],
                         'deskripsi'        => $st['deskripsi'],
                         'default_perihal'  => $st['default_perihal'],
@@ -1924,5 +1942,226 @@ class PersuratanModel
 
             self::db()->query("UPDATE `persuratan_pengaturan` SET templates_seeded = 1 WHERE scope = ?", [$sc]);
         }
+    }
+
+    /**
+     * Format tanggal Y-m-d ke format Indonesia ("12 Mei 2015")
+     */
+    private static function formatDateId(?string $ymd): string
+    {
+        $raw = trim((string)$ymd);
+        if ($raw === '' || $raw === '0000-00-00') {
+            return '';
+        }
+        $ts = strtotime($raw);
+        if ($ts === false) {
+            return $raw;
+        }
+        $bulan = [1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'];
+        return date('j', $ts) . ' ' . ($bulan[(int)date('n', $ts)] ?? '') . ' ' . date('Y', $ts);
+    }
+
+    /**
+     * Cari data Siswa atau Guru/Pegawai untuk auto-fill template Surat Keluar
+     */
+    public static function searchSubjectForTemplate(string $type, string $unit = '', string $query = '', int $limit = 40): array
+    {
+        self::ensureSchema();
+        $limit = max(10, min(100, $limit));
+        $qTrim = trim($query);
+        $unitUpper = strtoupper(trim($unit));
+
+        if ($type === 'siswa') {
+            $taRow = self::db()->find("SELECT id, nama_tahun FROM `tahun_akademik` WHERE is_active = 1 LIMIT 1");
+            $taId = (int)($taRow['id'] ?? 0);
+            $taNama = trim((string)($taRow['nama_tahun'] ?? ''));
+
+            $schoolNames = [];
+            try {
+                $sRows = self::db()->findAll("SELECT setting_key, setting_value FROM `settings` WHERE setting_key LIKE 'nama_sekolah_%'");
+                foreach ($sRows as $sr) {
+                    $schoolNames[$sr['setting_key']] = trim((string)$sr['setting_value']);
+                }
+            } catch (Throwable $e) {}
+
+            $where = ["is_active = 1"];
+            $params = [];
+
+            if ($taId > 0) {
+                $cntTa = self::db()->find("SELECT COUNT(*) as c FROM `siswa` WHERE is_active = 1 AND tahun_akademik_id = ?", [$taId]);
+                if ((int)($cntTa['c'] ?? 0) > 0) {
+                    $where[] = "tahun_akademik_id = ?";
+                    $params[] = $taId;
+                }
+            }
+
+            if ($unitUpper !== '' && $unitUpper !== 'YAYASAN') {
+                if ($unitUpper === 'PAUD') {
+                    $where[] = "(UPPER(TRIM(jenjang)) IN ('PAUD','TK','KB'))";
+                } else {
+                    $where[] = "UPPER(TRIM(jenjang)) = ?";
+                    $params[] = $unitUpper;
+                }
+            }
+
+            if ($qTrim !== '') {
+                $like = '%' . $qTrim . '%';
+                $where[] = "(nama_lengkap LIKE ? OR nama LIKE ? OR nis LIKE ? OR nisn LIKE ? OR kelas LIKE ?)";
+                array_push($params, $like, $like, $like, $like, $like);
+            }
+
+            $whereSql = implode(' AND ', $where);
+            $rows = self::db()->findAll("
+                SELECT id, nis, nisn, nama_lengkap, nama, tempat_lahir, tgl_lahir, tanggal_lahir,
+                       jenis_kelamin, no_nik, jenjang, kelas, tahun_ajaran, alamat, no_hp, nama_ayah, nama_ibu
+                FROM `siswa`
+                WHERE {$whereSql}
+                ORDER BY kelas ASC, COALESCE(NULLIF(TRIM(nama_lengkap), ''), nama) ASC
+                LIMIT {$limit}
+            ", $params);
+
+            $items = [];
+            foreach ($rows as $r) {
+                $namaSiswa = trim((string)($r['nama_lengkap'] ?: ($r['nama'] ?? '')));
+                $nis = trim((string)($r['nis'] ?? ''));
+                $nisn = trim((string)($r['nisn'] ?? ''));
+                $nisNisn = implode(' / ', array_values(array_filter([$nis, $nisn], fn($v) => $v !== '')));
+                $tmpLahir = trim((string)($r['tempat_lahir'] ?? ''));
+                $tglRaw = trim((string)($r['tanggal_lahir'] ?: ($r['tgl_lahir'] ?? '')));
+                $tglFmt = self::formatDateId($tglRaw);
+                $ttl = implode(', ', array_values(array_filter([$tmpLahir, $tglFmt], fn($v) => $v !== '')));
+                $jenj = strtoupper(trim((string)($r['jenjang'] ?? 'SD')));
+                $kelas = trim((string)($r['kelas'] ?? ''));
+                $ortu = trim((string)($r['nama_ayah'] ?: ($r['nama_ibu'] ?? '')));
+                $jkRaw = strtoupper(trim((string)($r['jenis_kelamin'] ?? '')));
+                $jk = ($jkRaw === 'P' || str_contains($jkRaw, 'PEREMPUAN')) ? 'Perempuan' : 'Laki-laki';
+                $unitSekolah = $schoolNames["nama_sekolah_{$jenj}"] ?? (($jenj === 'SD') ? 'SDIT Bina Insan Palu' : "{$jenj} IT Bina Insan Palu");
+                $thnAjar = trim((string)($r['tahun_ajaran'] ?: ($taNama ?: (date('Y') . '/' . (date('Y') + 1)))));
+
+                $metaParts = array_values(array_filter([
+                    $kelas !== '' ? "Kelas {$kelas}" : $jenj,
+                    $nisn !== '' ? "NISN: {$nisn}" : ($nis !== '' ? "NIS: {$nis}" : ''),
+                ]));
+
+                $items[] = [
+                    'id'       => (int)$r['id'],
+                    'label'    => $namaSiswa . (!empty($metaParts) ? ' (' . implode(' • ', $metaParts) . ')' : ''),
+                    'sublabel' => $jenj . ($ortu !== '' ? " • Orang Tua: {$ortu}" : ''),
+                    'fields'   => [
+                        'nama_siswa'           => $namaSiswa,
+                        'nama_lengkap'         => $namaSiswa,
+                        'nama'                 => $namaSiswa,
+                        'siswa'                => $namaSiswa,
+                        'nis'                  => $nis,
+                        'nisn'                 => $nisn,
+                        'nis_nisn'             => $nisNisn ?: '-',
+                        'tempat_lahir'         => $tmpLahir,
+                        'tanggal_lahir'        => $tglFmt,
+                        'ttl'                  => $ttl ?: '-',
+                        'tempat_tanggal_lahir' => $ttl ?: '-',
+                        'jenis_kelamin'        => $jk,
+                        'kelas'                => $kelas,
+                        'jenjang'              => $jenj,
+                        'unit_sekolah'         => $unitSekolah,
+                        'nama_sekolah'         => $unitSekolah,
+                        'tahun_pelajaran'      => $thnAjar,
+                        'tahun_ajaran'         => $thnAjar,
+                        'nama_ayah'            => trim((string)($r['nama_ayah'] ?? '')),
+                        'nama_ibu'             => trim((string)($r['nama_ibu'] ?? '')),
+                        'nama_ortu'            => $ortu,
+                        'orang_tua'            => $ortu,
+                        'nama_wali'            => $ortu,
+                        'alamat'               => trim((string)($r['alamat'] ?? '')),
+                        'no_nik'               => trim((string)($r['no_nik'] ?? '')),
+                        'no_hp'                => trim((string)($r['no_hp'] ?? '')),
+                    ],
+                ];
+            }
+            return $items;
+        }
+
+        if ($type === 'pegawai') {
+            $where = ["p.is_active = 1"];
+            $params = [];
+
+            if ($unitUpper !== '' && $unitUpper !== 'YAYASAN') {
+                $where[] = "(p.unit_tugas IS NULL OR TRIM(p.unit_tugas) = '' OR LOWER(p.unit_tugas) LIKE ?)";
+                $params[] = '%' . strtolower($unitUpper) . '%';
+            }
+
+            if ($qTrim !== '') {
+                $like = '%' . $qTrim . '%';
+                $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.nik LIKE ? OR p.jabatan LIKE ? OR p.unit_tugas LIKE ?)";
+                array_push($params, $like, $like, $like, $like, $like);
+            }
+
+            $whereSql = implode(' AND ', $where);
+            $rows = self::db()->findAll("
+                SELECT p.id, p.nama, p.gelar, p.niy, p.nik, p.tempat_lahir, p.tanggal_lahir,
+                       p.jenis_kelamin, p.jabatan, p.unit_tugas, p.jenis_pegawai, p.status_kerja,
+                       p.no_wa, p.email, p.alamat
+                FROM `pegawai` p
+                WHERE {$whereSql}
+                ORDER BY p.nama ASC
+                LIMIT {$limit}
+            ", $params);
+
+            $items = [];
+            foreach ($rows as $r) {
+                $namaRaw = trim((string)($r['nama'] ?? ''));
+                $gelar = trim((string)($r['gelar'] ?? ''));
+                $namaGelar = $namaRaw . ($gelar !== '' && stripos($namaRaw, $gelar) === false ? ', ' . $gelar : '');
+                $niy = trim((string)($r['niy'] ?? ''));
+                $jabatan = trim((string)($r['jabatan'] ?? '')) ?: trim((string)($r['jenis_pegawai'] ?? 'Guru / Pegawai'));
+                $unitTugas = trim((string)($r['unit_tugas'] ?? 'Yayasan'));
+                $tmpLahir = trim((string)($r['tempat_lahir'] ?? ''));
+                $tglFmt = self::formatDateId($r['tanggal_lahir'] ?? '');
+                $ttl = implode(', ', array_values(array_filter([$tmpLahir, $tglFmt], fn($v) => $v !== '')));
+                $jkRaw = strtoupper(trim((string)($r['jenis_kelamin'] ?? '')));
+                $jk = ($jkRaw === 'P' || str_contains($jkRaw, 'PEREMPUAN')) ? 'Perempuan' : 'Laki-laki';
+
+                $metaParts = array_values(array_filter([
+                    $jabatan,
+                    $unitTugas !== '' ? $unitTugas : '',
+                    $niy !== '' ? "NIY: {$niy}" : '',
+                ]));
+
+                $items[] = [
+                    'id'       => (int)$r['id'],
+                    'label'    => $namaGelar . (!empty($metaParts) ? ' (' . implode(' • ', array_slice($metaParts, 0, 2)) . ')' : ''),
+                    'sublabel' => implode(' • ', $metaParts),
+                    'fields'   => [
+                        'nama_pegawai'         => $namaGelar,
+                        'nama_guru'            => $namaGelar,
+                        'guru'                 => $namaGelar,
+                        'pegawai'              => $namaGelar,
+                        'nama'                 => $namaGelar,
+                        'nama_tanpa_gelar'     => $namaRaw,
+                        'gelar'                => $gelar,
+                        'niy'                  => $niy,
+                        'nip'                  => $niy,
+                        'nik'                  => trim((string)($r['nik'] ?? '')),
+                        'tempat_lahir'         => $tmpLahir,
+                        'tanggal_lahir'        => $tglFmt,
+                        'ttl'                  => $ttl ?: '-',
+                        'tempat_tanggal_lahir' => $ttl ?: '-',
+                        'jenis_kelamin'        => $jk,
+                        'jabatan'              => $jabatan . ($unitTugas !== '' && stripos($jabatan, $unitTugas) === false ? " ({$unitTugas})" : ''),
+                        'jabatan_saja'         => $jabatan,
+                        'unit_tugas'           => $unitTugas,
+                        'unit'                 => $unitTugas,
+                        'jenis_pegawai'        => trim((string)($r['jenis_pegawai'] ?? '')),
+                        'status_kerja'         => trim((string)($r['status_kerja'] ?? '')),
+                        'no_wa'                => trim((string)($r['no_wa'] ?? '')),
+                        'no_hp'                => trim((string)($r['no_wa'] ?? '')),
+                        'email'                => trim((string)($r['email'] ?? '')),
+                        'alamat'               => trim((string)($r['alamat'] ?? '')),
+                    ],
+                ];
+            }
+            return $items;
+        }
+
+        return [];
     }
 }
