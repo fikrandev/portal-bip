@@ -98,6 +98,189 @@ class JurnalStaffModel
     }
 
     /**
+     * Evaluasi status absensi/kehadiran Staff pada tanggal tertentu sebagai gerbang pengisian Jurnal Staff:
+     * - Jika Cuti / Izin Tidak Masuk / Sakit / Dinas Luar / Alpha / Belum Absen -> can_fill = false (jurnal tidak muncul)
+     * - Jika Hadir / Terlambat (ada jam_masuk) -> can_fill = true, disertai jam_masuk untuk mengunci slot sebelumnya (= 0)
+     */
+    public static function getStaffAttendanceGateForDate(int $pegawaiId, string $date, ?array $preloadedAbsenLog = null, ?string $preloadedExcused = null): array
+    {
+        $today = date('Y-m-d');
+
+        if ($pegawaiId <= 0) {
+            return [
+                'can_fill'     => false,
+                'reason_code'  => 'belum_absen',
+                'status_label' => 'Belum Absen Masuk',
+                'jam_masuk'    => null,
+                'jam_masuk_hi' => null,
+                'is_late'      => false,
+                'message'      => 'Identitas pegawai tidak ditemukan. Silakan lakukan absen masuk terlebih dahulu.',
+            ];
+        }
+
+        // 1. Cek Cuti / Izin Tidak Masuk / Sakit / Dinas Luar (excused)
+        $excusedReason = $preloadedExcused;
+        if ($excusedReason === null) {
+            try {
+                require_once MODULES_PATH . '/kelola-jurnal-staff/services/JurnalStaffReminderService.php';
+                $excusedReason = JurnalStaffReminderService::getStaffExcusedReason($pegawaiId, $date);
+            } catch (Throwable $e) {
+                $excusedReason = null;
+            }
+        }
+        if ($excusedReason !== null && trim($excusedReason) !== '') {
+            return [
+                'can_fill'     => false,
+                'reason_code'  => 'excused',
+                'status_label' => $excusedReason,
+                'jam_masuk'    => null,
+                'jam_masuk_hi' => null,
+                'is_late'      => false,
+                'message'      => "Anda tercatat {$excusedReason} pada tanggal ini sehingga pengisian jurnal kerja tidak tersedia.",
+            ];
+        }
+
+        // 2. Cek catatan absensi harian (absen_pegawai_log)
+        $log = $preloadedAbsenLog;
+        if ($log === null) {
+            try {
+                $db = Database::getInstance();
+                $log = $db->find("
+                    SELECT status, jam_masuk, jam_pulang
+                    FROM `absen_pegawai_log`
+                    WHERE pegawai_id = ? AND tanggal = ?
+                    LIMIT 1
+                ", [$pegawaiId, $date]) ?: [];
+            } catch (Throwable $e) {
+                $log = [];
+            }
+        }
+
+        if (empty($log)) {
+            $isToday = ($date === $today);
+            return [
+                'can_fill'     => false,
+                'reason_code'  => 'belum_absen',
+                'status_label' => $isToday ? 'Belum Absen Masuk' : 'Tidak Hadir / Tidak Absen',
+                'jam_masuk'    => null,
+                'jam_masuk_hi' => null,
+                'is_late'      => false,
+                'message'      => $isToday
+                    ? 'Anda belum melakukan Absen Masuk hari ini. Silakan Absen Masuk terlebih dahulu agar jadwal pengisian jurnal muncul.'
+                    : 'Tidak ada catatan Absen Masuk pada tanggal ini sehingga pengisian jurnal tidak tersedia.',
+            ];
+        }
+
+        $statusRaw = trim((string)($log['status'] ?? ''));
+        $statusLower = strtolower($statusRaw);
+
+        // Status non-hadir di absen_pegawai_log
+        if (in_array($statusLower, ['izin', 'sakit', 'cuti', 'dinas luar', 'alpha', 'alpa'], true)) {
+            $isAlpha = in_array($statusLower, ['alpha', 'alpa'], true);
+            return [
+                'can_fill'     => false,
+                'reason_code'  => $isAlpha ? 'alpha' : 'excused',
+                'status_label' => $isAlpha ? 'Alpha / Tidak Hadir' : $statusRaw,
+                'jam_masuk'    => null,
+                'jam_masuk_hi' => null,
+                'is_late'      => false,
+                'message'      => "Status kehadiran Anda tercatat {$statusRaw} pada tanggal ini sehingga pengisian jurnal kerja tidak tersedia.",
+            ];
+        }
+
+        $jamMasukRaw = trim((string)($log['jam_masuk'] ?? ''));
+        if ($jamMasukRaw === '') {
+            $isToday = ($date === $today);
+            return [
+                'can_fill'     => false,
+                'reason_code'  => 'belum_absen',
+                'status_label' => $isToday ? 'Belum Absen Masuk' : 'Tidak Absen Masuk',
+                'jam_masuk'    => null,
+                'jam_masuk_hi' => null,
+                'is_late'      => false,
+                'message'      => $isToday
+                    ? 'Jam absen masuk belum tercatat. Silakan lakukan Absen Masuk terlebih dahulu agar jadwal jurnal muncul.'
+                    : 'Jam absen masuk tidak tercatat pada tanggal ini sehingga pengisian jurnal tidak tersedia.',
+            ];
+        }
+
+        $jmTs = strtotime($jamMasukRaw);
+        $jamMasukNorm = $jmTs !== false ? date('H:i:s', $jmTs) : $jamMasukRaw;
+        $jamMasukHi   = substr($jamMasukNorm, 0, 5);
+        $isLate       = ($statusLower === 'terlambat');
+
+        return [
+            'can_fill'     => true,
+            'reason_code'  => $isLate ? 'terlambat' : 'hadir',
+            'status_label' => $isLate ? 'Terlambat' : ($statusRaw ?: 'Hadir'),
+            'jam_masuk'    => $jamMasukNorm,
+            'jam_masuk_hi' => $jamMasukHi,
+            'is_late'      => $isLate,
+            'message'      => $isLate
+                ? "Absen masuk tercatat pukul {$jamMasukHi} WITA (Terlambat). Slot jam yang telah berakhir sebelum kedatangan otomatis bernilai 0 dan terkunci."
+                : "Absen masuk tercatat pukul {$jamMasukHi} WITA.",
+        ];
+    }
+
+    /**
+     * Cek apakah suatu slot jam kerja terblokir (bernilai 0) akibat keterlambatan / jam absen masuk.
+     * Contoh: Staff datang / absen masuk jam 08:00 (atau 08:15), maka slot 07:00 - 08:00 (jam_selesai 08:00 <= 08:00)
+     * bernilai 0 dan tidak dapat diisi.
+     */
+    public static function isSlotBlockedByArrival(?array $jamRow, array $attendanceGate, string $jamRentang = ''): bool
+    {
+        if (empty($attendanceGate['can_fill'])) {
+            return true;
+        }
+
+        $jamMasukNorm = trim((string)($attendanceGate['jam_masuk'] ?? ''));
+        if ($jamMasukNorm === '') {
+            return false;
+        }
+
+        $endNorm = '';
+        if ($jamRow && !empty($jamRow['jam_selesai'])) {
+            $eTs = strtotime((string)$jamRow['jam_selesai']);
+            if ($eTs !== false) {
+                $endNorm = date('H:i:s', $eTs);
+            }
+        }
+        if ($endNorm === '' && trim($jamRentang) !== '') {
+            if (preg_match('/(\d{1,2})[:.](\d{2})(?::\d{2})?\s*-\s*(\d{1,2})[:.](\d{2})(?::\d{2})?/', $jamRentang, $m)) {
+                $endNorm = sprintf('%02d:%02d:00', (int)$m[3], (int)$m[4]);
+            }
+        }
+
+        if ($endNorm === '') {
+            return false;
+        }
+
+        return ($endNorm <= $jamMasukNorm);
+    }
+
+    /**
+     * Ambil map absen_pegawai_log [pegawai_id][tanggal] dalam 1 query batch untuk kebutuhan Rekap & Matrix
+     */
+    public static function getAbsenLogMapForRange(string $startDate, string $endDate, ?int $pegawaiId = null): array
+    {
+        $map = [];
+        try {
+            $db = Database::getInstance();
+            $sql = "SELECT pegawai_id, tanggal, status, jam_masuk, jam_pulang FROM `absen_pegawai_log` WHERE tanggal BETWEEN ? AND ?";
+            $params = [$startDate, $endDate];
+            if ($pegawaiId !== null && $pegawaiId > 0) {
+                $sql .= " AND pegawai_id = ?";
+                $params[] = $pegawaiId;
+            }
+            $rows = $db->findAll($sql, $params);
+            foreach ($rows as $r) {
+                $map[(int)$r['pegawai_id']][(string)$r['tanggal']] = $r;
+            }
+        } catch (Throwable $e) {}
+        return $map;
+    }
+
+    /**
      * Hitung total target sesi dalam rentang tanggal (memperhitungkan Sabtu hanya s/d jam 12:00 & hari libur)
      */
     public static function hitungTargetSesiRange(string $startDate, string $endDate, bool $excludeIstirahat = false): array
@@ -765,6 +948,17 @@ class JurnalStaffModel
             throw new Exception('Pada hari Sabtu, jam kerja Jurnal Staff hanya sampai pukul 12.00 WITA.');
         }
 
+        // Validasi koneksi Absensi Staff -> Jurnal (kecuali jika eksplisit di-bypass)
+        if ($pegawaiId > 0 && empty($data['_skip_attendance_check'])) {
+            $attGate = self::getStaffAttendanceGateForDate($pegawaiId, $tanggal);
+            if (empty($attGate['can_fill'])) {
+                throw new Exception($attGate['message']);
+            }
+            if (self::isSlotBlockedByArrival($jamRowCheck, $attGate, $jamRentang)) {
+                throw new Exception("Slot jam {$jamRentang} bernilai 0 dan tidak dapat diisi karena absen masuk tercatat pukul {$attGate['jam_masuk_hi']} WITA.");
+            }
+        }
+
         $resolvedTugas = self::resolveTugasPayload($data);
         $tugasId = $resolvedTugas['tugas_id'];
         $tugasIdsStr = $resolvedTugas['tugas_ids'];
@@ -836,6 +1030,7 @@ class JurnalStaffModel
             throw new Exception("Catatan jurnal tidak ditemukan.");
         }
 
+        $pegawaiId = (int)($existing['pegawai_id'] ?? ($data['pegawai_id'] ?? 0));
         $tanggal = !empty($data['tanggal']) ? trim($data['tanggal']) : $existing['tanggal'];
         $jamId = !empty($data['jam_id']) ? (int)$data['jam_id'] : $existing['jam_id'];
         $jamRentang = !empty($data['jam_rentang']) ? trim($data['jam_rentang']) : $existing['jam_rentang'];
@@ -843,6 +1038,17 @@ class JurnalStaffModel
         $jamRowCheck = $jamId ? self::getJamById($jamId) : null;
         if (!self::isJamAllowedForDate($jamRowCheck, $jamRentang, $tanggal)) {
             throw new Exception('Pada hari Sabtu, jam kerja Jurnal Staff hanya sampai pukul 12.00 WITA.');
+        }
+
+        // Validasi koneksi Absensi Staff -> Jurnal (kecuali jika eksplisit di-bypass)
+        if ($pegawaiId > 0 && empty($data['_skip_attendance_check'])) {
+            $attGate = self::getStaffAttendanceGateForDate($pegawaiId, $tanggal);
+            if (empty($attGate['can_fill'])) {
+                throw new Exception($attGate['message']);
+            }
+            if (self::isSlotBlockedByArrival($jamRowCheck, $attGate, $jamRentang)) {
+                throw new Exception("Slot jam {$jamRentang} bernilai 0 dan tidak dapat diisi karena absen masuk tercatat pukul {$attGate['jam_masuk_hi']} WITA.");
+            }
         }
 
         $hasTugasPayload = array_key_exists('tugas_ids', $data) || array_key_exists('tugas_id', $data) || array_key_exists('aktivitas', $data);
@@ -1532,10 +1738,12 @@ class JurnalStaffModel
                 $lbl = date('H.i', strtotime($jm['jam_mulai'])) . ' - ' . date('H.i', strtotime($jm['jam_selesai']));
                 $norm = self::normalizeRentangJam($jm['jam_mulai'] . ' - ' . $jm['jam_selesai']);
                 $byId[$jid] = [
-                    'id'        => $jid,
-                    'label'     => $lbl,
-                    'nama_sesi' => $jm['nama_sesi'] ?? '',
-                    'norm'      => $norm,
+                    'id'          => $jid,
+                    'label'       => $lbl,
+                    'nama_sesi'   => $jm['nama_sesi'] ?? '',
+                    'norm'        => $norm,
+                    'jam_mulai'   => $jm['jam_mulai'] ?? '',
+                    'jam_selesai' => $jm['jam_selesai'] ?? '',
                 ];
                 if ($norm !== '') {
                     $byRentang[$norm] = $jid;
@@ -1676,6 +1884,9 @@ class JurnalStaffModel
             $staffHasMatchingJournal[$pid] = true;
         }
 
+        // 4b. Ambil log absensi pegawai pada periode tersebut (1 batch query) untuk sinkronisasi hadir/izin/terlambat
+        $absenLogMap = self::getAbsenLogMapForRange($startDate, $endDate, $filterPegawaiId);
+
         // Jika ada filterSearch, buang staff yang tidak cocok profil maupun jurnalnya
         if ($filterSearch !== '') {
             foreach ($filteredStaff as $pid => $st) {
@@ -1789,9 +2000,13 @@ class JurnalStaffModel
                     continue;
                 }
 
-                // Cek apakah staff sedang Cuti / Izin / Sakit / Dinas Luar pada tanggal ini
+                // Cek status kehadiran / absensi & keterlambatan pada tanggal ini
                 $excusedReason = JurnalStaffReminderService::getStaffExcusedReason($pid, $dStr);
-                if ($excusedReason !== null && $filledCount === 0) {
+                $absenRowDay = $absenLogMap[$pid][$dStr] ?? [];
+                $attGateDay = self::getStaffAttendanceGateForDate($pid, $dStr, $absenRowDay, $excusedReason);
+
+                // Jika staff sedang Cuti / Izin / Sakit / Dinas Luar pada tanggal ini -> dikecualikan (0 sesi)
+                if ($excusedReason !== null) {
                     $hariCutiIzinStaff++;
                     $staffDatesMatrix[$dStr] = [
                         'status'         => 'excused',
@@ -1803,6 +2018,31 @@ class JurnalStaffModel
                         'missing_jams'   => [],
                     ];
                     continue;
+                }
+
+                // Jika tidak hadir / tidak absen masuk / Alpha -> seluruh sesi dianggap 0 (tidak ada isi)
+                $lateBlockedLabels = [];
+                if (empty($attGateDay['can_fill'])) {
+                    $filledReqIds = [];
+                    $extraSlots = 0;
+                    $filledCount = 0;
+                    $missingLabels = array_values($dayReqLabels);
+                    $dayActivities = [];
+                } else {
+                    // Jika terlambat (misal datang 08:00), slot yang berakhir <= jam_masuk (misal 07:00-08:00) otomatis bernilai 0
+                    foreach ($dayReqMapById as $rJid => $rMeta) {
+                        if (self::isSlotBlockedByArrival($rMeta, $attGateDay)) {
+                            unset($filledReqIds[$rJid]);
+                            $lateBlockedLabels[$rJid] = ($dayReqLabels[$rJid] ?? $rMeta['label']) . ' [0 - Datang ' . ($attGateDay['jam_masuk_hi'] ?? '') . ']';
+                        }
+                    }
+                    $filledCount = min($dayExpectedSesi, count($filledReqIds) + $extraSlots);
+                    $missingLabels = [];
+                    foreach ($dayReqLabels as $rJid => $rLbl) {
+                        if (!isset($filledReqIds[$rJid])) {
+                            $missingLabels[] = $lateBlockedLabels[$rJid] ?? $rLbl;
+                        }
+                    }
                 }
 
                 // Hari kerja aktif yang wajib diisi (Sabtu hanya sampai jam 12:00)
@@ -1852,12 +2092,21 @@ class JurnalStaffModel
                     ];
                 }
 
+                $detailNote = !empty($dayActivities)
+                    ? implode(' • ', array_slice($dayActivities, 0, 4))
+                    : (empty($attGateDay['can_fill']) ? ($attGateDay['status_label'] ?? 'Tidak Hadir / Belum Absen') : 'Belum mengisi jurnal');
+                if (!empty($lateBlockedLabels)) {
+                    $detailNote .= ' | Terlambat (' . ($attGateDay['jam_masuk_hi'] ?? '') . '): ' . count($lateBlockedLabels) . ' slot = 0';
+                }
+
                 $staffDatesMatrix[$dStr] = [
                     'status'         => $cellStatus,
                     'filled_count'   => $filledCount,
                     'expected_count' => $dayExpectedSesi,
                     'missing_count'  => $missingCount,
-                    'details'        => !empty($dayActivities) ? implode(' • ', array_slice($dayActivities, 0, 4)) : 'Belum mengisi jurnal',
+                    'absen_status'   => $attGateDay['status_label'] ?? '',
+                    'jam_masuk'      => $attGateDay['jam_masuk_hi'] ?? null,
+                    'details'        => $detailNote,
                     'missing_jams'   => $missingLabels,
                 ];
             }

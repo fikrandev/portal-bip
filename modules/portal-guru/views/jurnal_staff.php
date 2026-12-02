@@ -10,7 +10,10 @@
  * - Rekap progres pengisian harian dan riwayat jurnal sebelumnya
  */
 $isHoliday = !empty($isHoliday);
-$canFill = isset($canFill) ? (bool)$canFill : ($isToday && !$isHoliday);
+$attendanceGate = is_array($attendanceGate ?? null) ? $attendanceGate : ['can_fill' => true, 'reason_code' => 'hadir', 'status_label' => 'Hadir', 'jam_masuk_hi' => null, 'is_late' => false, 'message' => ''];
+$attendanceCanFill = !empty($attendanceGate['can_fill']);
+$blockedJamIds = is_array($blockedJamIds ?? null) ? array_map('intval', $blockedJamIds) : [];
+$canFill = isset($canFill) ? (bool)$canFill : ($isToday && !$isHoliday && $attendanceCanFill);
 $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
 ?>
 
@@ -131,8 +134,16 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                         <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-sky-100 text-sky-800 border border-sky-200 shrink-0">
                             🏖️ <?= (!empty($liburInfo['is_sunday']) && empty($liburInfo['is_custom_libur'])) ? 'Hari Minggu (Libur)' : 'Libur: ' . e($liburInfo['nama_libur'] ?? 'Hari Libur') ?>
                         </span>
+                    <?php elseif (!$attendanceCanFill): ?>
+                        <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200 shrink-0">
+                            🚫 <?= e($attendanceGate['status_label'] ?? 'Tidak Hadir') ?>
+                        </span>
                     <?php elseif ($isToday): ?>
-                        <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">🟢 Hari Ini (Bisa Diisi)</span>
+                        <?php if (!empty($attendanceGate['is_late']) || !empty($blockedJamIds)): ?>
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-200 shrink-0">⏱️ Masuk <?= e($attendanceGate['jam_masuk_hi'] ?? '') ?> (Terlambat)</span>
+                        <?php else: ?>
+                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">🟢 Hadir <?= e($attendanceGate['jam_masuk_hi'] ?? '') ?> (Bisa Diisi)</span>
+                        <?php endif; ?>
                     <?php elseif ($isPastDate): ?>
                         <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200 shrink-0">🔒 Tanggal Lampau (Terkunci)</span>
                     <?php else: ?>
@@ -176,27 +187,50 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                 </p>
             </div>
         <?php else: ?>
-            <?php if (!$isToday): ?>
-                <div class="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
-                    <span class="text-sm shrink-0">🔒</span>
-                    <p class="text-[11px] leading-relaxed">
-                        <strong>Perhatian:</strong> Pengisian dan pengeditan jurnal kerja hanya diizinkan pada <strong>Hari Ini</strong>. Jurnal tanggal lampau tidak dapat diubah (hanya dapat dilihat rinciannya).
-                    </p>
+            <?php if (!$attendanceCanFill): ?>
+                <div class="p-3 rounded-2xl bg-rose-50/90 border border-rose-200 text-rose-900 text-xs flex items-start gap-2.5">
+                    <span class="text-base shrink-0"><?= ($attendanceGate['reason_code'] ?? '') === 'belum_absen' ? '⏰' : '🚫' ?></span>
+                    <div class="space-y-1 flex-1">
+                        <p class="text-[11px] leading-relaxed">
+                            <strong><?= e($attendanceGate['status_label'] ?? 'Tidak Hadir') ?>:</strong> <?= e($attendanceGate['message'] ?? 'Pengisian jurnal tidak tersedia pada tanggal ini.') ?>
+                        </p>
+                        <?php if (($attendanceGate['reason_code'] ?? '') === 'belum_absen' && $isToday): ?>
+                            <a href="<?= url('mobile/absen') ?>" class="inline-flex items-center gap-1.5 mt-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-xs press-bounce">
+                                <span>📍 Absen Masuk Sekarang</span>
+                            </a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php else: ?>
+                <?php if (!$isToday): ?>
+                    <div class="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                        <span class="text-sm shrink-0">🔒</span>
+                        <p class="text-[11px] leading-relaxed">
+                            <strong>Perhatian:</strong> Pengisian dan pengeditan jurnal kerja hanya diizinkan pada <strong>Hari Ini</strong>. Jurnal tanggal lampau tidak dapat diubah (hanya dapat dilihat rinciannya).
+                        </p>
+                    </div>
+                <?php elseif (!empty($blockedJamIds)): ?>
+                    <div class="p-2.5 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                        <span class="text-sm shrink-0">⏱️</span>
+                        <p class="text-[11px] leading-relaxed">
+                            <strong>Keterlambatan Tercatat (Masuk <?= e($attendanceGate['jam_masuk_hi'] ?? '-') ?> WITA):</strong> Sebanyak <strong><?= count($blockedJamIds) ?> slot jam</strong> sebelum waktu kedatangan otomatis bernilai <strong>0</strong> dan terkunci.
+                        </p>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Progress Bar Pengisian Harian -->
+                <div class="bg-slate-50 rounded-2xl p-2.5 border border-slate-100 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs gap-1.5 flex-wrap">
+                        <span class="font-medium text-slate-500 text-[10.5px]">Sesi Pada Tanggal Ini:</span>
+                        <span class="font-black text-[11px] <?= $totalTerisi === $totalSesi && $totalSesi > 0 ? 'text-emerald-700' : 'text-slate-800' ?>">
+                            <?= $totalTerisi ?> / <?= $totalSesi ?> Sesi Terisi (<?= $persenTerisi ?>%)
+                        </span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div class="h-full rounded-full <?= $persenTerisi >= 100 ? 'bg-emerald-500' : 'bg-primary-600' ?> transition-all duration-500" style="width: <?= min(100, $persenTerisi) ?>%"></div>
+                    </div>
                 </div>
             <?php endif; ?>
-
-            <!-- Progress Bar Pengisian Harian -->
-            <div class="bg-slate-50 rounded-2xl p-2.5 border border-slate-100 space-y-1.5">
-                <div class="flex items-center justify-between text-xs gap-1.5 flex-wrap">
-                    <span class="font-medium text-slate-500 text-[10.5px]">Sesi Pada Tanggal Ini:</span>
-                    <span class="font-black text-[11px] <?= $totalTerisi === $totalSesi && $totalSesi > 0 ? 'text-emerald-700' : 'text-slate-800' ?>">
-                        <?= $totalTerisi ?> / <?= $totalSesi ?> Sesi Terisi (<?= $persenTerisi ?>%)
-                    </span>
-                </div>
-                <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                    <div class="h-full rounded-full <?= $persenTerisi >= 100 ? 'bg-emerald-500' : 'bg-primary-600' ?> transition-all duration-500" style="width: <?= min(100, $persenTerisi) ?>%"></div>
-                </div>
-            </div>
         <?php endif; ?>
     </div>
 
@@ -223,7 +257,7 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                     <span>Pilih Jam Kerja:</span>
                 </span>
                 <p class="text-[10px] text-slate-400 font-medium">
-                    <?= $isHoliday ? 'Tanggal Libur (Tidak Ada Pengisian)' : ($canFill ? 'Bisa klik beberapa jam sekaligus' : 'Mode Terkunci (Hanya Lihat Rincian)') ?>
+                    <?= $isHoliday ? 'Tanggal Libur (Tidak Ada Pengisian)' : (!$attendanceCanFill ? e($attendanceGate['status_label'] ?? 'Tidak Hadir') . ' (Tidak Ada Pengisian)' : ($canFill ? 'Bisa klik beberapa jam sekaligus' : 'Mode Terkunci (Hanya Lihat Rincian)')) ?>
                 </p>
             </div>
             
@@ -278,6 +312,27 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
+        <?php elseif (!$attendanceCanFill): ?>
+            <div class="bg-white rounded-3xl p-6 text-center space-y-3 border border-rose-100 shadow-xs">
+                <div class="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-3xl">
+                    <?= ($attendanceGate['reason_code'] ?? '') === 'belum_absen' ? '📍' : '🚫' ?>
+                </div>
+                <div class="space-y-1">
+                    <h4 class="font-extrabold text-slate-800 text-sm">
+                        <?= e($attendanceGate['status_label'] ?? 'Pengisian Jurnal Tidak Tersedia') ?>
+                    </h4>
+                    <p class="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
+                        <?= e($attendanceGate['message'] ?? 'Anda tidak memiliki catatan kehadiran aktif pada tanggal ini sehingga form pengisian jurnal tidak ditampilkan.') ?>
+                    </p>
+                </div>
+                <?php if (($attendanceGate['reason_code'] ?? '') === 'belum_absen' && $isToday): ?>
+                    <div class="pt-1">
+                        <a href="<?= url('mobile/absen') ?>" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-extrabold shadow-md shadow-primary-600/25 press-bounce">
+                            <span>📍 Lakukan Absen Masuk</span>
+                        </a>
+                    </div>
+                <?php endif; ?>
+            </div>
         <?php elseif (!empty($jamList)): ?>
             <div class="grid grid-cols-3 gap-2 sm:gap-2.5 max-w-full min-w-0" id="grid-jam-staff">
                 <?php foreach ($jamList as $idx => $jam): ?>
@@ -288,8 +343,11 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                         $rentangStr = $rawMulai . ' - ' . $rawSelesai;
                         $rentangDisplay = str_replace(':', '.', $rawMulai) . ' - ' . str_replace(':', '.', $rawSelesai);
 
-                        // Cek apakah sudah diisi
-                        $existing = $journalByJamId[$jamId] ?? ($journalByJamId[$rentangStr] ?? null);
+                        // Cek apakah slot ini terkunci (0) karena terlambat / absen masuk setelah jam_selesai slot
+                        $isLateBlocked = in_array($jamId, $blockedJamIds, true);
+
+                        // Cek apakah sudah diisi (slot terlambat selalu 0)
+                        $existing = $isLateBlocked ? null : ($journalByJamId[$jamId] ?? ($journalByJamId[$rentangStr] ?? null));
                         $isFilled = !empty($existing);
                         
                         $tipe = strtolower($jam['tipe'] ?? 'aktifitas');
@@ -305,12 +363,19 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                             $badgeBg = 'bg-blue-100 text-blue-800 border-blue-200';
                             $iconEmoji = '📊';
                         }
+                        $cardClickHandler = $isLateBlocked
+                            ? "showLateBlockedNotice('" . e($rentangDisplay) . "', '" . e($attendanceGate['jam_masuk_hi'] ?? '') . "')"
+                            : ($canFill ? 'toggleSelectJam(' . $jamId . ')' : ($isFilled ? 'openStaffReadOnlyFromCard(' . $jamId . ')' : 'showStaffLockedNotice()'));
+                        $cardStyleCls = $isLateBlocked
+                            ? 'border-rose-200 bg-rose-50/40 opacity-70 cursor-not-allowed'
+                            : ($isFilled ? 'border-emerald-200 bg-emerald-50/25 hover:border-emerald-300 cursor-pointer' : 'border-slate-200/90 bg-white hover:border-primary-300 shadow-2xs cursor-pointer');
                     ?>
                     
                     <div id="card-jam-<?= $jamId ?>"
-                         onclick="<?= $canFill ? 'toggleSelectJam(' . $jamId . ')' : ($isFilled ? 'openStaffReadOnlyFromCard(' . $jamId . ')' : 'showStaffLockedNotice()') ?>"
-                         class="staff-jam-card group relative rounded-2xl p-2 sm:p-2.5 border transition-all duration-200 cursor-pointer flex flex-col justify-between select-none press-bounce min-w-0 overflow-hidden <?= $isFilled ? 'border-emerald-200 bg-emerald-50/25 hover:border-emerald-300' : 'border-slate-200/90 bg-white hover:border-primary-300 shadow-2xs' ?> <?= !$canFill ? 'opacity-90' : '' ?>"
+                         onclick="<?= $cardClickHandler ?>"
+                         class="staff-jam-card group relative rounded-2xl p-2 sm:p-2.5 border transition-all duration-200 flex flex-col justify-between select-none press-bounce min-w-0 overflow-hidden <?= $cardStyleCls ?> <?= !$canFill && !$isLateBlocked ? 'opacity-90' : '' ?>"
                          data-jam-id="<?= $jamId ?>"
+                         data-blocked-late="<?= $isLateBlocked ? '1' : '0' ?>"
                          data-jam-rentang="<?= e($rentangStr) ?>"
                          data-jam-display="<?= e($rentangDisplay) ?> WITA"
                          data-nama-sesi="<?= e($jam['nama_sesi']) ?>"
@@ -330,14 +395,20 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                                 <span><?= $iconEmoji ?></span>
                                 <span>S<?= $idx + 1 ?></span>
                             </span>
-                            <div class="jam-check-box w-5 h-5 rounded-full border border-slate-300 bg-white flex items-center justify-center text-[10px] font-black text-transparent transition-all shadow-2xs shrink-0">
-                                ✓
-                            </div>
+                            <?php if ($isLateBlocked): ?>
+                                <div class="w-5 h-5 rounded-full border border-rose-300 bg-rose-100 text-rose-600 flex items-center justify-center text-[10px] font-black shrink-0" title="Terlambat (0)">
+                                    0
+                                </div>
+                            <?php else: ?>
+                                <div class="jam-check-box w-5 h-5 rounded-full border border-slate-300 bg-white flex items-center justify-center text-[10px] font-black text-transparent transition-all shadow-2xs shrink-0">
+                                    ✓
+                                </div>
+                            <?php endif; ?>
                         </div>
 
                         <!-- Jam & Nama Sesi -->
                         <div class="my-1.5 sm:my-2 min-w-0 overflow-hidden">
-                            <div class="text-[10px] sm:text-[11px] font-black text-slate-900 tracking-tight leading-none truncate">
+                            <div class="text-[10px] sm:text-[11px] font-black <?= $isLateBlocked ? 'text-rose-700 line-through' : 'text-slate-900' ?> tracking-tight leading-none truncate">
                                 <?= e($rentangDisplay) ?>
                             </div>
                             <p class="text-[9px] sm:text-[9.5px] font-semibold text-slate-600 truncate mt-1 leading-tight" title="<?= e($jam['nama_sesi']) ?>">
@@ -345,9 +416,18 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
                             </p>
                         </div>
 
-                        <!-- Status Terisi / Kosong -->
-                        <div class="pt-1.5 border-t <?= $isFilled ? 'border-emerald-100' : 'border-slate-100' ?>">
-                            <?php if ($isFilled): ?>
+                        <!-- Status Terisi / Terlambat / Kosong -->
+                        <div class="pt-1.5 border-t <?= $isLateBlocked ? 'border-rose-200/70' : ($isFilled ? 'border-emerald-100' : 'border-slate-100') ?>">
+                            <?php if ($isLateBlocked): ?>
+                                <div class="flex flex-col gap-0.5">
+                                    <span class="inline-flex items-center gap-0.5 text-[8.5px] font-extrabold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded-md w-fit">
+                                        0 &bull; Terlambat
+                                    </span>
+                                    <span class="text-[8px] text-rose-600 truncate font-semibold">
+                                        Masuk <?= e($attendanceGate['jam_masuk_hi'] ?? '-') ?>
+                                    </span>
+                                </div>
+                            <?php elseif ($isFilled): ?>
                                 <?php $cardAktParts = JurnalStaffModel::splitAktivitasList($existing['aktivitas'] ?? ''); ?>
                                 <div class="flex flex-col gap-0.5">
                                     <div class="flex items-center gap-1 flex-wrap">
@@ -463,7 +543,7 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
 
                         <div class="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
                             <span class="font-mono"><?= e($rj['kode_jurnal']) ?></span>
-                            <?php if ($rj['tanggal'] === $todayDate): ?>
+                            <?php if ($rj['tanggal'] === $todayDate && $canFill && !in_array((int)($rj['jam_id'] ?? 0), $blockedJamIds, true)): ?>
                                 <button type="button" 
                                         onclick="openModalJurnalStaff(<?= htmlspecialchars(json_encode([
                                             'jam_id' => (int)($rj['jam_id'] ?? 0),
@@ -991,6 +1071,10 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
     function toggleSelectJam(jamId) {
         const card = document.getElementById('card-jam-' + jamId);
         if (!card) return;
+        if (card.dataset.blockedLate === '1') {
+            showLateBlockedNotice(card.dataset.jamDisplay || '', '<?= e($attendanceGate['jam_masuk_hi'] ?? '') ?>');
+            return;
+        }
 
         if (selectedJamMap[jamId]) {
             delete selectedJamMap[jamId];
@@ -1042,6 +1126,15 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
     }
 
     // Tampilkan notifikasi jika mencoba memilih jam di tanggal selain hari ini
+    function showLateBlockedNotice(rentang, jamMasuk) {
+        const msg = `Slot ${rentang} bernilai 0 dan terkunci karena Anda absen masuk pukul ${jamMasuk || '-'} WITA.`;
+        if (typeof AndroidUI !== 'undefined' && typeof AndroidUI.toast === 'function') {
+            AndroidUI.toast(msg, 'warning');
+        } else {
+            alert(msg);
+        }
+    }
+
     function showStaffLockedNotice() {
         if (typeof AndroidUI !== 'undefined' && typeof AndroidUI.toast === 'function') {
             AndroidUI.toast('Jurnal kerja hanya dapat diisi pada hari ini (Hari berjalan). Tanggal kemarin/lampau telah dikunci.', 'warning');
@@ -1074,14 +1167,17 @@ $totalLiburPeriode = (int)($totalLiburPeriode ?? 0);
         });
     }
 
-    // Pilih seluruh jam
+    // Pilih seluruh jam (abaikan slot yang terkunci akibat terlambat)
     function selectAllJam() {
-        if ('<?= $isToday ? '1' : '0' ?>' !== '1') {
+        if ('<?= $canFill ? '1' : '0' ?>' !== '1') {
             showStaffLockedNotice();
             return;
         }
         const cards = document.querySelectorAll('.staff-jam-card');
         cards.forEach(card => {
+            if (card.dataset.blockedLate === '1') {
+                return;
+            }
             const jamId = parseInt(card.dataset.jamId);
             if (jamId) {
                 selectedJamMap[jamId] = {

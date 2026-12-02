@@ -1476,7 +1476,43 @@ class PortalGuruController
         $today = date('Y-m-d');
         $liburInfo = AbsenPegawaiModel::getLiburInfoForDate($selectedDate);
         $isHoliday = ($liburInfo !== null);
-        $canFill = ($selectedDate === $today) && !$isHoliday;
+
+        // Koneksi Absensi Staff -> Jurnal:
+        // - Jika Izin / Cuti / Sakit / Alpha / Belum Absen -> can_fill = false (jadwal isi jurnal tidak muncul)
+        // - Jika Terlambat (misal datang 08:00) -> slot jam sebelum kedatangan (07:00-08:00) bernilai 0 & terkunci
+        $attendanceGate = JurnalStaffModel::getStaffAttendanceGateForDate($pegawaiId, $selectedDate);
+        $blockedJamIds = [];
+        if (!$isHoliday && !empty($attendanceGate['can_fill'])) {
+            foreach ($jamList as $jmCheck) {
+                if (JurnalStaffModel::isSlotBlockedByArrival($jmCheck, $attendanceGate)) {
+                    $blockedJamIds[] = (int)$jmCheck['id'];
+                }
+            }
+        }
+
+        // Hitung ulang sesi terisi pada tanggal terpilih (slot terkunci terlambat / tidak hadir = 0)
+        if (!$isHoliday && empty($attendanceGate['can_fill'])) {
+            $totalTerisi = 0;
+            $totalBelum = $totalSesi;
+            $persenTerisi = 0;
+        } else {
+            $validFilledToday = 0;
+            foreach ($jamList as $jmSlot) {
+                $jmSlotId = (int)$jmSlot['id'];
+                if (in_array($jmSlotId, $blockedJamIds, true)) {
+                    continue;
+                }
+                $jmSlotRentang = substr((string)$jmSlot['jam_mulai'], 0, 5) . ' - ' . substr((string)$jmSlot['jam_selesai'], 0, 5);
+                if (isset($journalByJamId[$jmSlotId]) || isset($journalByJamId[$jmSlotRentang])) {
+                    $validFilledToday++;
+                }
+            }
+            $totalTerisi = min($totalSesi, $validFilledToday);
+            $totalBelum = max(0, $totalSesi - $totalTerisi);
+            $persenTerisi = $totalSesi > 0 ? min(100, round(($totalTerisi / $totalSesi) * 100)) : 0;
+        }
+
+        $canFill = ($selectedDate === $today) && !$isHoliday && !empty($attendanceGate['can_fill']);
 
         $evalEnd = (strtotime($periodeAkhir) > strtotime($today)) ? $today : $periodeAkhir;
         $evalStart = $periodeAwal;
@@ -1558,6 +1594,8 @@ class PortalGuruController
             'totalLiburPeriode' => $totalLiburPeriode,
             'liburInfo' => $liburInfo,
             'isHoliday' => $isHoliday,
+            'attendanceGate' => $attendanceGate,
+            'blockedJamIds' => $blockedJamIds,
             'canFill' => $canFill,
             'isToday' => ($selectedDate === $today),
             'isPastDate' => (strtotime($selectedDate) < strtotime($today)),
@@ -1609,6 +1647,16 @@ class PortalGuruController
             echo json_encode([
                 'success' => false,
                 'message' => 'Tidak ada pengisian jurnal pada hari libur (' . $liburInfo['nama_libur'] . '). Tanggal ini otomatis dikecualikan dari target jurnal.'
+            ]);
+            exit;
+        }
+
+        // Validasi koneksi Absensi Staff -> Jurnal (wajib sudah absen hadir/terlambat, bukan izin/cuti/belum absen)
+        $attendanceGate = JurnalStaffModel::getStaffAttendanceGateForDate($pegawaiId, $tanggal);
+        if (empty($attendanceGate['can_fill'])) {
+            echo json_encode([
+                'success' => false,
+                'message' => $attendanceGate['message']
             ]);
             exit;
         }
@@ -1691,6 +1739,7 @@ class PortalGuruController
 
             // Loop simpan jurnal untuk setiap jam yang dipilih
             foreach ($jamIds as $currJamId) {
+                $jamRow = null;
                 $currRentang = '';
                 if ($currJamId > 0) {
                     $jamRow = JurnalStaffModel::getJamById($currJamId);
@@ -1700,6 +1749,15 @@ class PortalGuruController
                 }
                 if ($currRentang === '') {
                     $currRentang = $jamRentang ?: '08:00 - 09:00';
+                }
+
+                // Tolak slot jam yang sudah berakhir sebelum jam absen masuk (misal datang 08:00 -> slot 07:00-08:00 = 0)
+                if (JurnalStaffModel::isSlotBlockedByArrival($jamRow, $attendanceGate, $currRentang)) {
+                    echo json_encode([
+                        'success' => false,
+                        'message' => "Sesi jam {$currRentang} bernilai 0 dan tidak dapat diisi karena absen masuk tercatat pukul {$attendanceGate['jam_masuk_hi']} WITA."
+                    ]);
+                    exit;
                 }
 
                 // Cek apakah sudah pernah ada jurnal untuk (pegawai_id, tanggal, jam_id)
