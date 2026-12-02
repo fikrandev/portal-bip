@@ -161,6 +161,32 @@
                                 </div>
                             <?php endif; ?>
 
+                            <?php if (!empty($r['approvalSteps'])): ?>
+                                <div class="pt-1.5 border-t border-slate-200/60">
+                                    <span class="text-slate-400 font-semibold text-[11px] block mb-1">Progres Approval Hierarki:</span>
+                                    <div class="flex flex-wrap gap-1">
+                                        <?php foreach ($r['approvalSteps'] as $ast):
+                                            $asCls = match ($ast['status'] ?? 'Pending') {
+                                                'Disetujui' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                                'Ditolak'   => 'bg-rose-50 text-rose-700 border-rose-200',
+                                                'Dilewati'  => 'bg-slate-100 text-slate-400 border-slate-200 line-through',
+                                                default     => 'bg-amber-50 text-amber-800 border-amber-200',
+                                            };
+                                            $asIcon = match ($ast['status'] ?? 'Pending') {
+                                                'Disetujui' => '✓',
+                                                'Ditolak'   => '✕',
+                                                'Dilewati'  => '–',
+                                                default     => '⏳',
+                                            };
+                                        ?>
+                                            <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold border <?= $asCls ?>">
+                                                <?= $asIcon ?> T<?= (int)$ast['step_order'] ?>: <?= htmlspecialchars($ast['approver_pegawai_nama'] ?: ($ast['approver_role'] ?: $ast['step_nama'])) ?>
+                                            </span>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
+
                             <!-- Guru Pengganti -->
                             <div class="flex items-center justify-between text-slate-700 pt-1 border-t border-slate-200/60">
                                 <span class="text-slate-400 font-semibold text-[11px]">Guru Pengganti:</span>

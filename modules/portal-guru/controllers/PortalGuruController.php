@@ -3426,9 +3426,18 @@ class PortalGuruController
                 $lampiran
             ]);
 
+            $newIzinId = (int)$db->lastInsertId();
+            if ($newIzinId > 0) {
+                $izinModelFile = BASE_PATH . '/modules/kelola-izin-guru/models/IzinPegawaiModel.php';
+                if (is_file($izinModelFile)) {
+                    require_once $izinModelFile;
+                    IzinPegawaiModel::onMobileIzinSubmitted($newIzinId, $pegawaiId, $jenisIzin);
+                }
+            }
+
             echo json_encode([
                 'success' => true,
-                'message' => 'Pengajuan izin berhasil dikirimkan!',
+                'message' => 'Pengajuan izin berhasil dikirimkan dan diteruskan ke alur approval!',
                 'nomor_izin' => $nomorIzin
             ]);
             exit;

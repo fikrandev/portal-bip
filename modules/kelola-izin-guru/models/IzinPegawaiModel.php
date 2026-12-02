@@ -1,0 +1,1616 @@
+<?php
+/**
+ * IzinPegawaiModel - Model untuk Modul Kelola Izin Pegawai
+ * Portal BIP
+ *
+ * Fitur:
+ * 1. Dashboard Harian Pegawai Izin (Izin Tidak Masuk & Izin Keluar Kelas / Tidak Mengajar)
+ * 2. Klasifikasi Pegawai berdasarkan SK Penugasan (`pegawai_penugasan`):
+ *    - Jenis Pegawai SK: Guru (PAUD, SD, SMP, SMA, Yayasan) vs Support System / Staff
+ *    - Unit/Jenjang SK & Nomor SK
+ * 3. Hierarki Approval Berjenjang Custom (`izin_approval_hierarchy` & `izin_pengajuan_step`)
+ * 4. Notifikasi real-time ke masing-masing Approver di tiap tahap (Web Topbar + Portal Mobile + Web Push)
+ *    serta notifikasi hasil akhir ke pemohon via PusatNotifikasiModel
+ */
+
+class IzinPegawaiModel
+{
+    private static bool $initialized = false;
+
+    public static function db(): Database
+    {
+        return Database::getInstance();
+    }
+
+    /**
+     * Normalisasi nama unit / jenjang secara konsisten (PAUD, SD, SMP, SMA, Yayasan)
+     */
+    public static function normalizeUnit(?string $raw): string
+    {
+        $u = strtoupper(trim((string)$raw));
+        if ($u === '') {
+            return 'Yayasan';
+        }
+        $u = preg_replace('/\s+/', ' ', $u);
+        if (in_array($u, ['PAUD', 'TK', 'KB', 'PAUD IT', 'TK IT', 'PAUD/TK', 'TK/PAUD', 'PAUD / TK'], true) || preg_match('/^(PAUD|TK|KB)\b/', $u)) {
+            return 'PAUD';
+        }
+        if (preg_match('/^SD(?:\s*IT|IT)?\b/', $u)) {
+            return 'SD';
+        }
+        if (preg_match('/^SMP(?:\s*IT|IT)?\b/', $u)) {
+            return 'SMP';
+        }
+        if (preg_match('/^SMA(?:\s*IT|IT)?\b/', $u)) {
+            return 'SMA';
+        }
+        if (str_contains($u, 'YAYASAN') || str_contains($u, 'UMUM')) {
+            return 'Yayasan';
+        }
+        return trim((string)$raw);
+    }
+
+    /**
+     * Inisialisasi skema tabel & migrasi idempoten
+     */
+    public static function init(): void
+    {
+        if (self::$initialized) {
+            return;
+        }
+        self::$initialized = true;
+
+        $pdo = self::db()->getConnection();
+
+        // 1. Pastikan tabel utama izin_guru tersedia dengan skema kompatibel Portal Mobile
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `izin_guru` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `nomor_izin` VARCHAR(50) DEFAULT NULL,
+                    `guru_id` INT(11) NOT NULL,
+                    `jenis_izin` ENUM('tidak_masuk','keluar_mengajar') NOT NULL DEFAULT 'tidak_masuk',
+                    `kategori` VARCHAR(60) NOT NULL DEFAULT 'Sakit',
+                    `tanggal_mulai` DATE NOT NULL,
+                    `tanggal_selesai` DATE NOT NULL,
+                    `jam_keluar` TIME DEFAULT NULL,
+                    `jam_kembali` TIME DEFAULT NULL,
+                    `kelas_terdampak` VARCHAR(255) DEFAULT NULL,
+                    `tugas_siswa` TEXT DEFAULT NULL,
+                    `guru_pengganti` VARCHAR(100) DEFAULT NULL,
+                    `alasan` TEXT NOT NULL,
+                    `lampiran_dokumen` VARCHAR(255) DEFAULT NULL,
+                    `status` ENUM('Menunggu Persetujuan','Disetujui','Ditolak') NOT NULL DEFAULT 'Menunggu Persetujuan',
+                    `catatan_pimpinan` TEXT DEFAULT NULL,
+                    `disetujui_oleh` VARCHAR(150) DEFAULT NULL,
+                    `disetujui_oleh_id` INT(11) DEFAULT NULL,
+                    `disetujui_pada` DATETIME DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_izin_guru_id` (`guru_id`),
+                    KEY `idx_izin_status` (`status`),
+                    KEY `idx_izin_tanggal` (`tanggal_mulai`, `tanggal_selesai`),
+                    KEY `idx_izin_jenis` (`jenis_izin`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel create izin_guru error: ' . $e->getMessage());
+        }
+
+        // Tambah kolom baru pada izin_guru jika tabel versi lama sudah ada
+        try {
+            $cols = $pdo->query("SHOW COLUMNS FROM `izin_guru`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('disetujui_oleh_id', $cols, true)) {
+                $pdo->exec("ALTER TABLE `izin_guru` ADD COLUMN `disetujui_oleh_id` INT(11) NULL AFTER `disetujui_oleh`");
+            }
+            if (!in_array('disetujui_pada', $cols, true)) {
+                $pdo->exec("ALTER TABLE `izin_guru` ADD COLUMN `disetujui_pada` DATETIME NULL AFTER `disetujui_oleh_id`");
+            }
+            if (!in_array('updated_at', $cols, true)) {
+                $pdo->exec("ALTER TABLE `izin_guru` ADD COLUMN `updated_at` DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+            }
+        } catch (Throwable $e) {}
+
+        // 2. Tabel Hierarki Approval Izin Pegawai (Custom Workflow per Unit SK, Jenis Pegawai SK & Jenis Izin)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `izin_approval_hierarchy` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `unit` VARCHAR(50) NOT NULL DEFAULT 'Semua' COMMENT 'PAUD, SD, SMP, SMA, Yayasan, Semua',
+                `jenis_pegawai` VARCHAR(50) NOT NULL DEFAULT 'Semua' COMMENT 'Guru, Support System, Semua',
+                `jenis_izin` VARCHAR(30) NOT NULL DEFAULT 'Semua' COMMENT 'Semua, tidak_masuk, keluar_mengajar',
+                `step_order` INT(11) NOT NULL DEFAULT 1,
+                `tipe_step` VARCHAR(30) NOT NULL DEFAULT 'Verifikasi',
+                `step_nama` VARCHAR(140) NOT NULL,
+                `approver_role` VARCHAR(120) DEFAULT NULL,
+                `approver_jabatan_id` INT(11) DEFAULT NULL,
+                `approver_pegawai_id` INT(11) DEFAULT NULL,
+                `keterangan` TEXT DEFAULT NULL,
+                `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_izh_scope` (`unit`, `jenis_pegawai`, `jenis_izin`, `step_order`),
+                KEY `idx_izh_active` (`is_active`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        // 3. Tabel Tahapan Approval Riil Per Pengajuan Izin (Multi-Step Tracking)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `izin_pengajuan_step` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `izin_id` INT(11) NOT NULL,
+                `step_order` INT(11) NOT NULL DEFAULT 1,
+                `tipe_step` VARCHAR(30) NOT NULL DEFAULT 'Verifikasi',
+                `step_nama` VARCHAR(140) NOT NULL,
+                `approver_role` VARCHAR(120) DEFAULT NULL,
+                `approver_jabatan_id` INT(11) DEFAULT NULL,
+                `approver_pegawai_id` INT(11) DEFAULT NULL,
+                `status` ENUM('Pending','Disetujui','Ditolak','Dilewati') NOT NULL DEFAULT 'Pending',
+                `approved_by_id` INT(11) DEFAULT NULL,
+                `approved_by_name` VARCHAR(150) DEFAULT NULL,
+                `approved_at` DATETIME DEFAULT NULL,
+                `catatan` TEXT DEFAULT NULL,
+                `notified_at` DATETIME DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                KEY `idx_izs_izin` (`izin_id`),
+                KEY `idx_izs_status` (`status`, `step_order`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        self::seedDefaultHierarki();
+        self::backfillUnsteppedIzin();
+        self::ensureModuleAndPermissions();
+    }
+
+    /**
+     * Perbarui nama modul menjadi "Kelola Izin Pegawai" dan pastikan permission lengkap
+     */
+    public static function ensureModuleAndPermissions(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        $ensured = true;
+
+        try {
+            $pdo = self::db()->getConnection();
+            $mod = self::db()->find("SELECT id, name FROM `modules` WHERE slug = 'kelola-izin-guru' LIMIT 1");
+            if ($mod) {
+                $moduleId = (int)$mod['id'];
+                if (trim((string)$mod['name']) !== 'Kelola Izin Pegawai') {
+                    self::db()->query("
+                        UPDATE `modules`
+                        SET `name` = 'Kelola Izin Pegawai',
+                            `description` = 'Dashboard harian izin pegawai, manajemen izin tidak masuk & keluar kelas (Guru PAUD-SMA & Support System), serta approval berhierarki.',
+                            `updated_at` = NOW()
+                        WHERE `id` = ?
+                    ", [$moduleId]);
+                }
+            } else {
+                $iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>';
+                self::db()->query("
+                    INSERT INTO `modules` (`name`, `slug`, `description`, `module_group`, `icon_svg`, `color`, `route`, `sort_order`, `is_active`, `created_at`, `updated_at`)
+                    VALUES ('Kelola Izin Pegawai', 'kelola-izin-guru', 'Dashboard harian izin pegawai, manajemen izin tidak masuk & keluar kelas (Guru PAUD-SMA & Support System), serta approval berhierarki.', 'Kepegawaian', ?, '#0284C7', '/kelola-izin-guru', 21, 1, NOW(), NOW())
+                ", [$iconSvg]);
+                $moduleId = (int)self::db()->lastInsertId();
+            }
+
+            $perms = [
+                ['izin_guru.dashboard', 'Dashboard Izin Pegawai', 'Akses dashboard harian pegawai yang izin'],
+                ['izin_guru.view',      'Lihat Data Izin Pegawai', 'Melihat daftar, riwayat, dan cetak surat izin pegawai'],
+                ['izin_guru.create',    'Ajukan Izin Pegawai', 'Menginput pengajuan izin tidak masuk atau keluar kelas'],
+                ['izin_guru.update',    'Kelola Hierarki & Data Izin', 'Mengatur hierarki approval dan memperbarui data izin pegawai'],
+                ['izin_guru.delete',    'Hapus Data Izin Pegawai', 'Menghapus pengajuan izin pegawai'],
+                ['izin_guru.approve',   'Persetujuan / Approval Izin Pegawai', 'Wewenang memverifikasi, menyetujui, atau menolak izin pegawai'],
+            ];
+
+            $permIds = [];
+            foreach ($perms as [$slug, $name, $desc]) {
+                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                if (!$pRow) {
+                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $desc]);
+                    $pid = (int)self::db()->lastInsertId();
+                } else {
+                    $pid = (int)$pRow['id'];
+                }
+                $permIds[] = $pid;
+                $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE module_id = ? AND permission_id = ? LIMIT 1", [$moduleId, $pid]);
+                if (!$link) {
+                    self::db()->query("INSERT INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$moduleId, $pid]);
+                }
+            }
+
+            // Pastikan role Admin/Super Admin memiliki seluruh permission izin_guru
+            try {
+                $adminRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(slug) IN ('super_admin','super-admin','admin')")->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($adminRoles as $rid) {
+                    foreach ($permIds as $pid) {
+                        $pdo->prepare("INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`) VALUES (?, ?)")->execute([(int)$rid, (int)$pid]);
+                    }
+                }
+            } catch (Throwable $e) {}
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel ensureModuleAndPermissions error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Seed template default hierarki approval (hanya sekali jika tabel masih kosong)
+     */
+    private static function seedDefaultHierarki(): void
+    {
+        $cnt = (int)(self::db()->find("SELECT COUNT(*) AS c FROM `izin_approval_hierarchy`")['c'] ?? 0);
+        if ($cnt > 0) {
+            return;
+        }
+
+        // Cari ID master_jabatan yang cocok secara dinamis (jika ada di DB)
+        $findJabatanId = function (array $keywords): ?int {
+            foreach ($keywords as $kw) {
+                try {
+                    $row = self::db()->find("SELECT id FROM `master_jabatan` WHERE LOWER(nama) LIKE ? ORDER BY id ASC LIMIT 1", ['%' . strtolower($kw) . '%']);
+                    if ($row && !empty($row['id'])) {
+                        return (int)$row['id'];
+                    }
+                } catch (Throwable $e) {}
+            }
+            return null;
+        };
+
+        $jabKepsek = $findJabatanId(['kepala sekolah', 'kepsek']);
+        $jabKadiv  = $findJabatanId(['kepala divisi', 'manajer', 'koordinator']);
+        $jabHrd    = $findJabatanId(['hrd', 'sdm', 'kepegawaian', 'ketua yayasan']);
+
+        $defaults = [
+            // Alur Guru (berlaku untuk Guru PAUD, SD, SMP, SMA kecuali di-override per jenjang)
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Guru',
+                'jenis_izin' => 'Semua',
+                'step_order' => 1,
+                'tipe_step' => 'Verifikasi',
+                'step_nama' => 'Verifikasi Kepala Sekolah Unit',
+                'approver_role' => 'Kepala Sekolah',
+                'approver_jabatan_id' => $jabKepsek,
+                'keterangan' => 'Verifikasi alasan izin, guru pengganti, dan jadwal mengajar di unit jenjang (PAUD/SD/SMP/SMA).'
+            ],
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Guru',
+                'jenis_izin' => 'Semua',
+                'step_order' => 2,
+                'tipe_step' => 'Approval',
+                'step_nama' => 'Approval HRD / Pimpinan Yayasan',
+                'approver_role' => 'HRD',
+                'approver_jabatan_id' => $jabHrd,
+                'keterangan' => 'Pengesahan akhir izin pegawai agar otomatis tercatat pada rekap presensi.'
+            ],
+            // Alur Support System / Staff
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Support System',
+                'jenis_izin' => 'Semua',
+                'step_order' => 1,
+                'tipe_step' => 'Verifikasi',
+                'step_nama' => 'Verifikasi Kepala Divisi / Atasan Langsung',
+                'approver_role' => 'Kepala Divisi',
+                'approver_jabatan_id' => $jabKadiv,
+                'keterangan' => 'Pemeriksaan koordinasi tugas operasional tim Support System / Staff.'
+            ],
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Support System',
+                'jenis_izin' => 'Semua',
+                'step_order' => 2,
+                'tipe_step' => 'Approval',
+                'step_nama' => 'Approval HRD Yayasan',
+                'approver_role' => 'HRD',
+                'approver_jabatan_id' => $jabHrd,
+                'keterangan' => 'Persetujuan akhir izin Support System / Staff dan sinkronisasi rekap absensi.'
+            ],
+        ];
+
+        foreach ($defaults as $d) {
+            self::db()->query("
+                INSERT INTO `izin_approval_hierarchy`
+                (`unit`, `jenis_pegawai`, `jenis_izin`, `step_order`, `tipe_step`, `step_nama`, `approver_role`, `approver_jabatan_id`, `keterangan`, `is_active`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            ", [
+                $d['unit'],
+                $d['jenis_pegawai'],
+                $d['jenis_izin'],
+                $d['step_order'],
+                $d['tipe_step'],
+                $d['step_nama'],
+                $d['approver_role'],
+                $d['approver_jabatan_id'],
+                $d['keterangan']
+            ]);
+        }
+    }
+
+    /**
+     * Backfill pengajuan izin lama yang belum memiliki baris tahapan di izin_pengajuan_step
+     */
+    private static function backfillUnsteppedIzin(): void
+    {
+        try {
+            $unstepped = self::db()->findAll("
+                SELECT ig.id, ig.guru_id, ig.jenis_izin, ig.status, ig.disetujui_oleh, ig.disetujui_oleh_id, ig.disetujui_pada, ig.catatan_pimpinan
+                FROM `izin_guru` ig
+                LEFT JOIN `izin_pengajuan_step` s ON s.izin_id = ig.id
+                WHERE s.id IS NULL
+            ");
+            foreach ($unstepped as $un) {
+                self::generateIzinSteps(
+                    (int)$un['id'],
+                    (int)$un['guru_id'],
+                    (string)($un['jenis_izin'] ?? 'tidak_masuk'),
+                    (string)($un['status'] ?? 'Menunggu Persetujuan'),
+                    $un,
+                    false
+                );
+            }
+        } catch (Throwable $e) {}
+    }
+
+    /**
+     * Resolve profil SK penugasan pegawai (Unit/Jenjang SK PAUD..SMA/Yayasan, Jenis Pegawai Guru vs Support System, Jabatan SK, No SK)
+     */
+    public static function resolvePegawaiSkInfo(int $pegawaiId): array
+    {
+        $peg = self::db()->find("
+            SELECT p.id, p.nama, p.gelar, p.niy, p.unit_tugas, p.jabatan, p.jenis_pegawai, p.email, p.no_wa, p.foto
+            FROM `pegawai` p
+            WHERE p.id = ? LIMIT 1
+        ", [$pegawaiId]);
+
+        $assign = null;
+        try {
+            $assign = self::db()->find("
+                SELECT pp.id AS penugasan_id, pp.no_sk, pp.status AS sk_status, pp.jabatan_id, pp.unit_tugas_id,
+                       mj.nama AS sk_jabatan, mj.kategori AS sk_kategori,
+                       mu.nama AS sk_unit
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE pp.pegawai_id = ? AND pp.status = 'Aktif'
+                ORDER BY pp.id DESC LIMIT 1
+            ", [$pegawaiId]);
+            if (!$assign) {
+                $assign = self::db()->find("
+                    SELECT pp.id AS penugasan_id, pp.no_sk, pp.status AS sk_status, pp.jabatan_id, pp.unit_tugas_id,
+                           mj.nama AS sk_jabatan, mj.kategori AS sk_kategori,
+                           mu.nama AS sk_unit
+                    FROM `pegawai_penugasan` pp
+                    LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                    LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                    WHERE pp.pegawai_id = ?
+                    ORDER BY pp.id DESC LIMIT 1
+                ", [$pegawaiId]);
+            }
+        } catch (Throwable $e) {}
+
+        $rawUnit = trim((string)($assign['sk_unit'] ?? '')) !== ''
+            ? trim((string)$assign['sk_unit'])
+            : trim((string)($peg['unit_tugas'] ?? 'Yayasan'));
+        $unitNorm = self::normalizeUnit($rawUnit);
+
+        $skKat = strtolower(trim((string)($assign['sk_kategori'] ?? '')));
+        $rawJp = strtolower(trim((string)($peg['jenis_pegawai'] ?? '')));
+        $rawJab = trim((string)($assign['sk_jabatan'] ?? '')) !== ''
+            ? trim((string)$assign['sk_jabatan'])
+            : trim((string)($peg['jabatan'] ?? ''));
+
+        if ($skKat === 'support_system') {
+            $jenisPegawai = 'Support System';
+        } elseif ($skKat === 'guru') {
+            $jenisPegawai = 'Guru';
+        } elseif (str_contains($rawJp, 'support') || str_contains($rawJp, 'staff') || str_contains($rawJp, 'staf')) {
+            $jenisPegawai = 'Support System';
+        } elseif ($rawJp === 'guru' || stripos($rawJab, 'guru') !== false || stripos($rawJab, 'wali kelas') !== false || stripos($rawJab, 'kepala sekolah') !== false) {
+            $jenisPegawai = 'Guru';
+        } else {
+            $jenisPegawai = 'Support System';
+        }
+
+        $unitLabel = ($jenisPegawai === 'Guru' && in_array($unitNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true))
+            ? ('Guru ' . $unitNorm)
+            : ($jenisPegawai === 'Support System' ? ('Support System (' . $unitNorm . ')') : ($jenisPegawai . ' (' . $unitNorm . ')'));
+
+        return [
+            'pegawai_id'    => $pegawaiId,
+            'nama'          => $peg['nama'] ?? 'Pegawai',
+            'gelar'         => $peg['gelar'] ?? '',
+            'niy'           => $peg['niy'] ?? '',
+            'email'         => $peg['email'] ?? '',
+            'no_wa'         => $peg['no_wa'] ?? '',
+            'foto'          => $peg['foto'] ?? '',
+            'unit_raw'      => $rawUnit ?: 'Yayasan',
+            'unit_sk'       => $unitNorm,
+            'jenis_pegawai' => $jenisPegawai, // 'Guru' | 'Support System'
+            'jabatan_sk'    => $rawJab ?: $jenisPegawai,
+            'jabatan_id'    => !empty($assign['jabatan_id']) ? (int)$assign['jabatan_id'] : null,
+            'no_sk'         => trim((string)($assign['no_sk'] ?? '')),
+            'has_sk'        => !empty($assign['penugasan_id']),
+            'label_sk'      => $unitLabel,
+        ];
+    }
+
+    /**
+     * Ambil daftar pilihan unit / jenjang dari master_unit_tugas + default PAUD..SMA + Yayasan
+     */
+    public static function getAvailableUnits(): array
+    {
+        $units = ['PAUD', 'SD', 'SMP', 'SMA', 'Yayasan'];
+        try {
+            $rows = self::db()->findAll("SELECT nama FROM `master_unit_tugas` ORDER BY id ASC");
+            foreach ($rows as $r) {
+                $n = self::normalizeUnit($r['nama'] ?? '');
+                if ($n !== '' && !in_array($n, $units, true)) {
+                    $units[] = $n;
+                }
+            }
+        } catch (Throwable $e) {}
+        return $units;
+    }
+
+    /**
+     * Generate langkah-langkah approval (izin_pengajuan_step) sesuai SK Unit, Jenis Pegawai, & Jenis Izin
+     */
+    public static function generateIzinSteps(
+        int $izinId,
+        int $pegawaiId,
+        string $jenisIzin = 'tidak_masuk',
+        string $initialStatus = 'Menunggu Persetujuan',
+        array $overrideInfo = [],
+        bool $sendNotification = true
+    ): array {
+        self::init();
+
+        $sk = self::resolvePegawaiSkInfo($pegawaiId);
+        $unit = $sk['unit_sk'];
+        $jenisPeg = $sk['jenis_pegawai'];
+        $jIzin = in_array($jenisIzin, ['tidak_masuk', 'keluar_mengajar'], true) ? $jenisIzin : 'tidak_masuk';
+
+        // Cari aturan hierarki paling spesifik
+        $queries = [
+            [$unit, $jenisPeg, $jIzin],
+            [$unit, $jenisPeg, 'Semua'],
+            [$unit, 'Semua', $jIzin],
+            [$unit, 'Semua', 'Semua'],
+            ['Semua', $jenisPeg, $jIzin],
+            ['Semua', $jenisPeg, 'Semua'],
+            ['Semua', 'Semua', $jIzin],
+            ['Semua', 'Semua', 'Semua'],
+        ];
+
+        $steps = [];
+        foreach ($queries as [$qUnit, $qJp, $qJi]) {
+            $found = self::db()->findAll("
+                SELECT * FROM `izin_approval_hierarchy`
+                WHERE is_active = 1 AND unit = ? AND jenis_pegawai = ? AND jenis_izin = ?
+                ORDER BY step_order ASC, id ASC
+            ", [$qUnit, $qJp, $qJi]);
+            if (!empty($found)) {
+                $steps = $found;
+                break;
+            }
+        }
+
+        if (empty($steps)) {
+            $steps = [
+                [
+                    'step_order' => 1,
+                    'tipe_step' => 'Verifikasi',
+                    'step_nama' => $jenisPeg === 'Guru' ? 'Verifikasi Kepala Sekolah Unit' : 'Verifikasi Kepala Divisi / Atasan',
+                    'approver_role' => $jenisPeg === 'Guru' ? 'Kepala Sekolah' : 'Kepala Divisi',
+                    'approver_jabatan_id' => null,
+                    'approver_pegawai_id' => null,
+                ],
+                [
+                    'step_order' => 2,
+                    'tipe_step' => 'Approval',
+                    'step_nama' => 'Approval HRD / Yayasan',
+                    'approver_role' => 'HRD',
+                    'approver_jabatan_id' => null,
+                    'approver_pegawai_id' => null,
+                ],
+            ];
+        }
+
+        $totalSteps = count($steps);
+        $createdSteps = [];
+
+        foreach ($steps as $idx => $st) {
+            $order = $idx + 1;
+            $tipeStep = !empty($st['tipe_step']) ? trim((string)$st['tipe_step']) : (($order === $totalSteps) ? 'Approval' : 'Verifikasi');
+            $nama = $st['step_nama'];
+            $role = $st['approver_role'] ?? null;
+            $appJabId = !empty($st['approver_jabatan_id']) ? (int)$st['approver_jabatan_id'] : null;
+            $appPegId = !empty($st['approver_pegawai_id']) ? (int)$st['approver_pegawai_id'] : null;
+
+            $stepStatus = 'Pending';
+            $approvedById = null;
+            $approvedByName = null;
+            $approvedAt = null;
+            $catatan = null;
+
+            if ($initialStatus === 'Disetujui') {
+                $stepStatus = 'Disetujui';
+                $approvedById = !empty($overrideInfo['disetujui_oleh_id']) ? (int)$overrideInfo['disetujui_oleh_id'] : null;
+                $approvedByName = $overrideInfo['disetujui_oleh'] ?? 'Penyetuju';
+                $approvedAt = $overrideInfo['disetujui_pada'] ?? date('Y-m-d H:i:s');
+                $catatan = $overrideInfo['catatan_pimpinan'] ?? 'Disetujui';
+            } elseif ($initialStatus === 'Ditolak' && ($idx === $totalSteps - 1 || $totalSteps === 1)) {
+                $stepStatus = 'Ditolak';
+                $approvedById = !empty($overrideInfo['disetujui_oleh_id']) ? (int)$overrideInfo['disetujui_oleh_id'] : null;
+                $approvedByName = $overrideInfo['disetujui_oleh'] ?? 'Penyetuju';
+                $approvedAt = $overrideInfo['disetujui_pada'] ?? date('Y-m-d H:i:s');
+                $catatan = $overrideInfo['catatan_pimpinan'] ?? 'Ditolak';
+            }
+
+            self::db()->query("
+                INSERT INTO `izin_pengajuan_step`
+                (`izin_id`, `step_order`, `tipe_step`, `step_nama`, `approver_role`, `approver_jabatan_id`, `approver_pegawai_id`, `status`, `approved_by_id`, `approved_by_name`, `approved_at`, `catatan`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ", [$izinId, $order, $tipeStep, $nama, $role, $appJabId, $appPegId, $stepStatus, $approvedById, $approvedByName, $approvedAt, $catatan]);
+
+            $stepId = (int)self::db()->lastInsertId();
+            $createdSteps[] = [
+                'id'                  => $stepId,
+                'izin_id'             => $izinId,
+                'step_order'          => $order,
+                'tipe_step'           => $tipeStep,
+                'step_nama'           => $nama,
+                'approver_role'       => $role,
+                'approver_jabatan_id' => $appJabId,
+                'approver_pegawai_id' => $appPegId,
+                'status'              => $stepStatus,
+            ];
+        }
+
+        if ($sendNotification && $initialStatus === 'Menunggu Persetujuan' && !empty($createdSteps)) {
+            self::notifyApproversForStep($izinId, $createdSteps[0]);
+        }
+
+        return $createdSteps;
+    }
+
+    /**
+     * Hook dipanggil otomatis saat pegawai mengirim izin dari Portal Mobile (/mobile/izin)
+     */
+    public static function onMobileIzinSubmitted(int $izinId, int $pegawaiId, string $jenisIzin = 'tidak_masuk'): void
+    {
+        try {
+            self::init();
+            $existing = self::db()->find("SELECT id FROM `izin_pengajuan_step` WHERE `izin_id` = ? LIMIT 1", [$izinId]);
+            if (!$existing) {
+                self::generateIzinSteps($izinId, $pegawaiId, $jenisIzin, 'Menunggu Persetujuan', [], true);
+            }
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel onMobileIzinSubmitted error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Apakah jabatan/role merupakan approver tingkat unit (Kepala Sekolah / Waka / Koordinator Unit)?
+     * Jabatan tingkat Yayasan/HRD/Direktur tidak dibatasi unit pemohon.
+     */
+    public static function isUnitScopedApproverRole(?string $roleName): bool
+    {
+        $r = strtolower(trim((string)$roleName));
+        if ($r === '') {
+            return false;
+        }
+        $yayasanKeywords = ['yayasan', 'hrd', 'sdm', 'kepegawaian', 'direktur', 'bendahara yayasan', 'ketua yayasan', 'sekretaris yayasan', 'manajer operasional', 'kepala divisi'];
+        foreach ($yayasanKeywords as $yk) {
+            if (str_contains($r, $yk)) {
+                return false;
+            }
+        }
+        $unitKeywords = ['kepala sekolah', 'kepsek', 'wakil kepala', 'waka', 'kepala unit', 'koordinator unit', 'admin unit', 'tata usaha'];
+        foreach ($unitKeywords as $uk) {
+            if (str_contains($r, $uk)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cari daftar user_id dan pegawai_id yang berwenang menyetujui suatu step izin
+     */
+    public static function resolveTargetApproversForStep(array $step, string $applicantUnitSk): array
+    {
+        $userIds = [];
+        $pegawaiIds = [];
+        $matchedPegIds = [];
+
+        $appPegId = !empty($step['approver_pegawai_id']) ? (int)$step['approver_pegawai_id'] : 0;
+        $appJabId = !empty($step['approver_jabatan_id']) ? (int)$step['approver_jabatan_id'] : 0;
+        $appRole  = trim((string)($step['approver_role'] ?? ''));
+
+        // 1. Jika ditentukan Pegawai Spesifik
+        if ($appPegId > 0) {
+            $matchedPegIds[] = $appPegId;
+        } else {
+            // 2. Cari berdasarkan SK Penugasan (pegawai_penugasan -> master_jabatan + master_unit_tugas)
+            $unitScoped = self::isUnitScopedApproverRole($appRole);
+
+            if ($appJabId > 0) {
+                try {
+                    $rows = self::db()->findAll("
+                        SELECT p.id AS pegawai_id,
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                        FROM `pegawai_penugasan` pp
+                        INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                        LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                        WHERE pp.status = 'Aktif' AND pp.jabatan_id = ?
+                    ", [$appJabId]);
+                    foreach ($rows as $r) {
+                        $uNorm = self::normalizeUnit($r['unit_eff'] ?? '');
+                        if (!$unitScoped || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || strcasecmp($uNorm, $applicantUnitSk) === 0 || $uNorm === 'Yayasan') {
+                            $matchedPegIds[] = (int)$r['pegawai_id'];
+                        }
+                    }
+                } catch (Throwable $e) {}
+            }
+
+            // 3. Fallback pencocokan nama jabatan (master_jabatan / pegawai.jabatan) jika approver_jabatan_id kosong atau tidak menemukan hasil
+            if (empty($matchedPegIds) && $appRole !== '') {
+                try {
+                    $likeRole = '%' . $appRole . '%';
+                    $rows = self::db()->findAll("
+                        SELECT DISTINCT p.id AS pegawai_id,
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                        FROM `pegawai` p
+                        LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                        LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                        LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                        WHERE p.is_active = 1
+                          AND (
+                              CONVERT(mj.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                              OR CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                          )
+                    ", [$likeRole, $likeRole]);
+                    foreach ($rows as $r) {
+                        $uNorm = self::normalizeUnit($r['unit_eff'] ?? '');
+                        if (!$unitScoped || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || strcasecmp($uNorm, $applicantUnitSk) === 0 || $uNorm === 'Yayasan') {
+                            $matchedPegIds[] = (int)$r['pegawai_id'];
+                        }
+                    }
+                } catch (Throwable $e) {}
+            }
+        }
+
+        $matchedPegIds = array_values(array_unique(array_filter($matchedPegIds, static fn($v) => $v > 0)));
+        $pegawaiIds = $matchedPegIds;
+
+        // Petakan pegawai_id -> users.id (via users.pegawai_id, email, atau nama)
+        if (!empty($matchedPegIds)) {
+            $ph = implode(',', array_fill(0, count($matchedPegIds), '?'));
+            try {
+                $uRows = self::db()->findAll("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id IN ({$ph})", $matchedPegIds);
+                foreach ($uRows as $ur) {
+                    $userIds[] = (int)$ur['id'];
+                }
+            } catch (Throwable $e) {}
+
+            // Fallback match email / nama untuk akun users yang belum terisi kolom pegawai_id
+            try {
+                $pDetails = self::db()->findAll("SELECT id, email, nama FROM `pegawai` WHERE id IN ({$ph})", $matchedPegIds);
+                foreach ($pDetails as $pd) {
+                    $email = trim((string)($pd['email'] ?? ''));
+                    $nama  = trim((string)($pd['nama'] ?? ''));
+                    if ($email !== '') {
+                        $uByEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$email]);
+                        if ($uByEmail) {
+                            $userIds[] = (int)$uByEmail['id'];
+                        }
+                    }
+                    if ($nama !== '') {
+                        $uByName = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(TRIM(full_name)) = LOWER(?) LIMIT 1", [$nama]);
+                        if ($uByName) {
+                            $userIds[] = (int)$uByName['id'];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        // 4. Fallback terakhir: jika belum ada akun user yang cocok, kirim ke akun pemegang izin `izin_guru.approve` (sesuai unit) atau Super Admin
+        if (empty($userIds)) {
+            try {
+                $approverUsers = self::db()->findAll("
+                    SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang, r.slug AS role_slug
+                    FROM `users` u
+                    INNER JOIN `user_roles` ur ON ur.user_id = u.id
+                    INNER JOIN `roles` r ON r.id = ur.role_id
+                    LEFT JOIN `role_permissions` rp ON rp.role_id = r.id
+                    LEFT JOIN `permissions` perm ON perm.id = rp.permission_id
+                    WHERE u.is_active = 1
+                      AND (r.slug IN ('super_admin', 'admin') OR perm.slug = 'izin_guru.approve')
+                ");
+                foreach ($approverUsers as $au) {
+                    $allowed = trim((string)($au['allowed_jenjang'] ?? ''));
+                    if ($allowed === '' || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || stripos($allowed, $applicantUnitSk) !== false) {
+                        $userIds[] = (int)$au['id'];
+                        if (!empty($au['pegawai_id'])) {
+                            $pegawaiIds[] = (int)$au['pegawai_id'];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        return [
+            'user_ids'    => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
+            'pegawai_ids' => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+        ];
+    }
+
+    /**
+     * Kirim notifikasi real-time (Inbox Web + Portal Mobile + Web Push) ke approver untuk tahap aktif
+     */
+    public static function notifyApproversForStep(int $izinId, array $step): void
+    {
+        try {
+            $izin = self::getIzinById($izinId);
+            if (!$izin) {
+                return;
+            }
+
+            $targets = self::resolveTargetApproversForStep($step, (string)($izin['unit_sk'] ?? 'Yayasan'));
+            if (empty($targets['user_ids']) && empty($targets['pegawai_ids'])) {
+                return;
+            }
+
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (!file_exists($notifModelPath)) {
+                return;
+            }
+            require_once $notifModelPath;
+
+            $jenisLabel = ($izin['jenis_izin'] === 'keluar_mengajar')
+                ? 'Izin Keluar Kelas'
+                : ('Izin Tidak Masuk (' . ($izin['kategori'] ?: 'Izin') . ')');
+
+            $tglDisplay = self::formatTanggalDisplay($izin);
+            $jamInfo = ($izin['jenis_izin'] === 'keluar_mengajar' && !empty($izin['jam_keluar']))
+                ? (' • Pukul ' . substr((string)$izin['jam_keluar'], 0, 5) . (!empty($izin['jam_kembali']) ? ' - ' . substr((string)$izin['jam_kembali'], 0, 5) : ''))
+                : '';
+
+            $stepOrder = (int)($step['step_order'] ?? 1);
+            $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $alasanSingkat = mb_strimwidth(trim((string)($izin['alasan'] ?? '')), 0, 110, '...');
+
+            PusatNotifikasiModel::sendPersonalNotification(
+                $targets['user_ids'],
+                $targets['pegawai_ids'],
+                [
+                    'judul'           => "Perlu Approval Izin (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                    'pesan'           => "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                    'link_url'        => 'kelola-izin-guru?tab=approve&highlight=' . $izinId,
+                    'link_label'      => 'Proses Approval Izin',
+                    'prioritas'       => 'warning',
+                    'topic'           => 'izin_pegawai_approval',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                ]
+            );
+
+            if (!empty($step['id'])) {
+                self::db()->query("UPDATE `izin_pengajuan_step` SET `notified_at` = NOW() WHERE `id` = ?", [(int)$step['id']]);
+            }
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel notifyApproversForStep error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon
+     */
+    public static function notifyApplicantResult(int $izinId, string $keputusan, string $approverName, string $catatan = ''): void
+    {
+        try {
+            $izin = self::getIzinById($izinId);
+            if (!$izin) {
+                return;
+            }
+            $pegawaiId = (int)$izin['guru_id'];
+            $userIds = [];
+
+            try {
+                $uRow = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id = ? LIMIT 1", [$pegawaiId]);
+                if ($uRow) {
+                    $userIds[] = (int)$uRow['id'];
+                } elseif (!empty($izin['email'])) {
+                    $uEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$izin['email']]);
+                    if ($uEmail) {
+                        $userIds[] = (int)$uEmail['id'];
+                    }
+                }
+            } catch (Throwable $e) {}
+
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (!file_exists($notifModelPath)) {
+                return;
+            }
+            require_once $notifModelPath;
+
+            $jenisLabel = ($izin['jenis_izin'] === 'keluar_mengajar') ? 'Izin Keluar Kelas' : 'Izin Tidak Masuk';
+            $isApproved = ($keputusan === 'Disetujui');
+            $judul = $isApproved
+                ? "Pengajuan {$jenisLabel} Disetujui"
+                : "Pengajuan {$jenisLabel} Ditolak";
+            $tglDisplay = self::formatTanggalDisplay($izin);
+            $pesan = $isApproved
+                ? "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? " Catatan: {$catatan}" : '')
+                : "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? " Alasan: {$catatan}" : '');
+
+            PusatNotifikasiModel::sendPersonalNotification(
+                $userIds,
+                [$pegawaiId],
+                [
+                    'judul'           => $judul,
+                    'pesan'           => $pesan,
+                    'link_url'        => 'mobile/izin',
+                    'link_label'      => 'Lihat Status Izin',
+                    'prioritas'       => $isApproved ? 'success' : 'urgent',
+                    'topic'           => 'izin_pegawai_result',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $approverName,
+                ]
+            );
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel notifyApplicantResult error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Format ringkas tanggal izin
+     */
+    public static function formatTanggalDisplay(array $row, string $fmt = 'd/m/Y'): string
+    {
+        $m = !empty($row['tanggal_mulai']) ? date($fmt, strtotime((string)$row['tanggal_mulai'])) : '-';
+        $s = !empty($row['tanggal_selesai']) ? date($fmt, strtotime((string)$row['tanggal_selesai'])) : $m;
+        return ($m === $s) ? $m : ($m . ' s.d. ' . $s);
+    }
+
+    /**
+     * Buat pengajuan izin baru (dari Portal Web oleh Admin / Pegawai)
+     */
+    public static function createPengajuan(array $data, ?int $userId = null, string $userName = 'Admin'): int
+    {
+        self::init();
+
+        $pegawaiId = (int)($data['pegawai_id'] ?? ($data['guru_id'] ?? 0));
+        if ($pegawaiId <= 0) {
+            throw new Exception('Pegawai pemohon wajib dipilih.');
+        }
+
+        $jenisIzin = trim((string)($data['jenis_izin'] ?? 'tidak_masuk'));
+        if (!in_array($jenisIzin, ['tidak_masuk', 'keluar_mengajar'], true)) {
+            $jenisIzin = 'tidak_masuk';
+        }
+
+        $kategori = trim((string)($data['kategori'] ?? 'Keperluan Keluarga')) ?: 'Lainnya';
+        $tglMulai = trim((string)($data['tanggal_mulai'] ?? date('Y-m-d')));
+        $tglSelesai = trim((string)($data['tanggal_selesai'] ?? $tglMulai)) ?: $tglMulai;
+        if ($jenisIzin === 'keluar_mengajar' || strtotime($tglSelesai) < strtotime($tglMulai)) {
+            $tglSelesai = $tglMulai;
+        }
+
+        $alasan = trim((string)($data['alasan'] ?? ''));
+        if ($alasan === '') {
+            throw new Exception('Alasan izin wajib diisi.');
+        }
+
+        $jamKeluar = ($jenisIzin === 'keluar_mengajar' && !empty($data['jam_keluar'])) ? trim((string)$data['jam_keluar']) : null;
+        $jamKembali = ($jenisIzin === 'keluar_mengajar' && !empty($data['jam_kembali'])) ? trim((string)$data['jam_kembali']) : null;
+        $kelasTerdampak = trim((string)($data['kelas_terdampak'] ?? '')) ?: null;
+        $tugasSiswa = trim((string)($data['tugas_siswa'] ?? '')) ?: null;
+        $guruPengganti = trim((string)($data['guru_pengganti'] ?? '')) ?: null;
+        $lampiran = !empty($data['lampiran_dokumen']) ? trim((string)$data['lampiran_dokumen']) : null;
+
+        $nomorIzin = 'IZN-' . date('Ymd') . '-' . str_pad((string)mt_rand(1, 9999), 4, '0', STR_PAD_LEFT);
+        $langsungApprove = !empty($data['langsung_approve']);
+
+        self::db()->query("
+            INSERT INTO `izin_guru` (
+                `nomor_izin`, `guru_id`, `jenis_izin`, `kategori`,
+                `tanggal_mulai`, `tanggal_selesai`, `jam_keluar`, `jam_kembali`,
+                `kelas_terdampak`, `tugas_siswa`, `guru_pengganti`,
+                `alasan`, `lampiran_dokumen`, `status`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Persetujuan')
+        ", [
+            $nomorIzin,
+            $pegawaiId,
+            $jenisIzin,
+            $kategori,
+            $tglMulai,
+            $tglSelesai,
+            $jamKeluar,
+            $jamKembali,
+            $kelasTerdampak,
+            $tugasSiswa,
+            $guruPengganti,
+            $alasan,
+            $lampiran
+        ]);
+
+        $newId = (int)self::db()->lastInsertId();
+
+        if ($langsungApprove) {
+            self::generateIzinSteps($newId, $pegawaiId, $jenisIzin, 'Menunggu Persetujuan', [], false);
+            self::approveIzinStep($newId, 1, 'Disetujui', 'Disetujui langsung saat input oleh ' . $userName, $userId, $userName, true);
+        } else {
+            self::generateIzinSteps($newId, $pegawaiId, $jenisIzin, 'Menunggu Persetujuan', [], true);
+        }
+
+        return $newId;
+    }
+
+    /**
+     * Proses verifikasi / approval / penolakan tahapan izin berhierarki
+     */
+    public static function approveIzinStep(
+        int $izinId,
+        int $stepOrder,
+        string $keputusan,
+        string $catatan = '',
+        ?int $approverId = null,
+        string $approverName = 'Admin',
+        bool $approveAll = false
+    ): void {
+        self::init();
+
+        if (!in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+            throw new Exception('Keputusan approval tidak valid.');
+        }
+
+        $izin = self::db()->find("SELECT * FROM `izin_guru` WHERE `id` = ? LIMIT 1", [$izinId]);
+        if (!$izin) {
+            throw new Exception('Data pengajuan izin tidak ditemukan.');
+        }
+
+        // Pastikan step sudah ter-generate
+        $stepsCheck = self::db()->findAll("SELECT * FROM `izin_pengajuan_step` WHERE `izin_id` = ? ORDER BY `step_order` ASC", [$izinId]);
+        if (empty($stepsCheck)) {
+            self::generateIzinSteps($izinId, (int)$izin['guru_id'], (string)$izin['jenis_izin'], 'Menunggu Persetujuan', [], false);
+        }
+
+        if ($approveAll && $keputusan === 'Disetujui') {
+            self::db()->query("
+                UPDATE `izin_pengajuan_step`
+                SET `status` = 'Disetujui',
+                    `approved_by_id` = ?,
+                    `approved_by_name` = ?,
+                    `approved_at` = NOW(),
+                    `catatan` = ?
+                WHERE `izin_id` = ? AND `status` = 'Pending'
+            ", [$approverId, $approverName, $catatan ?: 'Disetujui Langsung Seluruh Tahapan', $izinId]);
+
+            self::db()->query("
+                UPDATE `izin_guru`
+                SET `status` = 'Disetujui',
+                    `disetujui_oleh` = ?,
+                    `disetujui_oleh_id` = ?,
+                    `disetujui_pada` = NOW(),
+                    `catatan_pimpinan` = ?
+                WHERE `id` = ?
+            ", [$approverName, $approverId, $catatan ?: 'Disetujui langsung seluruh tahapan oleh ' . $approverName, $izinId]);
+
+            self::notifyApplicantResult($izinId, 'Disetujui', $approverName, $catatan);
+            return;
+        }
+
+        if ($keputusan === 'Ditolak') {
+            self::db()->query("
+                UPDATE `izin_pengajuan_step`
+                SET `status` = 'Ditolak',
+                    `approved_by_id` = ?,
+                    `approved_by_name` = ?,
+                    `approved_at` = NOW(),
+                    `catatan` = ?
+                WHERE `izin_id` = ? AND `step_order` = ?
+            ", [$approverId, $approverName, $catatan ?: 'Ditolak', $izinId, $stepOrder]);
+
+            // Tahapan setelahnya ditandai Dilewati
+            self::db()->query("
+                UPDATE `izin_pengajuan_step`
+                SET `status` = 'Dilewati'
+                WHERE `izin_id` = ? AND `step_order` > ? AND `status` = 'Pending'
+            ", [$izinId, $stepOrder]);
+
+            $catFinal = $catatan !== '' ? $catatan : "Ditolak pada Tahap {$stepOrder} oleh {$approverName}";
+            self::db()->query("
+                UPDATE `izin_guru`
+                SET `status` = 'Ditolak',
+                    `disetujui_oleh` = ?,
+                    `disetujui_oleh_id` = ?,
+                    `disetujui_pada` = NOW(),
+                    `catatan_pimpinan` = ?
+                WHERE `id` = ?
+            ", [$approverName, $approverId, $catFinal, $izinId]);
+
+            self::notifyApplicantResult($izinId, 'Ditolak', $approverName, $catFinal);
+            return;
+        }
+
+        // Keputusan: Disetujui pada tahap $stepOrder
+        $curStep = self::db()->find("SELECT * FROM `izin_pengajuan_step` WHERE `izin_id` = ? AND `step_order` = ? LIMIT 1", [$izinId, $stepOrder]);
+        $stepNama = $curStep['step_nama'] ?? ('Tahap ' . $stepOrder);
+
+        self::db()->query("
+            UPDATE `izin_pengajuan_step`
+            SET `status` = 'Disetujui',
+                `approved_by_id` = ?,
+                `approved_by_name` = ?,
+                `approved_at` = NOW(),
+                `catatan` = ?
+            WHERE `izin_id` = ? AND `step_order` = ?
+        ", [$approverId, $approverName, $catatan ?: 'Disetujui', $izinId, $stepOrder]);
+
+        // Cek apakah masih ada tahapan Pending berikutnya
+        $nextStep = self::db()->find("
+            SELECT * FROM `izin_pengajuan_step`
+            WHERE `izin_id` = ? AND `status` = 'Pending'
+            ORDER BY `step_order` ASC LIMIT 1
+        ", [$izinId]);
+
+        if ($nextStep) {
+            $progressNote = "Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextStep['step_nama']}.";
+            self::db()->query("UPDATE `izin_guru` SET `catatan_pimpinan` = ? WHERE `id` = ?", [$progressNote, $izinId]);
+
+            // Kirim notifikasi ke approver tahap berikutnya!
+            self::notifyApproversForStep($izinId, $nextStep);
+        } else {
+            // Seluruh tahapan selesai -> Final Disetujui
+            $finalNote = $catatan !== '' ? $catatan : "Seluruh tahapan disetujui (terakhir oleh {$approverName})";
+            self::db()->query("
+                UPDATE `izin_guru`
+                SET `status` = 'Disetujui',
+                    `disetujui_oleh` = ?,
+                    `disetujui_oleh_id` = ?,
+                    `disetujui_pada` = NOW(),
+                    `catatan_pimpinan` = ?
+                WHERE `id` = ?
+            ", [$approverName, $approverId, $finalNote, $izinId]);
+
+            self::notifyApplicantResult($izinId, 'Disetujui', $approverName, $finalNote);
+        }
+    }
+
+    /**
+     * Hapus permanen data izin beserta langkah-langkahnya
+     */
+    public static function deleteIzin(int $izinId): bool
+    {
+        self::init();
+        $row = self::db()->find("SELECT id, lampiran_dokumen FROM `izin_guru` WHERE `id` = ? LIMIT 1", [$izinId]);
+        if (!$row) {
+            return false;
+        }
+        if (!empty($row['lampiran_dokumen'])) {
+            $cand1 = BASE_PATH . '/' . ltrim((string)$row['lampiran_dokumen'], '/');
+            if (is_file($cand1)) {
+                @unlink($cand1);
+            }
+        }
+        self::db()->query("DELETE FROM `izin_pengajuan_step` WHERE `izin_id` = ?", [$izinId]);
+        self::db()->query("DELETE FROM `izin_guru` WHERE `id` = ?", [$izinId]);
+        return true;
+    }
+
+    /**
+     * Ambil daftar izin pegawai lengkap dengan info SK penugasan + tahapan approval
+     */
+    public static function getIzinList(array $filters = []): array
+    {
+        self::init();
+
+        $where = ["1=1"];
+        $params = [];
+
+        $colPUnit   = "NULLIF(TRIM(CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
+        $colPenUnit = "NULLIF(TRIM(CONVERT(pen.sk_unit USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
+        $unitExpr   = "COALESCE({$colPenUnit}, {$colPUnit}, (_utf8mb4'Yayasan' COLLATE utf8mb4_unicode_ci))";
+
+        // Hormati pembatasan jenjang akun login (jika dibatasi)
+        if (class_exists('Auth')) {
+            $uCond = Auth::unitSqlCondition($unitExpr, $params);
+            if ($uCond !== '1=1') {
+                $where[] = "({$uCond})";
+            }
+            if (Auth::isPersonalScope()) {
+                $where[] = Auth::personalPegawaiSqlCondition('ig.guru_id', $params);
+            }
+        }
+
+        if (!empty($filters['status'])) {
+            if (is_array($filters['status'])) {
+                $ph = implode(',', array_fill(0, count($filters['status']), '?'));
+                $where[] = "ig.status IN ({$ph})";
+                foreach ($filters['status'] as $st) {
+                    $params[] = $st;
+                }
+            } else {
+                $where[] = "ig.status = ?";
+                $params[] = $filters['status'];
+            }
+        }
+
+        if (!empty($filters['jenis_izin']) && in_array($filters['jenis_izin'], ['tidak_masuk', 'keluar_mengajar'], true)) {
+            $where[] = "ig.jenis_izin = ?";
+            $params[] = $filters['jenis_izin'];
+        }
+
+        if (!empty($filters['tanggal'])) {
+            $where[] = "(ig.tanggal_mulai <= ? AND ig.tanggal_selesai >= ?)";
+            $params[] = $filters['tanggal'];
+            $params[] = $filters['tanggal'];
+        }
+
+        if (!empty($filters['bulan']) && !empty($filters['tahun'])) {
+            $ymStart = sprintf('%04d-%02d-01', (int)$filters['tahun'], (int)$filters['bulan']);
+            $ymEnd   = date('Y-m-t', strtotime($ymStart));
+            $where[] = "(ig.tanggal_mulai <= ? AND ig.tanggal_selesai >= ?)";
+            $params[] = $ymEnd;
+            $params[] = $ymStart;
+        }
+
+        if (!empty($filters['search'])) {
+            $like = '%' . trim((string)$filters['search']) . '%';
+            $pCast = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+            $where[] = "(
+                CONVERT(p.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$pCast}
+                OR CONVERT(p.niy USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$pCast}
+                OR CONVERT(ig.nomor_izin USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$pCast}
+                OR CONVERT(ig.alasan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$pCast}
+                OR CONVERT(ig.kategori USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$pCast}
+                OR {$unitExpr} LIKE {$pCast}
+            )";
+            array_push($params, $like, $like, $like, $like, $like, $like);
+        }
+
+        $orderBy = ($filters['order_by'] ?? '') === 'disetujui_pada'
+            ? 'COALESCE(ig.disetujui_pada, ig.updated_at, ig.created_at) DESC, ig.id DESC'
+            : 'ig.tanggal_mulai DESC, ig.id DESC';
+
+        $rows = self::db()->findAll("
+            SELECT ig.*,
+                   p.nama AS nama_pegawai, p.gelar, p.niy, p.email, p.no_wa, p.foto,
+                   p.unit_tugas AS pegawai_unit, p.jabatan AS pegawai_jabatan, p.jenis_pegawai AS pegawai_jenis,
+                   pen.sk_unit, pen.sk_jabatan, pen.sk_kategori, pen.no_sk,
+                   {$unitExpr} AS unit_tugas_efektif
+            FROM `izin_guru` ig
+            INNER JOIN `pegawai` p ON p.id = ig.guru_id
+            LEFT JOIN (
+                SELECT pp.pegawai_id,
+                       MAX(mu.nama) AS sk_unit,
+                       MAX(mj.nama) AS sk_jabatan,
+                       MAX(mj.kategori) AS sk_kategori,
+                       MAX(pp.no_sk) AS no_sk
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE pp.status = 'Aktif'
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY {$orderBy}
+        ", $params);
+
+        if (empty($rows)) {
+            return [];
+        }
+
+        // Ambil seluruh step secara batch
+        $ids = array_column($rows, 'id');
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $allSteps = self::db()->findAll("
+            SELECT s.*, mj.nama AS master_jabatan_nama, ap.nama AS approver_pegawai_nama
+            FROM `izin_pengajuan_step` s
+            LEFT JOIN `master_jabatan` mj ON mj.id = s.approver_jabatan_id
+            LEFT JOIN `pegawai` ap ON ap.id = s.approver_pegawai_id
+            WHERE s.`izin_id` IN ({$ph})
+            ORDER BY s.`izin_id` ASC, s.`step_order` ASC, s.`id` ASC
+        ", $ids);
+
+        $stepsByIzin = [];
+        foreach ($allSteps as $st) {
+            $stepsByIzin[(int)$st['izin_id']][] = $st;
+        }
+
+        $filterUnit = trim((string)($filters['unit_sk'] ?? ''));
+        $filterJp   = trim((string)($filters['jenis_pegawai'] ?? ''));
+
+        $result = [];
+        foreach ($rows as $r) {
+            $unitNorm = self::normalizeUnit($r['unit_tugas_efektif'] ?? 'Yayasan');
+            $skKat = strtolower(trim((string)($r['sk_kategori'] ?? '')));
+            $rawJp = strtolower(trim((string)($r['pegawai_jenis'] ?? '')));
+            $jabEff = trim((string)($r['sk_jabatan'] ?? '')) !== '' ? trim((string)$r['sk_jabatan']) : trim((string)($r['pegawai_jabatan'] ?? ''));
+
+            if ($skKat === 'support_system') {
+                $jenisPegawai = 'Support System';
+            } elseif ($skKat === 'guru') {
+                $jenisPegawai = 'Guru';
+            } elseif (str_contains($rawJp, 'support') || str_contains($rawJp, 'staff') || str_contains($rawJp, 'staf')) {
+                $jenisPegawai = 'Support System';
+            } elseif ($rawJp === 'guru' || stripos($jabEff, 'guru') !== false || stripos($jabEff, 'wali kelas') !== false || stripos($jabEff, 'kepala sekolah') !== false) {
+                $jenisPegawai = 'Guru';
+            } else {
+                $jenisPegawai = 'Support System';
+            }
+
+            if ($filterUnit !== '' && strcasecmp($unitNorm, $filterUnit) !== 0) {
+                continue;
+            }
+            if ($filterJp !== '' && strcasecmp($jenisPegawai, $filterJp) !== 0) {
+                continue;
+            }
+
+            $r['unit_sk']       = $unitNorm;
+            $r['jenis_pegawai'] = $jenisPegawai;
+            $r['jabatan_sk']    = $jabEff ?: $jenisPegawai;
+            $r['label_sk']      = ($jenisPegawai === 'Guru' && in_array($unitNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true))
+                ? ('Guru ' . $unitNorm)
+                : ($jenisPegawai . ' (' . $unitNorm . ')');
+
+            // Hitung durasi hari
+            $durasiHari = 1;
+            if (!empty($r['tanggal_mulai']) && !empty($r['tanggal_selesai'])) {
+                try {
+                    $d1 = new DateTime($r['tanggal_mulai']);
+                    $d2 = new DateTime($r['tanggal_selesai']);
+                    $durasiHari = max(1, (int)$d1->diff($d2)->days + 1);
+                } catch (Throwable $e) {}
+            }
+            $r['jumlah_hari'] = $durasiHari;
+
+            $izinId = (int)$r['id'];
+            $r['steps'] = $stepsByIzin[$izinId] ?? [];
+            $r['total_steps'] = count($r['steps']);
+            $r['completed_steps'] = 0;
+            $r['current_step'] = null;
+            foreach ($r['steps'] as $sItem) {
+                if ($sItem['status'] === 'Disetujui') {
+                    $r['completed_steps']++;
+                } elseif ($sItem['status'] === 'Pending' && $r['current_step'] === null) {
+                    $r['current_step'] = $sItem;
+                }
+            }
+
+            $result[] = $r;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Ambil detail 1 pengajuan izin (untuk cetak surat & notifikasi)
+     */
+    public static function getIzinById(int $id): ?array
+    {
+        self::init();
+        $row = self::db()->find("SELECT * FROM `izin_guru` WHERE `id` = ? LIMIT 1", [$id]);
+        if (!$row) {
+            return null;
+        }
+        $sk = self::resolvePegawaiSkInfo((int)$row['guru_id']);
+        $steps = self::db()->findAll("
+            SELECT s.*, mj.nama AS master_jabatan_nama, ap.nama AS approver_pegawai_nama
+            FROM `izin_pengajuan_step` s
+            LEFT JOIN `master_jabatan` mj ON mj.id = s.approver_jabatan_id
+            LEFT JOIN `pegawai` ap ON ap.id = s.approver_pegawai_id
+            WHERE s.`izin_id` = ?
+            ORDER BY s.`step_order` ASC, s.`id` ASC
+        ", [$id]);
+
+        $durasiHari = 1;
+        if (!empty($row['tanggal_mulai']) && !empty($row['tanggal_selesai'])) {
+            try {
+                $d1 = new DateTime($row['tanggal_mulai']);
+                $d2 = new DateTime($row['tanggal_selesai']);
+                $durasiHari = max(1, (int)$d1->diff($d2)->days + 1);
+            } catch (Throwable $e) {}
+        }
+
+        return array_merge($row, [
+            'nama_pegawai'  => $sk['nama'],
+            'gelar'         => $sk['gelar'],
+            'niy'           => $sk['niy'],
+            'email'         => $sk['email'],
+            'no_wa'         => $sk['no_wa'],
+            'foto'          => $sk['foto'],
+            'unit_sk'       => $sk['unit_sk'],
+            'jenis_pegawai' => $sk['jenis_pegawai'],
+            'jabatan_sk'    => $sk['jabatan_sk'],
+            'no_sk'         => $sk['no_sk'],
+            'label_sk'      => $sk['label_sk'],
+            'jumlah_hari'   => $durasiHari,
+            'steps'         => $steps,
+        ]);
+    }
+
+    /**
+     * Cek apakah user yang login saat ini berhak memproses step pending tertentu
+     */
+    public static function isCurrentUserTurnForStep(
+        ?array $step,
+        string $applicantUnitSk,
+        array $viewerContext
+    ): bool {
+        if (!$step) {
+            return false;
+        }
+        if (!empty($viewerContext['is_admin'])) {
+            return true;
+        }
+
+        $curPegId = (int)($viewerContext['pegawai_id'] ?? 0);
+        $curJabIds = $viewerContext['jabatan_ids'] ?? [];
+        $curJabNama = trim((string)($viewerContext['jabatan_nama'] ?? ''));
+        $curUnits = $viewerContext['unit_sks'] ?? [];
+
+        $stepPegId = !empty($step['approver_pegawai_id']) ? (int)$step['approver_pegawai_id'] : 0;
+        $stepJabId = !empty($step['approver_jabatan_id']) ? (int)$step['approver_jabatan_id'] : 0;
+        $stepRole  = trim((string)($step['approver_role'] ?? ''));
+
+        if ($stepPegId > 0) {
+            return $curPegId > 0 && $curPegId === $stepPegId;
+        }
+
+        $roleMatches = false;
+        if ($stepJabId > 0 && in_array($stepJabId, $curJabIds, true)) {
+            $roleMatches = true;
+        } elseif ($stepRole !== '' && $curJabNama !== '' && (stripos($curJabNama, $stepRole) !== false || stripos($stepRole, $curJabNama) !== false)) {
+            $roleMatches = true;
+        }
+
+        if (!$roleMatches) {
+            return false;
+        }
+
+        // Jika jabatan tingkat unit (misal Kepala Sekolah), pastikan unit SK approver cocok dengan unit SK pemohon
+        if (self::isUnitScopedApproverRole($stepRole) && $applicantUnitSk !== '' && $applicantUnitSk !== 'Yayasan' && !empty($curUnits)) {
+            foreach ($curUnits as $cu) {
+                if (strcasecmp($cu, $applicantUnitSk) === 0 || strcasecmp($cu, 'Yayasan') === 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Statistik ringkas & data dashboard harian pegawai yang izin pada tanggal terpilih
+     */
+    public static function getDashboardData(string $tanggal, array $filters = [], array $viewerContext = []): array
+    {
+        self::init();
+
+        $dailyList = self::getIzinList([
+            'tanggal'       => $tanggal,
+            'unit_sk'       => $filters['unit_sk'] ?? '',
+            'jenis_pegawai' => $filters['jenis_pegawai'] ?? '',
+            'jenis_izin'    => $filters['jenis_izin'] ?? '',
+        ]);
+
+        $pendingList = self::getIzinList(['status' => 'Menunggu Persetujuan']);
+
+        $bulanIni = (int)date('n', strtotime($tanggal));
+        $tahunIni = (int)date('Y', strtotime($tanggal));
+        $monthList = self::getIzinList(['bulan' => $bulanIni, 'tahun' => $tahunIni]);
+
+        $dailyTidakMasuk = 0;
+        $dailyKeluarKelas = 0;
+        $dailyGuru = 0;
+        $dailySupport = 0;
+        $dailyByUnit = [];
+        foreach (self::getAvailableUnits() as $u) {
+            $dailyByUnit[$u] = ['unit' => $u, 'total' => 0, 'guru' => 0, 'support' => 0, 'tidak_masuk' => 0, 'keluar_kelas' => 0];
+        }
+
+        foreach ($dailyList as $row) {
+            if ($row['jenis_izin'] === 'keluar_mengajar') {
+                $dailyKeluarKelas++;
+            } else {
+                $dailyTidakMasuk++;
+            }
+            if ($row['jenis_pegawai'] === 'Guru') {
+                $dailyGuru++;
+            } else {
+                $dailySupport++;
+            }
+            $uKey = $row['unit_sk'] ?: 'Yayasan';
+            if (!isset($dailyByUnit[$uKey])) {
+                $dailyByUnit[$uKey] = ['unit' => $uKey, 'total' => 0, 'guru' => 0, 'support' => 0, 'tidak_masuk' => 0, 'keluar_kelas' => 0];
+            }
+            $dailyByUnit[$uKey]['total']++;
+            if ($row['jenis_pegawai'] === 'Guru') $dailyByUnit[$uKey]['guru']++;
+            else $dailyByUnit[$uKey]['support']++;
+            if ($row['jenis_izin'] === 'keluar_mengajar') $dailyByUnit[$uKey]['keluar_kelas']++;
+            else $dailyByUnit[$uKey]['tidak_masuk']++;
+        }
+
+        $myTurnCount = 0;
+        foreach ($pendingList as $p) {
+            if (self::isCurrentUserTurnForStep($p['current_step'] ?? null, (string)($p['unit_sk'] ?? 'Yayasan'), $viewerContext)) {
+                $myTurnCount++;
+            }
+        }
+
+        $monthApproved = 0;
+        $monthRejected = 0;
+        foreach ($monthList as $m) {
+            if ($m['status'] === 'Disetujui') $monthApproved++;
+            elseif ($m['status'] === 'Ditolak') $monthRejected++;
+        }
+
+        return [
+            'tanggal'            => $tanggal,
+            'daily_list'         => $dailyList,
+            'daily_total'        => count($dailyList),
+            'daily_tidak_masuk'  => $dailyTidakMasuk,
+            'daily_keluar_kelas' => $dailyKeluarKelas,
+            'daily_guru'         => $dailyGuru,
+            'daily_support'      => $dailySupport,
+            'daily_by_unit'      => array_values($dailyByUnit),
+            'total_pending'      => count($pendingList),
+            'my_turn_pending'    => $myTurnCount,
+            'month_total'        => count($monthList),
+            'month_approved'     => $monthApproved,
+            'month_rejected'     => $monthRejected,
+        ];
+    }
+
+    /**
+     * Ambil seluruh aturan hierarki approval izin
+     */
+    public static function getAllHierarki(array $filters = []): array
+    {
+        self::init();
+        $where = ["1=1"];
+        $params = [];
+        if (!empty($filters['unit'])) {
+            $where[] = "h.unit = ?";
+            $params[] = $filters['unit'];
+        }
+        if (!empty($filters['jenis_pegawai'])) {
+            $where[] = "h.jenis_pegawai = ?";
+            $params[] = $filters['jenis_pegawai'];
+        }
+        if (!empty($filters['jenis_izin'])) {
+            $where[] = "h.jenis_izin = ?";
+            $params[] = $filters['jenis_izin'];
+        }
+
+        return self::db()->findAll("
+            SELECT h.*, mj.nama AS master_jabatan_nama, mj.kategori AS master_jabatan_kategori,
+                   ap.nama AS approver_pegawai_nama, ap.niy AS approver_pegawai_niy
+            FROM `izin_approval_hierarchy` h
+            LEFT JOIN `master_jabatan` mj ON mj.id = h.approver_jabatan_id
+            LEFT JOIN `pegawai` ap ON ap.id = h.approver_pegawai_id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY FIELD(h.jenis_pegawai, 'Guru', 'Support System', 'Semua'),
+                     FIELD(h.unit, 'Semua', 'PAUD', 'SD', 'SMP', 'SMA', 'Yayasan'),
+                     h.jenis_izin ASC, h.step_order ASC, h.id ASC
+        ", $params);
+    }
+
+    /**
+     * Simpan / update 1 step hierarki approval izin
+     */
+    public static function saveHierarkiStep(array $data): int
+    {
+        self::init();
+        $id = (int)($data['id'] ?? 0);
+        $unit = trim((string)($data['unit'] ?? 'Semua')) ?: 'Semua';
+        $jenisPegawai = trim((string)($data['jenis_pegawai'] ?? 'Semua')) ?: 'Semua';
+        $jenisIzin = trim((string)($data['jenis_izin'] ?? 'Semua')) ?: 'Semua';
+        if (!in_array($jenisIzin, ['Semua', 'tidak_masuk', 'keluar_mengajar'], true)) {
+            $jenisIzin = 'Semua';
+        }
+        $stepOrder = max(1, (int)($data['step_order'] ?? 1));
+        $tipeStep = in_array($data['tipe_step'] ?? '', ['Verifikasi', 'Approval'], true) ? $data['tipe_step'] : 'Verifikasi';
+        $stepNama = trim((string)($data['step_nama'] ?? ''));
+        $approverRole = trim((string)($data['approver_role'] ?? '')) ?: null;
+        $approverJabatanId = !empty($data['approver_jabatan_id']) ? (int)$data['approver_jabatan_id'] : null;
+        $approverPegawaiId = !empty($data['approver_pegawai_id']) ? (int)$data['approver_pegawai_id'] : null;
+        $keterangan = trim((string)($data['keterangan'] ?? '')) ?: null;
+        $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
+
+        if ($approverJabatanId && empty($approverRole)) {
+            $jab = self::db()->find("SELECT nama FROM `master_jabatan` WHERE `id` = ? LIMIT 1", [$approverJabatanId]);
+            if ($jab) {
+                $approverRole = $jab['nama'];
+            }
+        }
+        if ($stepNama === '') {
+            throw new Exception('Nama tahapan approval wajib diisi.');
+        }
+
+        if ($id > 0) {
+            self::db()->query("
+                UPDATE `izin_approval_hierarchy`
+                SET `unit` = ?, `jenis_pegawai` = ?, `jenis_izin` = ?, `step_order` = ?, `tipe_step` = ?,
+                    `step_nama` = ?, `approver_role` = ?, `approver_jabatan_id` = ?, `approver_pegawai_id` = ?,
+                    `keterangan` = ?, `is_active` = ?, `updated_at` = NOW()
+                WHERE `id` = ?
+            ", [$unit, $jenisPegawai, $jenisIzin, $stepOrder, $tipeStep, $stepNama, $approverRole, $approverJabatanId, $approverPegawaiId, $keterangan, $isActive, $id]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `izin_approval_hierarchy`
+            (`unit`, `jenis_pegawai`, `jenis_izin`, `step_order`, `tipe_step`, `step_nama`, `approver_role`, `approver_jabatan_id`, `approver_pegawai_id`, `keterangan`, `is_active`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ", [$unit, $jenisPegawai, $jenisIzin, $stepOrder, $tipeStep, $stepNama, $approverRole, $approverJabatanId, $approverPegawaiId, $keterangan, $isActive]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function deleteHierarkiStep(int $id): bool
+    {
+        self::init();
+        self::db()->query("DELETE FROM `izin_approval_hierarchy` WHERE `id` = ?", [$id]);
+        return true;
+    }
+
+    public static function resetHierarkiDefault(): void
+    {
+        self::init();
+        self::db()->query("DELETE FROM `izin_approval_hierarchy`");
+        self::seedDefaultHierarki();
+    }
+
+    /**
+     * Daftar pegawai aktif beserta unit SK dan jenis pegawai SK untuk dropdown form
+     */
+    public static function getPegawaiDropdownList(): array
+    {
+        $rows = self::db()->findAll("
+            SELECT p.id, p.nama, p.gelar, p.niy, p.unit_tugas, p.jabatan, p.jenis_pegawai,
+                   pen.sk_unit, pen.sk_jabatan, pen.sk_kategori, pen.no_sk
+            FROM `pegawai` p
+            LEFT JOIN (
+                SELECT pp.pegawai_id,
+                       MAX(mu.nama) AS sk_unit,
+                       MAX(mj.nama) AS sk_jabatan,
+                       MAX(mj.kategori) AS sk_kategori,
+                       MAX(pp.no_sk) AS no_sk
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE pp.status = 'Aktif'
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
+            WHERE p.is_active = 1
+            ORDER BY p.nama ASC
+        ");
+
+        foreach ($rows as &$r) {
+            $unitRaw = trim((string)($r['sk_unit'] ?? '')) !== '' ? trim((string)$r['sk_unit']) : trim((string)($r['unit_tugas'] ?? 'Yayasan'));
+            $r['unit_sk'] = self::normalizeUnit($unitRaw);
+            $skKat = strtolower(trim((string)($r['sk_kategori'] ?? '')));
+            $rawJp = strtolower(trim((string)($r['jenis_pegawai'] ?? '')));
+            $jab = trim((string)($r['sk_jabatan'] ?? '')) !== '' ? trim((string)$r['sk_jabatan']) : trim((string)($r['jabatan'] ?? ''));
+            if ($skKat === 'support_system') $r['jenis_pegawai_sk'] = 'Support System';
+            elseif ($skKat === 'guru') $r['jenis_pegawai_sk'] = 'Guru';
+            elseif (str_contains($rawJp, 'support') || str_contains($rawJp, 'staff')) $r['jenis_pegawai_sk'] = 'Support System';
+            elseif ($rawJp === 'guru' || stripos($jab, 'guru') !== false || stripos($jab, 'wali kelas') !== false) $r['jenis_pegawai_sk'] = 'Guru';
+            else $r['jenis_pegawai_sk'] = 'Support System';
+            $r['jabatan_sk'] = $jab ?: $r['jenis_pegawai_sk'];
+        }
+        unset($r);
+        return $rows;
+    }
+}

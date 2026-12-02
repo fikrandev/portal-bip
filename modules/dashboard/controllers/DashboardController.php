@@ -38,6 +38,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Kelola Izin Pegawai otomatis diperbarui namanya & permission aktif
+        if (empty($_SESSION['_izin_pegawai_bootstrapped_v1'])) {
+            $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+            if (is_file($izinModelFile)) {
+                require_once $izinModelFile;
+                IzinPegawaiModel::ensureModuleAndPermissions();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_izin_pegawai_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');

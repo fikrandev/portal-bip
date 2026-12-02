@@ -741,14 +741,14 @@ class JurnalStaffReminderService
         // 3. Izin tidak masuk / dinas luar (izin_guru)
         try {
             $ig = $db->find("
-                SELECT jenis_izin FROM izin_guru
-                WHERE pegawai_id = ? AND status = 'Disetujui'
-                  AND jenis_izin IN ('Tidak Masuk', 'Dinas Luar')
+                SELECT jenis_izin, kategori FROM izin_guru
+                WHERE guru_id = ? AND status = 'Disetujui'
+                  AND jenis_izin = 'tidak_masuk'
                   AND ? BETWEEN tanggal_mulai AND tanggal_selesai
                 LIMIT 1
             ", [$pegawaiId, $date]);
             if ($ig) {
-                return $ig['jenis_izin'] === 'Dinas Luar' ? 'Dinas Luar' : 'Izin';
+                return strcasecmp((string)($ig['kategori'] ?? ''), 'Dinas Luar') === 0 ? 'Dinas Luar' : 'Izin';
             }
         } catch (\Throwable $e) {}
 

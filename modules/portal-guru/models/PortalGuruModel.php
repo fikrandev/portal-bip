@@ -264,12 +264,30 @@ class PortalGuruModel
             'pending' => (int)($summaryRow['total_pending'] ?? 0),
         ];
 
-        // 2. Ambil riwayat izin riil
+        // 2. Ambil riwayat izin riil + tahapan approval berhierarki
         $rows = $db->findAll("
             SELECT * FROM izin_guru
             WHERE guru_id = ?
             ORDER BY tanggal_mulai DESC, id DESC
         ", [$userId]);
+
+        $stepsByIzin = [];
+        if (!empty($rows)) {
+            try {
+                $izinIds = array_column($rows, 'id');
+                $ph = implode(',', array_fill(0, count($izinIds), '?'));
+                $stepRows = $db->findAll("
+                    SELECT s.*, ap.nama AS approver_pegawai_nama
+                    FROM izin_pengajuan_step s
+                    LEFT JOIN pegawai ap ON ap.id = s.approver_pegawai_id
+                    WHERE s.izin_id IN ({$ph})
+                    ORDER BY s.izin_id ASC, s.step_order ASC
+                ", $izinIds);
+                foreach ($stepRows as $sr) {
+                    $stepsByIzin[(int)$sr['izin_id']][] = $sr;
+                }
+            } catch (Throwable $e) {}
+        }
 
         $records = [];
         foreach ($rows as $r) {
@@ -328,6 +346,7 @@ class PortalGuruModel
                 'submittedAt' => !empty($r['created_at']) ? date('d M Y, H:i WITA', strtotime($r['created_at'])) : '-',
                 'substituteTeacher' => $r['guru_pengganti'] ?? '-',
                 'catatanPimpinan' => $r['catatan_pimpinan'] ?? null,
+                'approvalSteps' => $stepsByIzin[(int)$r['id']] ?? [],
             ];
         }
 

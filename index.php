@@ -223,6 +223,7 @@ spl_autoload_register(static function (string $class): void {
         'SpmbController'            => '/modules/kelola-spmb/controllers/SpmbController.php',
         'PelanggaranSiswaController'=> '/modules/kelola-pelanggaran-siswa/controllers/PelanggaranSiswaController.php',
         'IzinGuruController'        => '/modules/kelola-izin-guru/controllers/IzinGuruController.php',
+        'IzinPegawaiModel'          => '/modules/kelola-izin-guru/models/IzinPegawaiModel.php',
         'BukuAngkatanSiswaController'=> '/modules/kelola-buku-angkatan-siswa/controllers/BukuAngkatanSiswaController.php',
         'SarprasController'         => '/modules/kelola-sarpras/controllers/SarprasController.php',
         'JurnalGuruAdminController' => '/modules/kelola-jurnal-guru/controllers/JurnalGuruAdminController.php',
@@ -972,7 +973,19 @@ $router->get('/kelola-spmb/observasi-siswa/cetak/{id}', [SpmbController::class, 
 $router->get('/kelola-spmb/observasi-siswa/cetak-semua', [SpmbController::class, 'observasiSiswaCetakAll'], [Middleware::permissionRequired(['spmb.observasi_siswa.view', 'spmb.observasi_siswa.cetak', 'spmb.observasi_siswa.nilai'])]);
 $router->get('/kelola-spmb/observasi-siswa/infografis-data', [SpmbController::class, 'observasiSiswaInfografisData'], [Middleware::permissionRequired(['spmb.observasi_siswa.view', 'spmb.observasi_siswa.cetak', 'spmb.observasi_siswa.nilai'])]);
 $router->get('/kelola-pelanggaran-siswa', [PelanggaranSiswaController::class, 'index'], [Middleware::permissionRequired('pelanggaran_siswa.view')]);
-$router->get('/kelola-izin-guru', [IzinGuruController::class, 'index'], [Middleware::permissionRequired('izin_guru.view')]);
+
+// -- Kelola Izin Pegawai (Dashboard Harian, Izin Tidak Masuk & Keluar Kelas, Approval Berhierarki) --
+$router->get('/kelola-izin-guru', [IzinGuruController::class, 'index'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
+$router->get('/kelola-izin-pegawai', [IzinGuruController::class, 'index'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
+$router->post('/kelola-izin-guru/pengajuan/store', [IzinGuruController::class, 'storePengajuan'], [Middleware::permissionRequired(['izin_guru.create', 'izin_guru.update', 'izin_guru.approve'])]);
+$router->post('/kelola-izin-guru/pengajuan/approve', [IzinGuruController::class, 'approve'], [Middleware::permissionRequired('izin_guru.approve')]);
+$router->post('/kelola-izin-guru/pengajuan/delete', [IzinGuruController::class, 'deletePengajuan'], [Middleware::permissionRequired(['izin_guru.delete', 'izin_guru.approve'])]);
+$router->post('/kelola-izin-guru/hierarki/store', [IzinGuruController::class, 'storeHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
+$router->post('/kelola-izin-guru/hierarki/delete', [IzinGuruController::class, 'deleteHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
+$router->post('/kelola-izin-guru/hierarki/reset', [IzinGuruController::class, 'resetHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
+$router->get('/kelola-izin-guru/cetak/{id}', [IzinGuruController::class, 'cetakSurat'], [Middleware::personalOrPermissionRequired(['izin_guru.view', 'izin_guru.approve', 'izin_guru.dashboard'])]);
+$router->get('/kelola-izin-guru/export', [IzinGuruController::class, 'exportCsv'], [Middleware::permissionRequired(['izin_guru.view', 'izin_guru.approve'])]);
+
 $router->get('/kelola-buku-angkatan-siswa', [BukuAngkatanSiswaController::class, 'index'], [Middleware::permissionRequired('buku_angkatan.view')]);
 
 // -- Kelola Sarpras (Sarana & Prasarana) --
