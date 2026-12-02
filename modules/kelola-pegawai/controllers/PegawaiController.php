@@ -1699,7 +1699,7 @@ class PegawaiController
         if (self::$penugasanTableChecked) {
             return;
         }
-        $stampFile = BASE_PATH . '/storage/logs/.schema_penugasan_mengajar_v2.stamp';
+        $stampFile = BASE_PATH . '/storage/logs/.schema_penugasan_mengajar_v3.stamp';
         if (file_exists($stampFile)) {
             self::$penugasanTableChecked = true;
             return;
@@ -1743,6 +1743,10 @@ class PegawaiController
             $colsWali = $db->findAll("SHOW COLUMNS FROM `pegawai_penugasan` LIKE 'wali_kelas_nama'");
             if (empty($colsWali)) {
                 $db->getConnection()->exec("ALTER TABLE `pegawai_penugasan` ADD COLUMN `wali_kelas_nama` VARCHAR(100) DEFAULT NULL AFTER `jabatan_id`");
+            }
+            $colsAtasan = $db->findAll("SHOW COLUMNS FROM `pegawai_penugasan` LIKE 'atasan_pegawai_id'");
+            if (empty($colsAtasan)) {
+                $db->getConnection()->exec("ALTER TABLE `pegawai_penugasan` ADD COLUMN `atasan_pegawai_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `jabatan_id`, ADD INDEX `idx_penugasan_atasan` (`atasan_pegawai_id`)");
             }
         } catch (Exception $e) {
             // Silently continue if column already exists
@@ -2096,11 +2100,13 @@ class PegawaiController
 
         $sql = "
             SELECT pp.*, p.nama as nama_pegawai, p.niy, p.foto, p.gelar,
-                   mut.nama as nama_unit, mj.nama as nama_jabatan
+                   mut.nama as nama_unit, mj.nama as nama_jabatan,
+                   atasan.nama as nama_atasan, atasan.gelar as gelar_atasan
             FROM pegawai_penugasan pp
             JOIN pegawai p ON pp.pegawai_id = p.id
             LEFT JOIN master_unit_tugas mut ON pp.unit_tugas_id = mut.id
             LEFT JOIN master_jabatan mj ON pp.jabatan_id = mj.id
+            LEFT JOIN pegawai atasan ON pp.atasan_pegawai_id = atasan.id
             WHERE {$where}
             ORDER BY mut.nama ASC, mj.nama ASC, p.nama ASC
         ";
@@ -2241,6 +2247,7 @@ class PegawaiController
                 'pegawai_id' => $_POST['pegawai_id'] ?? '',
                 'unit_tugas_id' => $_POST['unit_tugas_id'] ?? '',
                 'jabatan_id' => $_POST['jabatan_id'] ?? '',
+                'atasan_pegawai_id' => $_POST['atasan_pegawai_id'] ?? '',
                 'wali_kelas_nama' => $_POST['wali_kelas_nama'] ?? '',
                 'is_guru' => $_POST['is_guru'] ?? 0,
                 'mapel_nama' => $_POST['mapel_nama'] ?? [],
@@ -2291,10 +2298,15 @@ class PegawaiController
                     $errors["items_{$idx}_dup"] = $prefix . 'Kombinasi Pegawai, Unit Tugas, dan Jabatan duplikat pada daftar.';
                 } else {
                     $seenTriples[$tripleKey] = true;
+                    $atasanPegId = !empty($item['atasan_pegawai_id']) ? (int)$item['atasan_pegawai_id'] : null;
+                    if ($atasanPegId && $atasanPegId === $pegawaiId) {
+                        $atasanPegId = null;
+                    }
                     $validatedItems[] = [
                         'pegawai_id' => $pegawaiId,
                         'unit_tugas_id' => $unitTugasId,
                         'jabatan_id' => $jabatanId,
+                        'atasan_pegawai_id' => $atasanPegId,
                         'wali_kelas_nama' => trim((string)($item['wali_kelas_nama'] ?? '')),
                         'teaching' => self::parsePenugasanTeachingItems($item)
                     ];
@@ -2344,6 +2356,7 @@ class PegawaiController
                     'tanggal_sk' => $tanggal_sk,
                     'unit_tugas_id' => $vItem['unit_tugas_id'],
                     'jabatan_id' => $vItem['jabatan_id'],
+                    'atasan_pegawai_id' => $vItem['atasan_pegawai_id'] ?? null,
                     'wali_kelas_nama' => $waliKelasNama !== '' ? $waliKelasNama : null,
                     'tmt_mulai' => $tmt_mulai,
                     'tst_selesai' => $tst_selesai,
@@ -2507,12 +2520,18 @@ class PegawaiController
         // Proses Beban Tugas Mengajar (Mapel, Kelas, JP)
         $teaching = self::parsePenugasanTeachingItems($_POST);
 
+        $atasanPegId = !empty($_POST['atasan_pegawai_id']) ? (int)$_POST['atasan_pegawai_id'] : null;
+        if ($atasanPegId && $atasanPegId === (int)$_POST['pegawai_id']) {
+            $atasanPegId = null;
+        }
+
         $db->update('pegawai_penugasan', [
             'pegawai_id' => $_POST['pegawai_id'],
             'no_sk' => trim($_POST['no_sk'] ?? ''),
             'tanggal_sk' => !empty($_POST['tanggal_sk']) ? $_POST['tanggal_sk'] : null,
             'unit_tugas_id' => $_POST['unit_tugas_id'],
             'jabatan_id' => $_POST['jabatan_id'],
+            'atasan_pegawai_id' => $atasanPegId,
             'wali_kelas_nama' => !empty($waliKelasNama) ? $waliKelasNama : null,
             'tmt_mulai' => $tmt_mulai,
             'tst_selesai' => empty($_POST['tst_selesai']) ? null : $_POST['tst_selesai'],

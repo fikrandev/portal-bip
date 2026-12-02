@@ -213,6 +213,21 @@ class CutiController
                 ? ($userName . ' (' . $jabatanTitle . ')')
                 : $userName;
 
+            // Validasi otoritas jika step ditujukan ke Atasan Langsung / Pegawai Spesifik
+            $isUserAdmin = Auth::isSuperAdmin() || Auth::hasRole('admin');
+            if (!$isUserAdmin && $keputusan !== 'Dibatalkan') {
+                $curStepCheck = CutiModel::getCurrentPendingStep($pengajuanId);
+                $reqPegId = !empty($curStepCheck['approver_pegawai_id']) ? (int)$curStepCheck['approver_pegawai_id'] : 0;
+                if ($reqPegId > 0) {
+                    $linkedPeg = Auth::findLinkedPegawai(Auth::user());
+                    $myPegId = (int)($linkedPeg['id'] ?? 0);
+                    if ($myPegId !== $reqPegId) {
+                        $targetName = $curStepCheck['approver_pegawai_nama'] ?: ($curStepCheck['approver_role'] ?: 'Atasan Langsung');
+                        throw new Exception("Tahap persetujuan ini khusus untuk {$targetName} sesuai SK Penugasan pegawai.");
+                    }
+                }
+            }
+
             if ($stepOrder !== null || $approveAll) {
                 CutiModel::approvePengajuanStep($pengajuanId, $stepOrder ?: 1, $keputusan, $catatan, $userId, $approverDisplayName, $approveAll);
             } else {

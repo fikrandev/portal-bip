@@ -196,6 +196,13 @@
                                             </span>
                                         <?php endif; ?>
                                     </div>
+                                    <?php if (!empty($p['nama_atasan'])): ?>
+                                        <div class="mt-1">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-[10px] text-violet-800 font-bold">
+                                                👤 Atasan: <?= e($p['nama_atasan']) ?><?= !empty($p['gelar_atasan']) ? ', ' . e($p['gelar_atasan']) : '' ?>
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
                                     <?php if (!empty($tugasMengajarMap[$p['id']])): ?>
                                         <div class="mt-1 flex flex-wrap gap-1 max-w-sm">
                                             <?php foreach ($tugasMengajarMap[$p['id']] as $tm): ?>

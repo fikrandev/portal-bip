@@ -159,6 +159,14 @@ class IzinPegawaiModel
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // Pastikan kolom atasan_pegawai_id pada pegawai_penugasan tersedia untuk routing Atasan Langsung
+        try {
+            $colAtasan = $pdo->query("SHOW COLUMNS FROM `pegawai_penugasan` LIKE 'atasan_pegawai_id'")->fetch();
+            if (!$colAtasan) {
+                $pdo->exec("ALTER TABLE `pegawai_penugasan` ADD COLUMN `atasan_pegawai_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `jabatan_id`, ADD INDEX `idx_penugasan_atasan` (`atasan_pegawai_id`)");
+            }
+        } catch (Throwable $e) {}
+
         self::seedDefaultHierarki();
         self::backfillUnsteppedIzin();
         self::ensureModuleAndPermissions();
@@ -295,10 +303,10 @@ class IzinPegawaiModel
                 'jenis_izin' => 'Semua',
                 'step_order' => 1,
                 'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Kepala Divisi / Atasan Langsung',
-                'approver_role' => 'Kepala Divisi',
-                'approver_jabatan_id' => $jabKadiv,
-                'keterangan' => 'Pemeriksaan koordinasi tugas operasional tim Support System / Staff.'
+                'step_nama' => 'Verifikasi Atasan Langsung (Kepala Divisi / Manajer)',
+                'approver_role' => 'Atasan Langsung',
+                'approver_jabatan_id' => null,
+                'keterangan' => 'Otomatis diarahkan ke Atasan Langsung sesuai SK Penugasan pegawai (jika belum diatur pada SK, fallback ke HRD / Kepala Divisi).'
             ],
             [
                 'unit' => 'Semua',
@@ -372,15 +380,34 @@ class IzinPegawaiModel
         try {
             $assign = self::db()->find("
                 SELECT pp.id AS penugasan_id, pp.no_sk, pp.status AS sk_status, pp.jabatan_id, pp.unit_tugas_id,
+                       pp.atasan_pegawai_id,
                        mj.nama AS sk_jabatan, mj.kategori AS sk_kategori,
-                       mu.nama AS sk_unit
+                       mu.nama AS sk_unit,
+                       atasan.nama AS atasan_nama, atasan.gelar AS atasan_gelar
                 FROM `pegawai_penugasan` pp
                 LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
                 LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `pegawai` atasan ON atasan.id = pp.atasan_pegawai_id
                 WHERE pp.pegawai_id = ? AND pp.status = 'Aktif'
                 ORDER BY pp.id DESC LIMIT 1
             ", [$pegawaiId]);
             if (!$assign) {
+                $assign = self::db()->find("
+                    SELECT pp.id AS penugasan_id, pp.no_sk, pp.status AS sk_status, pp.jabatan_id, pp.unit_tugas_id,
+                           pp.atasan_pegawai_id,
+                           mj.nama AS sk_jabatan, mj.kategori AS sk_kategori,
+                           mu.nama AS sk_unit,
+                           atasan.nama AS atasan_nama, atasan.gelar AS atasan_gelar
+                    FROM `pegawai_penugasan` pp
+                    LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                    LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                    LEFT JOIN `pegawai` atasan ON atasan.id = pp.atasan_pegawai_id
+                    WHERE pp.pegawai_id = ?
+                    ORDER BY pp.id DESC LIMIT 1
+                ", [$pegawaiId]);
+            }
+        } catch (Throwable $e) {
+            try {
                 $assign = self::db()->find("
                     SELECT pp.id AS penugasan_id, pp.no_sk, pp.status AS sk_status, pp.jabatan_id, pp.unit_tugas_id,
                            mj.nama AS sk_jabatan, mj.kategori AS sk_kategori,
@@ -389,10 +416,10 @@ class IzinPegawaiModel
                     LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
                     LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                     WHERE pp.pegawai_id = ?
-                    ORDER BY pp.id DESC LIMIT 1
+                    ORDER BY (pp.status = 'Aktif') DESC, pp.id DESC LIMIT 1
                 ", [$pegawaiId]);
-            }
-        } catch (Throwable $e) {}
+            } catch (Throwable $e2) {}
+        }
 
         $rawUnit = trim((string)($assign['sk_unit'] ?? '')) !== ''
             ? trim((string)$assign['sk_unit'])
@@ -421,23 +448,42 @@ class IzinPegawaiModel
             ? ('Guru ' . $unitNorm)
             : ($jenisPegawai === 'Support System' ? ('Support System (' . $unitNorm . ')') : ($jenisPegawai . ' (' . $unitNorm . ')'));
 
+        $atasanId = !empty($assign['atasan_pegawai_id']) ? (int)$assign['atasan_pegawai_id'] : null;
+        if ($atasanId !== null && ($atasanId <= 0 || $atasanId === $pegawaiId)) {
+            $atasanId = null;
+        }
+        $atasanNama = '';
+        if ($atasanId !== null && !empty($assign['atasan_nama'])) {
+            $atasanNama = trim((string)$assign['atasan_nama'] . (!empty($assign['atasan_gelar']) ? ', ' . trim((string)$assign['atasan_gelar']) : ''));
+        }
+
         return [
-            'pegawai_id'    => $pegawaiId,
-            'nama'          => $peg['nama'] ?? 'Pegawai',
-            'gelar'         => $peg['gelar'] ?? '',
-            'niy'           => $peg['niy'] ?? '',
-            'email'         => $peg['email'] ?? '',
-            'no_wa'         => $peg['no_wa'] ?? '',
-            'foto'          => $peg['foto'] ?? '',
-            'unit_raw'      => $rawUnit ?: 'Yayasan',
-            'unit_sk'       => $unitNorm,
-            'jenis_pegawai' => $jenisPegawai, // 'Guru' | 'Support System'
-            'jabatan_sk'    => $rawJab ?: $jenisPegawai,
-            'jabatan_id'    => !empty($assign['jabatan_id']) ? (int)$assign['jabatan_id'] : null,
-            'no_sk'         => trim((string)($assign['no_sk'] ?? '')),
-            'has_sk'        => !empty($assign['penugasan_id']),
-            'label_sk'      => $unitLabel,
+            'pegawai_id'        => $pegawaiId,
+            'nama'              => $peg['nama'] ?? 'Pegawai',
+            'gelar'             => $peg['gelar'] ?? '',
+            'niy'               => $peg['niy'] ?? '',
+            'email'             => $peg['email'] ?? '',
+            'no_wa'             => $peg['no_wa'] ?? '',
+            'foto'              => $peg['foto'] ?? '',
+            'unit_raw'          => $rawUnit ?: 'Yayasan',
+            'unit_sk'           => $unitNorm,
+            'jenis_pegawai'     => $jenisPegawai, // 'Guru' | 'Support System'
+            'jabatan_sk'        => $rawJab ?: $jenisPegawai,
+            'jabatan_id'        => !empty($assign['jabatan_id']) ? (int)$assign['jabatan_id'] : null,
+            'atasan_pegawai_id' => $atasanId,
+            'atasan_nama'       => $atasanNama,
+            'no_sk'             => trim((string)($assign['no_sk'] ?? '')),
+            'has_sk'            => !empty($assign['penugasan_id']),
+            'label_sk'          => $unitLabel,
         ];
+    }
+
+    /**
+     * Cek apakah label approver_role merupakan preset dinamis "Atasan Langsung"
+     */
+    public static function isAtasanLangsungRole(?string $role): bool
+    {
+        return stripos(trim((string)$role), 'Atasan Langsung') !== false;
     }
 
     /**
@@ -532,6 +578,21 @@ class IzinPegawaiModel
             $role = $st['approver_role'] ?? null;
             $appJabId = !empty($st['approver_jabatan_id']) ? (int)$st['approver_jabatan_id'] : null;
             $appPegId = !empty($st['approver_pegawai_id']) ? (int)$st['approver_pegawai_id'] : null;
+
+            // Resolusi otomatis "Atasan Langsung" dari SK Penugasan pegawai (pegawai_penugasan.atasan_pegawai_id)
+            if ($appPegId === null && self::isAtasanLangsungRole($role)) {
+                $skAtasanId = !empty($sk['atasan_pegawai_id']) ? (int)$sk['atasan_pegawai_id'] : 0;
+                if ($skAtasanId > 0 && $skAtasanId !== $pegawaiId) {
+                    $appPegId = $skAtasanId;
+                    $appJabId = null;
+                    $role = 'Atasan Langsung' . (!empty($sk['atasan_nama']) ? (' (' . $sk['atasan_nama'] . ')') : '');
+                } else {
+                    // Fallback aman agar alur tidak macet jika pegawai belum diset Atasan Langsung di SK
+                    $appPegId = null;
+                    $appJabId = null;
+                    $role = ($jenisPeg === 'Guru') ? 'Kepala Sekolah' : 'HRD';
+                }
+            }
 
             $stepStatus = 'Pending';
             $approvedById = null;
@@ -1186,7 +1247,8 @@ class IzinPegawaiModel
             SELECT ig.*,
                    p.nama AS nama_pegawai, p.gelar, p.niy, p.email, p.no_wa, p.foto,
                    p.unit_tugas AS pegawai_unit, p.jabatan AS pegawai_jabatan, p.jenis_pegawai AS pegawai_jenis,
-                   pen.sk_unit, pen.sk_jabatan, pen.sk_kategori, pen.no_sk,
+                   pen.sk_unit, pen.sk_jabatan, pen.sk_kategori, pen.no_sk, pen.atasan_pegawai_id,
+                   atasan.nama AS atasan_nama, atasan.gelar AS atasan_gelar,
                    {$unitExpr} AS unit_tugas_efektif
             FROM `izin_guru` ig
             INNER JOIN `pegawai` p ON p.id = ig.guru_id
@@ -1195,13 +1257,15 @@ class IzinPegawaiModel
                        MAX(mu.nama) AS sk_unit,
                        MAX(mj.nama) AS sk_jabatan,
                        MAX(mj.kategori) AS sk_kategori,
-                       MAX(pp.no_sk) AS no_sk
+                       MAX(pp.no_sk) AS no_sk,
+                       MAX(pp.atasan_pegawai_id) AS atasan_pegawai_id
                 FROM `pegawai_penugasan` pp
                 LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
                 WHERE pp.status = 'Aktif'
                 GROUP BY pp.pegawai_id
             ) pen ON pen.pegawai_id = p.id
+            LEFT JOIN `pegawai` atasan ON atasan.id = pen.atasan_pegawai_id
             WHERE " . implode(' AND ', $where) . "
             ORDER BY {$orderBy}
         ", $params);
@@ -1323,19 +1387,21 @@ class IzinPegawaiModel
         }
 
         return array_merge($row, [
-            'nama_pegawai'  => $sk['nama'],
-            'gelar'         => $sk['gelar'],
-            'niy'           => $sk['niy'],
-            'email'         => $sk['email'],
-            'no_wa'         => $sk['no_wa'],
-            'foto'          => $sk['foto'],
-            'unit_sk'       => $sk['unit_sk'],
-            'jenis_pegawai' => $sk['jenis_pegawai'],
-            'jabatan_sk'    => $sk['jabatan_sk'],
-            'no_sk'         => $sk['no_sk'],
-            'label_sk'      => $sk['label_sk'],
-            'jumlah_hari'   => $durasiHari,
-            'steps'         => $steps,
+            'nama_pegawai'      => $sk['nama'],
+            'gelar'             => $sk['gelar'],
+            'niy'               => $sk['niy'],
+            'email'             => $sk['email'],
+            'no_wa'             => $sk['no_wa'],
+            'foto'              => $sk['foto'],
+            'unit_sk'           => $sk['unit_sk'],
+            'jenis_pegawai'     => $sk['jenis_pegawai'],
+            'jabatan_sk'        => $sk['jabatan_sk'],
+            'atasan_pegawai_id' => $sk['atasan_pegawai_id'],
+            'atasan_nama'       => $sk['atasan_nama'],
+            'no_sk'             => $sk['no_sk'],
+            'label_sk'          => $sk['label_sk'],
+            'jumlah_hari'       => $durasiHari,
+            'steps'             => $steps,
         ]);
     }
 
@@ -1524,8 +1590,13 @@ class IzinPegawaiModel
         $tipeStep = in_array($data['tipe_step'] ?? '', ['Verifikasi', 'Approval'], true) ? $data['tipe_step'] : 'Verifikasi';
         $stepNama = trim((string)($data['step_nama'] ?? ''));
         $approverRole = trim((string)($data['approver_role'] ?? '')) ?: null;
-        $approverJabatanId = !empty($data['approver_jabatan_id']) ? (int)$data['approver_jabatan_id'] : null;
-        $approverPegawaiId = !empty($data['approver_pegawai_id']) ? (int)$data['approver_pegawai_id'] : null;
+        $rawJabId = $data['approver_jabatan_id'] ?? '';
+        $isAtasanPreset = ($rawJabId === '__ATASAN__');
+        $approverJabatanId = (!$isAtasanPreset && !empty($rawJabId)) ? (int)$rawJabId : null;
+        $approverPegawaiId = (!$isAtasanPreset && !empty($data['approver_pegawai_id'])) ? (int)$data['approver_pegawai_id'] : null;
+        if ($isAtasanPreset) {
+            $approverRole = 'Atasan Langsung';
+        }
         $keterangan = trim((string)($data['keterangan'] ?? '')) ?: null;
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 

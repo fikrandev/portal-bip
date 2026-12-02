@@ -66,6 +66,26 @@ $existingWaliKelas = $penugasan['wali_kelas_nama'] ?? '';
                     </select>
                 </div>
 
+                <!-- Atasan Langsung -->
+                <div class="relative">
+                    <label class="block text-sm font-semibold text-primary-900 mb-1.5">
+                        Atasan Langsung <span class="text-xs font-normal text-slate-400">(Kepala Divisi / Manajer / Kepala Sekolah — Opsional)</span>
+                    </label>
+                    <select name="atasan_pegawai_id" class="searchable-select w-full" data-placeholder="-- Pilih Atasan Langsung (Opsional) --" data-search-placeholder="Cari nama Kepala Divisi / Manajer / Atasan...">
+                        <option value="">-- Tidak Ada / Ikuti Hierarki Jabatan Default --</option>
+                        <?php foreach ($pegawaiList as $p): ?>
+                            <option value="<?= e($p['id']) ?>"
+                                    data-badge="<?= e($p['niy'] ?: 'Non-NIY') ?>"
+                                    data-image="<?= !empty($p['foto']) ? url(ltrim($p['foto'], '/')) : '' ?>"
+                                    data-subtext="<?= !empty($p['gelar']) ? 'Gelar: ' . e($p['gelar']) : '' ?>"
+                                    <?= old('atasan_pegawai_id', $penugasan['atasan_pegawai_id'] ?? '') == $p['id'] ? 'selected' : '' ?>>
+                                <?= e($p['nama']) ?><?= !empty($p['gelar']) ? ', ' . e($p['gelar']) : '' ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="text-[11px] text-slate-400 mt-1">Digunakan otomatis untuk rute verifikasi &amp; notifikasi Tahap 1 pada modul Kelola Cuti dan Kelola Izin Pegawai.</p>
+                </div>
+
                 <!-- Section Khusus Wali Kelas -->
                 <div id="section-wali-kelas" class="border border-amber-200 bg-amber-50/40 rounded-2xl p-4 sm:p-5 shadow-xs transition-all relative" style="<?= !empty($existingWaliKelas) ? 'display: block;' : 'display: none;' ?>">
                     <div class="flex items-center gap-2.5 mb-3">

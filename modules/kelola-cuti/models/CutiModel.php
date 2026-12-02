@@ -111,7 +111,23 @@ class CutiModel
                     }
                 }
             } catch (Throwable $ePeng) {}
+
+            // 4. pegawai_penugasan (atasan_pegawai_id untuk routing Atasan Langsung)
+            try {
+                $colAtasan = $pdo->query("SHOW COLUMNS FROM `pegawai_penugasan` LIKE 'atasan_pegawai_id'")->fetch();
+                if (!$colAtasan) {
+                    $pdo->exec("ALTER TABLE `pegawai_penugasan` ADD COLUMN `atasan_pegawai_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `jabatan_id`, ADD INDEX `idx_penugasan_atasan` (`atasan_pegawai_id`)");
+                }
+            } catch (Throwable $eAtasan) {}
         } catch (Throwable $e) {}
+    }
+
+    /**
+     * Cek apakah label approver_role merupakan preset dinamis "Atasan Langsung"
+     */
+    public static function isAtasanLangsungRole(?string $role): bool
+    {
+        return stripos(trim((string)$role), 'Atasan Langsung') !== false;
     }
 
     /**
@@ -423,10 +439,10 @@ class CutiModel
                 'jenis_pegawai' => 'Support System',
                 'step_order' => 1,
                 'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Manajer / Kepala Divisi',
-                'approver_role' => 'Kepala Divisi Media dan IT',
-                'approver_jabatan_id' => 9,
-                'keterangan' => 'Pemeriksaan pelimpahan tugas operasional dan koordinasi tim kerja divisi.'
+                'step_nama' => 'Verifikasi Atasan Langsung (Kepala Divisi / Manajer)',
+                'approver_role' => 'Atasan Langsung',
+                'approver_jabatan_id' => null,
+                'keterangan' => 'Otomatis diarahkan ke Atasan Langsung sesuai SK Penugasan pegawai (jika belum diatur pada SK, fallback ke HRD / Kepala Divisi).'
             ],
             [
                 'unit' => 'Semua',
@@ -479,22 +495,45 @@ class CutiModel
     /**
      * Generate step approval untuk sebuah pengajuan cuti berdasarkan alur hierarki custom aktif
      */
-    public static function generatePengajuanSteps(int $pengajuanId, int $pegawaiId, string $initialStatus = 'Pending', array $overrideInfo = []): void
+    public static function generatePengajuanSteps(int $pengajuanId, int $pegawaiId, string $initialStatus = 'Pending', array $overrideInfo = [], bool $sendNotification = false): void
     {
         self::init();
 
-        // Cari data pegawai (unit tugas & jenis pegawai)
-        $pegawai = self::db()->find("
-            SELECT p.unit_tugas, mj.kategori as penugasan_kategori 
-            FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
-            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
-            WHERE p.id = ? LIMIT 1
-        ", [$pegawaiId]);
+        // Cari data pegawai (unit tugas, jenis pegawai, serta Atasan Langsung dari SK Penugasan)
+        $pegawai = null;
+        try {
+            $pegawai = self::db()->find("
+                SELECT p.unit_tugas, mj.kategori as penugasan_kategori,
+                       pp.atasan_pegawai_id, atasan.nama as atasan_nama, atasan.gelar as atasan_gelar
+                FROM `pegawai` p
+                LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `pegawai` atasan ON atasan.id = pp.atasan_pegawai_id
+                WHERE p.id = ?
+                ORDER BY pp.id DESC LIMIT 1
+            ", [$pegawaiId]);
+        } catch (Throwable $e) {
+            $pegawai = self::db()->find("
+                SELECT p.unit_tugas, mj.kategori as penugasan_kategori
+                FROM `pegawai` p
+                LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE p.id = ? LIMIT 1
+            ", [$pegawaiId]);
+        }
 
         $unit = trim((string)($pegawai['unit_tugas'] ?? ''));
         $isSupport = (!empty($pegawai['penugasan_kategori']) && $pegawai['penugasan_kategori'] === 'support_system');
         $jenis = $isSupport ? 'Support System' : 'Guru';
+
+        $atasanPegawaiId = !empty($pegawai['atasan_pegawai_id']) ? (int)$pegawai['atasan_pegawai_id'] : 0;
+        if ($atasanPegawaiId <= 0 || $atasanPegawaiId === $pegawaiId) {
+            $atasanPegawaiId = 0;
+        }
+        $atasanNama = '';
+        if ($atasanPegawaiId > 0 && !empty($pegawai['atasan_nama'])) {
+            $atasanNama = trim((string)$pegawai['atasan_nama'] . (!empty($pegawai['atasan_gelar']) ? ', ' . trim((string)$pegawai['atasan_gelar']) : ''));
+        }
 
         // Cari hierarki yang paling spesifik (Unit + Jenis Pegawai)
         $steps = [];
@@ -539,12 +578,27 @@ class CutiModel
         }
 
         $totalSteps = count($steps);
+        $firstStep = null;
         foreach ($steps as $idx => $st) {
             $order = (int)($st['step_order'] ?? ($idx + 1));
             $nama = $st['step_nama'];
             $role = $st['approver_role'] ?? null;
             $appJabId = !empty($st['approver_jabatan_id']) ? (int)$st['approver_jabatan_id'] : null;
             $appPegId = !empty($st['approver_pegawai_id']) ? (int)$st['approver_pegawai_id'] : null;
+
+            // Resolusi otomatis "Atasan Langsung" dari SK Penugasan pegawai (pegawai_penugasan.atasan_pegawai_id)
+            if ($appPegId === null && self::isAtasanLangsungRole($role)) {
+                if ($atasanPegawaiId > 0) {
+                    $appPegId = $atasanPegawaiId;
+                    $appJabId = null;
+                    $role = 'Atasan Langsung' . ($atasanNama !== '' ? (' (' . $atasanNama . ')') : '');
+                } else {
+                    // Fallback aman jika pegawai belum diset Atasan Langsung pada SK Penugasan
+                    $appPegId = null;
+                    $appJabId = null;
+                    $role = ($jenis === 'Guru') ? 'Kepala Sekolah' : 'HRD';
+                }
+            }
 
             $stepStatus = 'Pending';
             $approvedById = null;
@@ -593,6 +647,22 @@ class CutiModel
                     ", [$pengajuanId, $order, $nama, $role, $stepStatus, $approvedById, $approvedByName, $approvedAt, $catatan]);
                 }
             }
+
+            if ($firstStep === null) {
+                $firstStep = [
+                    'step_order'          => $order,
+                    'tipe_step'           => $tipeStep,
+                    'step_nama'           => $nama,
+                    'approver_role'       => $role,
+                    'approver_jabatan_id' => $appJabId,
+                    'approver_pegawai_id' => $appPegId,
+                    'status'              => $stepStatus,
+                ];
+            }
+        }
+
+        if ($sendNotification && $initialStatus === 'Pending' && $firstStep !== null) {
+            self::notifyApproversForStep($pengajuanId, $firstStep);
         }
     }
 
@@ -605,16 +675,18 @@ class CutiModel
         self::ensureApproverJabatanColumns();
         try {
             return self::db()->findAll("
-                SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori
+                SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori,
+                       ap.nama as approver_pegawai_nama
                 FROM `cuti_pengajuan_step` s
                 LEFT JOIN `master_jabatan` mj ON mj.id = s.approver_jabatan_id
+                LEFT JOIN `pegawai` ap ON ap.id = s.approver_pegawai_id
                 WHERE s.`pengajuan_id` = ?
                 ORDER BY s.`step_order` ASC, s.`id` ASC
             ", [$pengajuanId]);
         } catch (Throwable $e) {
             try {
                 return self::db()->findAll("
-                    SELECT s.*, NULL as master_jabatan_nama, NULL as master_jabatan_kategori
+                    SELECT s.*, NULL as master_jabatan_nama, NULL as master_jabatan_kategori, NULL as approver_pegawai_nama
                     FROM `cuti_pengajuan_step` s
                     WHERE s.`pengajuan_id` = ?
                     ORDER BY s.`step_order` ASC, s.`id` ASC
@@ -634,16 +706,18 @@ class CutiModel
         self::ensureApproverJabatanColumns();
         try {
             return self::db()->find("
-                SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori
+                SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori,
+                       ap.nama as approver_pegawai_nama
                 FROM `cuti_pengajuan_step` s
                 LEFT JOIN `master_jabatan` mj ON mj.id = s.approver_jabatan_id
+                LEFT JOIN `pegawai` ap ON ap.id = s.approver_pegawai_id
                 WHERE s.`pengajuan_id` = ? AND s.`status` = 'Pending'
                 ORDER BY s.`step_order` ASC LIMIT 1
             ", [$pengajuanId]) ?: null;
         } catch (Throwable $e) {
             try {
                 return self::db()->find("
-                    SELECT s.*, NULL as master_jabatan_nama, NULL as master_jabatan_kategori
+                    SELECT s.*, NULL as master_jabatan_nama, NULL as master_jabatan_kategori, NULL as approver_pegawai_nama
                     FROM `cuti_pengajuan_step` s
                     WHERE s.`pengajuan_id` = ? AND s.`status` = 'Pending'
                     ORDER BY s.`step_order` ASC LIMIT 1
@@ -731,6 +805,11 @@ class CutiModel
         $approverRole = trim((string)($data['approver_role'] ?? '')) ?: null;
         $approverJabatanId = !empty($data['approver_jabatan_id']) ? (int)$data['approver_jabatan_id'] : null;
         $approverPegawaiId = !empty($data['approver_pegawai_id']) ? (int)$data['approver_pegawai_id'] : null;
+        if (self::isAtasanLangsungRole($approverRole)) {
+            $approverRole = 'Atasan Langsung';
+            $approverJabatanId = null;
+            $approverPegawaiId = null;
+        }
         $keterangan = trim((string)($data['keterangan'] ?? '')) ?: null;
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 
@@ -1496,11 +1575,12 @@ class CutiModel
 
         $newId = (int)self::db()->getConnection()->lastInsertId();
 
-        // Bangkitkan tahapan approval berdasarkan alur hierarki custom aktif
-        self::generatePengajuanSteps($newId, $pegawaiId);
+        // Bangkitkan tahapan approval berdasarkan alur hierarki custom aktif + kirim notifikasi ke approver tahap 1
+        $langsungApprove = !empty($data['langsung_approve']);
+        self::generatePengajuanSteps($newId, $pegawaiId, 'Pending', [], !$langsungApprove);
 
         // Jika admin memilih "Langsung Setujui (Auto-Approve)"
-        if (!empty($data['langsung_approve'])) {
+        if ($langsungApprove) {
             self::approvePengajuan($newId, 'Disetujui', 'Disetujui langsung saat input pengajuan oleh ' . $userName, $userId, $userName);
         }
 
@@ -1676,6 +1756,11 @@ class CutiModel
             }
 
             $pdo->commit();
+
+            // Kirim notifikasi hasil akhir (Disetujui / Ditolak) ke pegawai pemohon
+            if ($statusLama === 'Pending' && in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+                self::notifyApplicantResult($pengajuanId, $keputusan, $approverName, $catatan);
+            }
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -1862,6 +1947,11 @@ class CutiModel
                     SET `catatan_approval` = ?
                     WHERE `id` = ?
                 ", ["Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextNama}.", $pengajuanId]);
+
+                // Kirim notifikasi ke approver tahap berikutnya
+                if ($nextStep) {
+                    self::notifyApproversForStep($pengajuanId, $nextStep);
+                }
             } else {
                 // Semua tahapan dalam hierarki telah selesai disetujui!
                 self::approvePengajuan(
@@ -1962,9 +2052,11 @@ class CutiModel
         $ids = array_column($rows, 'id');
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $allSteps = self::db()->findAll("
-            SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori
+            SELECT s.*, mj.nama as master_jabatan_nama, mj.kategori as master_jabatan_kategori,
+                   ap.nama as approver_pegawai_nama
             FROM `cuti_pengajuan_step` s
             LEFT JOIN `master_jabatan` mj ON mj.id = s.approver_jabatan_id
+            LEFT JOIN `pegawai` ap ON ap.id = s.approver_pegawai_id
             WHERE s.`pengajuan_id` IN ($placeholders)
             ORDER BY s.`pengajuan_id` ASC, s.`step_order` ASC
         ", $ids);
@@ -1995,7 +2087,7 @@ class CutiModel
     }
 
     /**
-     * Ambil 1 detail pengajuan untuk Cetak Surat Cuti
+     * Ambil 1 detail pengajuan untuk Cetak Surat Cuti & Notifikasi
      */
     public static function getPengajuanById(int $id): ?array
     {
@@ -2003,7 +2095,7 @@ class CutiModel
         return self::db()->find("
             SELECT 
                 cp.*,
-                p.nama as nama_pegawai, p.gelar, p.niy, p.nik, p.unit_tugas, p.jabatan, p.status_pegawai, p.foto, p.no_wa,
+                p.nama as nama_pegawai, p.gelar, p.niy, p.nik, p.unit_tugas, p.jabatan, p.status_pegawai, p.foto, p.no_wa, p.email,
                 j.nama_jenis, j.kode as kode_jenis, j.potong_kuota_tahunan,
                 COALESCE(s.saldo_tahunan, 0) as saldo_saat_ini
             FROM `cuti_pengajuan` cp
@@ -2012,6 +2104,261 @@ class CutiModel
             LEFT JOIN `cuti_saldo_pegawai` s ON s.pegawai_id = cp.pegawai_id
             WHERE cp.id = ?
         ", [$id]) ?: null;
+    }
+
+    /**
+     * Cek apakah role/jabatan penyetuju merupakan level unit (Kepala Sekolah / Waka / Koordinator Unit)
+     */
+    private static function isUnitScopedApproverRole(?string $roleName): bool
+    {
+        $r = strtolower(trim((string)$roleName));
+        if ($r === '') {
+            return false;
+        }
+        foreach (['yayasan', 'hrd', 'sdm', 'kepegawaian', 'direktur', 'bendahara yayasan', 'ketua yayasan', 'sekretaris yayasan', 'kepala divisi'] as $yk) {
+            if (str_contains($r, $yk)) {
+                return false;
+            }
+        }
+        foreach (['kepala sekolah', 'kepsek', 'wakil kepala', 'waka', 'kepala unit', 'koordinator unit'] as $uk) {
+            if (str_contains($r, $uk)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Cari daftar user_id & pegawai_id yang berwenang menyetujui suatu step pengajuan cuti
+     */
+    public static function resolveTargetApproversForStep(array $step, string $applicantUnit = ''): array
+    {
+        $userIds = [];
+        $pegawaiIds = [];
+        $matchedPegIds = [];
+
+        $appPegId = !empty($step['approver_pegawai_id']) ? (int)$step['approver_pegawai_id'] : 0;
+        $appJabId = !empty($step['approver_jabatan_id']) ? (int)$step['approver_jabatan_id'] : 0;
+        $appRole  = trim((string)($step['approver_role'] ?? ''));
+        $appUnit  = trim($applicantUnit);
+
+        // 1. Jika ditentukan Pegawai Spesifik (termasuk hasil resolusi Atasan Langsung dari SK Penugasan)
+        if ($appPegId > 0) {
+            $matchedPegIds[] = $appPegId;
+        } else {
+            $unitScoped = self::isUnitScopedApproverRole($appRole);
+
+            if ($appJabId > 0) {
+                try {
+                    $rows = self::db()->findAll("
+                        SELECT p.id AS pegawai_id,
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                        FROM `pegawai_penugasan` pp
+                        INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                        LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                        WHERE pp.status = 'Aktif' AND pp.jabatan_id = ?
+                    ", [$appJabId]);
+                    foreach ($rows as $r) {
+                        $uEff = trim((string)($r['unit_eff'] ?? ''));
+                        if (!$unitScoped || $appUnit === '' || stripos($appUnit, 'yayasan') !== false || stripos($uEff, $appUnit) !== false || stripos($appUnit, $uEff) !== false || stripos($uEff, 'yayasan') !== false) {
+                            $matchedPegIds[] = (int)$r['pegawai_id'];
+                        }
+                    }
+                } catch (Throwable $e) {}
+            }
+
+            if (empty($matchedPegIds) && $appRole !== '') {
+                try {
+                    $likeRole = '%' . $appRole . '%';
+                    $rows = self::db()->findAll("
+                        SELECT DISTINCT p.id AS pegawai_id,
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                        FROM `pegawai` p
+                        LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                        LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                        LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                        WHERE p.is_active = 1
+                          AND (
+                              CONVERT(mj.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                              OR CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
+                          )
+                    ", [$likeRole, $likeRole]);
+                    foreach ($rows as $r) {
+                        $uEff = trim((string)($r['unit_eff'] ?? ''));
+                        if (!$unitScoped || $appUnit === '' || stripos($appUnit, 'yayasan') !== false || stripos($uEff, $appUnit) !== false || stripos($appUnit, $uEff) !== false || stripos($uEff, 'yayasan') !== false) {
+                            $matchedPegIds[] = (int)$r['pegawai_id'];
+                        }
+                    }
+                } catch (Throwable $e) {}
+            }
+        }
+
+        $matchedPegIds = array_values(array_unique(array_filter($matchedPegIds, static fn($v) => $v > 0)));
+        $pegawaiIds = $matchedPegIds;
+
+        if (!empty($matchedPegIds)) {
+            $ph = implode(',', array_fill(0, count($matchedPegIds), '?'));
+            try {
+                $uRows = self::db()->findAll("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id IN ({$ph})", $matchedPegIds);
+                foreach ($uRows as $ur) {
+                    $userIds[] = (int)$ur['id'];
+                }
+            } catch (Throwable $e) {}
+
+            try {
+                $pDetails = self::db()->findAll("SELECT id, email, nama FROM `pegawai` WHERE id IN ({$ph})", $matchedPegIds);
+                foreach ($pDetails as $pd) {
+                    $email = trim((string)($pd['email'] ?? ''));
+                    $nama  = trim((string)($pd['nama'] ?? ''));
+                    if ($email !== '') {
+                        $uByEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$email]);
+                        if ($uByEmail) {
+                            $userIds[] = (int)$uByEmail['id'];
+                        }
+                    }
+                    if ($nama !== '') {
+                        $uByName = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(TRIM(full_name)) = LOWER(?) LIMIT 1", [$nama]);
+                        if ($uByName) {
+                            $userIds[] = (int)$uByName['id'];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        if (empty($userIds)) {
+            try {
+                $approverUsers = self::db()->findAll("
+                    SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang
+                    FROM `users` u
+                    INNER JOIN `user_roles` ur ON ur.user_id = u.id
+                    INNER JOIN `roles` r ON r.id = ur.role_id
+                    LEFT JOIN `role_permissions` rp ON rp.role_id = r.id
+                    LEFT JOIN `permissions` perm ON perm.id = rp.permission_id
+                    WHERE u.is_active = 1
+                      AND (r.slug IN ('super_admin', 'admin') OR perm.slug = 'cuti.approve')
+                ");
+                foreach ($approverUsers as $au) {
+                    $allowed = trim((string)($au['allowed_jenjang'] ?? ''));
+                    if ($allowed === '' || $appUnit === '' || stripos($appUnit, 'yayasan') !== false || stripos($allowed, $appUnit) !== false) {
+                        $userIds[] = (int)$au['id'];
+                        if (!empty($au['pegawai_id'])) {
+                            $pegawaiIds[] = (int)$au['pegawai_id'];
+                        }
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        return [
+            'user_ids'    => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
+            'pegawai_ids' => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+        ];
+    }
+
+    /**
+     * Kirim notifikasi real-time ke approver untuk tahap pengajuan cuti aktif
+     */
+    public static function notifyApproversForStep(int $pengajuanId, array $step): void
+    {
+        try {
+            $cuti = self::getPengajuanById($pengajuanId);
+            if (!$cuti) {
+                return;
+            }
+
+            $targets = self::resolveTargetApproversForStep($step, (string)($cuti['unit_tugas'] ?? ''));
+            if (empty($targets['user_ids']) && empty($targets['pegawai_ids'])) {
+                return;
+            }
+
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (!file_exists($notifModelPath)) {
+                return;
+            }
+            require_once $notifModelPath;
+
+            $stepOrder = (int)($step['step_order'] ?? 1);
+            $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $tglDisp   = self::formatTanggalCutiDisplay($cuti);
+            $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 110, '...');
+
+            PusatNotifikasiModel::sendPersonalNotification(
+                $targets['user_ids'],
+                $targets['pegawai_ids'],
+                [
+                    'judul'           => "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
+                    'pesan'           => "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                    'link_url'        => 'kelola-cuti?tab=approve',
+                    'link_label'      => 'Proses Approval Cuti',
+                    'prioritas'       => 'warning',
+                    'topic'           => 'cuti_pegawai_approval',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                ]
+            );
+        } catch (Throwable $e) {
+            error_log('CutiModel notifyApproversForStep error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon cuti
+     */
+    public static function notifyApplicantResult(int $pengajuanId, string $keputusan, string $approverName, string $catatan = ''): void
+    {
+        try {
+            $cuti = self::getPengajuanById($pengajuanId);
+            if (!$cuti) {
+                return;
+            }
+            $pegawaiId = (int)$cuti['pegawai_id'];
+            $userIds = [];
+
+            try {
+                $uRow = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id = ? LIMIT 1", [$pegawaiId]);
+                if ($uRow) {
+                    $userIds[] = (int)$uRow['id'];
+                } elseif (!empty($cuti['email'])) {
+                    $uEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$cuti['email']]);
+                    if ($uEmail) {
+                        $userIds[] = (int)$uEmail['id'];
+                    }
+                }
+            } catch (Throwable $e) {}
+
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (!file_exists($notifModelPath)) {
+                return;
+            }
+            require_once $notifModelPath;
+
+            $isApproved = ($keputusan === 'Disetujui');
+            $tglDisp = self::formatTanggalCutiDisplay($cuti);
+            $judul = $isApproved
+                ? "Pengajuan {$cuti['nama_jenis']} Disetujui"
+                : "Pengajuan {$cuti['nama_jenis']} Ditolak";
+            $pesan = $isApproved
+                ? "Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? " Catatan: {$catatan}" : '')
+                : "Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? " Alasan: {$catatan}" : '');
+
+            PusatNotifikasiModel::sendPersonalNotification(
+                $userIds,
+                [$pegawaiId],
+                [
+                    'judul'           => $judul,
+                    'pesan'           => $pesan,
+                    'link_url'        => 'mobile/cuti',
+                    'link_label'      => 'Lihat Status Cuti',
+                    'prioritas'       => $isApproved ? 'success' : 'urgent',
+                    'topic'           => 'cuti_pegawai_result',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $approverName,
+                ]
+            );
+        } catch (Throwable $e) {
+            error_log('CutiModel notifyApplicantResult error: ' . $e->getMessage());
+        }
     }
 
     /**

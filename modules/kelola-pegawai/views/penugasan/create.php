@@ -43,6 +43,7 @@ if (!empty($_SESSION['old_input']['items']) && is_array($_SESSION['old_input']['
         'pegawai_id' => $_SESSION['old_input']['pegawai_id'] ?? '',
         'unit_tugas_id' => $_SESSION['old_input']['unit_tugas_id'] ?? '',
         'jabatan_id' => $_SESSION['old_input']['jabatan_id'] ?? '',
+        'atasan_pegawai_id' => $_SESSION['old_input']['atasan_pegawai_id'] ?? '',
         'wali_kelas_nama' => $_SESSION['old_input']['wali_kelas_nama'] ?? '',
         'is_guru' => $_SESSION['old_input']['is_guru'] ?? 0,
         'mapel_nama' => $_SESSION['old_input']['mapel_nama'] ?? [],
@@ -328,6 +329,7 @@ function addMemberCard(data = {}) {
     const pegawaiVal = data.pegawai_id || '';
     const unitVal = data.unit_tugas_id || '';
     const jabatanVal = data.jabatan_id || '';
+    const atasanVal = data.atasan_pegawai_id || '';
     const waliVal = data.wali_kelas_nama || '';
 
     card.innerHTML = `
@@ -389,6 +391,21 @@ function addMemberCard(data = {}) {
                     ${buildJabatanSelectOptions(jabatanVal)}
                 </select>
             </div>
+        </div>
+
+        <!-- Atasan Langsung (Untuk Hierarki Approval Cuti & Izin Pegawai) -->
+        <div class="relative pt-1">
+            <label class="block text-xs font-semibold text-primary-900 mb-1.5">
+                Atasan Langsung <span class="text-slate-400 font-normal">(Kepala Divisi / Manajer / Kepala Sekolah — Opsional)</span>
+            </label>
+            <select name="items[${mIdx}][atasan_pegawai_id]"
+                    data-field="atasan_pegawai_id"
+                    class="searchable-select w-full"
+                    data-placeholder="-- Pilih Atasan Langsung (Opsional) --"
+                    data-search-placeholder="Cari nama Kepala Divisi / Manajer / Atasan...">
+                ${buildPegawaiSelectOptions(atasanVal)}
+            </select>
+            <p class="text-[11px] text-slate-400 mt-1">Jika diisi, pengajuan Cuti &amp; Izin pegawai ini otomatis masuk ke notifikasi &amp; approval Atasan Langsung tersebut pada Tahap 1.</p>
         </div>
 
         <!-- Section Khusus Wali Kelas (Per Card) -->
@@ -511,11 +528,13 @@ function duplicateMemberCard(btn) {
 
     const unitSel = sourceCard.querySelector('select[data-field="unit_tugas_id"]');
     const jabatanSel = sourceCard.querySelector('select[data-field="jabatan_id"]');
+    const atasanSel = sourceCard.querySelector('select[data-field="atasan_pegawai_id"]');
 
     const newCard = addMemberCard({
         pegawai_id: '',
         unit_tugas_id: unitSel ? unitSel.value : '',
-        jabatan_id: jabatanSel ? jabatanSel.value : ''
+        jabatan_id: jabatanSel ? jabatanSel.value : '',
+        atasan_pegawai_id: atasanSel ? atasanSel.value : ''
     });
 
     if (newCard && typeof newCard.scrollIntoView === 'function') {

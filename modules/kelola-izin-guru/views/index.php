@@ -35,8 +35,12 @@ $renderSkBadge = function (array $row): string {
         ? 'bg-sky-50 text-sky-800 border-sky-200'
         : 'bg-violet-50 text-violet-800 border-violet-200';
     $noSk = !empty($row['no_sk']) ? '<div class="text-[10px] text-slate-400 font-mono mt-0.5">SK: ' . e($row['no_sk']) . '</div>' : '';
+    $atasan = !empty($row['atasan_nama'])
+        ? '<div class="text-[10px] text-violet-700 font-semibold mt-0.5 truncate max-w-[180px]" title="Atasan Langsung sesuai SK">👤 Atasan: ' . e($row['atasan_nama']) . '</div>'
+        : '';
     return '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold border ' . $cls . '">' . e($row['label_sk'] ?? '-') . '</span>'
          . '<div class="text-[11px] text-slate-500 mt-0.5 truncate max-w-[180px]">' . e($row['jabatan_sk'] ?? '-') . '</div>'
+         . $atasan
          . $noSk;
 };
 
@@ -699,7 +703,9 @@ $renderStepTrail = function (array $row): string {
                                             <div class="text-xs text-slate-600">
                                                 Penyetuju:
                                                 <strong><?= e($h['approver_pegawai_nama'] ?: ($h['approver_role'] ?: 'Admin')) ?></strong>
-                                                <?php if (!empty($h['master_jabatan_nama'])): ?>
+                                                <?php if (empty($h['approver_pegawai_id']) && stripos((string)($h['approver_role'] ?? ''), 'Atasan Langsung') !== false): ?>
+                                                    <span class="ml-1 px-1.5 py-0.2 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-bold">⚡ Otomatis dari SK Penugasan</span>
+                                                <?php elseif (!empty($h['master_jabatan_nama'])): ?>
                                                     <span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">Jabatan: <?= e($h['master_jabatan_nama']) ?></span>
                                                 <?php endif; ?>
                                             </div>
@@ -952,6 +958,7 @@ $renderStepTrail = function (array $row): string {
                     <label class="block font-bold text-slate-700 mb-1">Jabatan Penyetuju (Master Jabatan)</label>
                     <select name="approver_jabatan_id" id="hr_jabatan_id" onchange="syncHierarkiRoleFromJabatan()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold">
                         <option value="">— Pilih Jabatan (Opsional) —</option>
+                        <option value="__ATASAN__" data-nama="Atasan Langsung">⚡ Atasan Langsung (Otomatis dari SK Penugasan)</option>
                         <?php foreach ($allMasterJabatan as $mj): ?>
                             <option value="<?= (int)$mj['id'] ?>" data-nama="<?= e($mj['nama']) ?>"><?= e($mj['nama']) ?> (<?= ($mj['kategori'] ?? '') === 'support_system' ? 'Support' : 'Guru' ?>)</option>
                         <?php endforeach; ?>
@@ -1078,7 +1085,8 @@ function editHierarkiModal(h) {
     document.getElementById('hr_step_order').value = h.step_order || 1;
     document.getElementById('hr_tipe_step').value = h.tipe_step || 'Verifikasi';
     document.getElementById('hr_step_nama').value = h.step_nama || '';
-    document.getElementById('hr_jabatan_id').value = h.approver_jabatan_id || '';
+    const isAtasanRole = !h.approver_jabatan_id && !h.approver_pegawai_id && (h.approver_role || '').toLowerCase().indexOf('atasan langsung') !== -1;
+    document.getElementById('hr_jabatan_id').value = isAtasanRole ? '__ATASAN__' : (h.approver_jabatan_id || '');
     document.getElementById('hr_approver_role').value = h.approver_role || '';
     document.getElementById('hr_pegawai_id').value = h.approver_pegawai_id || '';
     document.getElementById('hr_keterangan').value = h.keterangan || '';
@@ -1093,6 +1101,10 @@ function syncHierarkiRoleFromJabatan() {
     if (opt && opt.dataset && opt.dataset.nama) {
         const roleInp = document.getElementById('hr_approver_role');
         if (roleInp) roleInp.value = opt.dataset.nama;
+    }
+    if (sel && sel.value === '__ATASAN__') {
+        const pegSel = document.getElementById('hr_pegawai_id');
+        if (pegSel) pegSel.value = '';
     }
 }
 </script>

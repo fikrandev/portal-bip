@@ -617,6 +617,8 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                 $curStepOrder = $curStep ? (int)$curStep['step_order'] : 1;
                                 $curStepNama = $curStep ? $curStep['step_nama'] : 'Persetujuan';
                                 $curStepTipe = $curStep ? ($curStep['tipe_step'] ?? 'Verifikasi') : 'Verifikasi';
+                                $curPegId = $curStep ? (int)($curStep['approver_pegawai_id'] ?? 0) : 0;
+                                $curPegNama = $curStep ? trim((string)($curStep['approver_pegawai_nama'] ?? '')) : '';
                                 $curJabId = $curStep ? (int)($curStep['approver_jabatan_id'] ?? 0) : 0;
                                 $curRole = $curStep ? trim((string)($curStep['approver_role'] ?? '')) : '';
                                 $totalSteps = (int)($cp['total_steps'] ?: 1);
@@ -625,6 +627,8 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                 $isMyTurn = false;
                                 if (!empty($isUserAdmin)) {
                                     $isMyTurn = true;
+                                } elseif ($curPegId > 0) {
+                                    $isMyTurn = (!empty($currentPegawaiId) && (int)$currentPegawaiId === $curPegId);
                                 } elseif ($curJabId > 0 && !empty($currentJabatanIds) && in_array($curJabId, $currentJabatanIds, true)) {
                                     $isMyTurn = true;
                                 } elseif (!empty($currentJabatanNama) && !empty($curRole) && (stripos($currentJabatanNama, $curRole) !== false || stripos($curRole, $currentJabatanNama) !== false)) {
@@ -646,7 +650,13 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                         <?php if ($isMyTurn): ?>
                                             <div class="mt-1">
                                                 <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-[10px]">
-                                                    ⭐ Giliran Anda (<?= e($currentJabatanNama ?: 'Penyetuju') ?>)
+                                                    ⭐ Giliran Anda (<?= e($curPegNama ?: ($currentJabatanNama ?: 'Penyetuju')) ?>)
+                                                </span>
+                                            </div>
+                                        <?php elseif ($curPegId > 0 || $curRole !== ''): ?>
+                                            <div class="mt-1">
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200 font-semibold text-[10px]">
+                                                    👤 Menunggu: <?= e($curPegNama ?: $curRole) ?>
                                                 </span>
                                             </div>
                                         <?php endif; ?>
@@ -694,6 +704,11 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                         <?php endif; ?>
                                     </td>
                                     <td class="py-3.5 px-4 text-center">
+                                        <?php if ($curPegId > 0 && !$isMyTurn): ?>
+                                            <span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-bold">
+                                                🔒 Menunggu <?= e($curPegNama ?: $curRole) ?>
+                                            </span>
+                                        <?php else: ?>
                                         <div class="flex items-center justify-center gap-2">
                                             <button type="button"
                                                 onclick="openModalApprove(<?= (int)$cp['id'] ?>, 'Disetujui', <?= htmlspecialchars(json_encode($namaPeg), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($cp['nama_jenis']), ENT_QUOTES, 'UTF-8') ?>, <?= (int)$cp['jumlah_hari'] ?>, 'approve', <?= $curStepOrder ?>, <?= htmlspecialchars(json_encode($curStepNama), ENT_QUOTES, 'UTF-8') ?>, <?= $totalSteps ?>, <?= htmlspecialchars($stepsJson, ENT_QUOTES, 'UTF-8') ?>)"
@@ -711,6 +726,7 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                                 <span>Tolak</span>
                                             </button>
                                         </div>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -2106,6 +2122,7 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                     <select id="hierarki_jabatan_select" onchange="onJabatanPresetChange(this)"
                         class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white outline-none focus:border-indigo-500">
                         <option value="">-- Pilih Jabatan Pengaturan --</option>
+                        <option value="Atasan Langsung" data-id="" data-kategori="all">⚡ Atasan Langsung (Otomatis dari SK Penugasan)</option>
                         <optgroup label="📋 Jabatan Guru (Pengaturan Master)">
                             <?php foreach ($masterJabatanGuru as $jg): ?>
                                 <option value="<?= e($jg['nama']) ?>" data-id="<?= (int)$jg['id'] ?>" data-kategori="guru">
