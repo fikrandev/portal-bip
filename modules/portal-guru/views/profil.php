@@ -58,6 +58,19 @@
                 <p class="font-bold text-slate-800"><?= e($profile['academicYear']) ?></p>
             </div>
         </div>
+
+        <?php $profilNoRek = trim((string)($profile['no_rekening'] ?? '')); ?>
+        <a href="<?= url('mobile/data-pribadi') ?>" class="flex items-center justify-between gap-2 p-2.5 rounded-2xl text-left border transition-all press-bounce <?= $profilNoRek !== '' ? 'bg-teal-50/80 border-teal-200 text-teal-900' : 'bg-amber-50 border-amber-300 text-amber-900' ?>">
+            <div class="min-w-0">
+                <p class="text-[10px] font-bold uppercase tracking-wide <?= $profilNoRek !== '' ? 'text-teal-700' : 'text-amber-700' ?>">🏦 Rekening BSI (Bank Syariah Indonesia)</p>
+                <p class="text-xs font-extrabold font-mono truncate mt-0.5">
+                    <?= $profilNoRek !== '' ? e($profilNoRek) : 'Belum diisi — Tap untuk lengkapi' ?>
+                </p>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold shrink-0 <?= $profilNoRek !== '' ? 'bg-teal-600 text-white' : 'bg-amber-500 text-white' ?>">
+                <?= $profilNoRek !== '' ? 'Ubah' : 'Isi Sekarang' ?>
+            </span>
+        </a>
     </div>
 
     <!-- 1B. Push Notification Real-Time Toggle -->
@@ -146,6 +159,24 @@
     <!-- 3. Account & Portal Navigation List -->
     <div class="bg-white rounded-3xl p-2 shadow-sm border border-slate-100 divide-y divide-slate-100">
         
+        <a href="<?= url('mobile/data-pribadi') ?>" class="flex items-center justify-between p-3.5 hover:bg-teal-50/60 rounded-2xl transition-all press-bounce">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                    <i data-lucide="user-pen" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <h4 class="font-bold text-xs text-slate-800">Input / Ubah Data Pribadi &amp; Rekening BSI</h4>
+                        <?php if (empty($profilNoRek)): ?>
+                            <span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[9px] font-black">Lengkapi</span>
+                        <?php endif; ?>
+                    </div>
+                    <p class="text-[10px] text-slate-400">Perbarui identitas, alamat, kontak darurat &amp; no. rekening BSI</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+        </a>
+
         <a href="<?= url('mobile/rekap-absen') ?>" class="flex items-center justify-between p-3.5 hover:bg-slate-50 rounded-2xl transition-all press-bounce">
             <div class="flex items-center gap-3">
                 <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">

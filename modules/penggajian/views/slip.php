@@ -80,6 +80,8 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
         <div class="meta-row"><span class="lbl">Unit Tugas</span><span class="val">: <?= e($detail['unit_tugas'] ?: '-') ?></span></div>
         <div class="meta-row"><span class="lbl">Jabatan</span><span class="val">: <?= e($detail['jabatan'] ?: '-') ?></span></div>
         <div class="meta-row"><span class="lbl">Jenis Pegawai</span><span class="val">: <?= $isGuru ? 'GURU (Jurnal Guru / PIC)' : 'SUPPORT SYSTEM (Jurnal Support System)' ?></span></div>
+        <div class="meta-row"><span class="lbl">Rekening BSI</span><span class="val" style="font-family:monospace;">: <?= !empty($detail['no_rekening']) ? e($detail['no_rekening']) . ' (BSI)' : '-' ?></span></div>
+        <div class="meta-row"><span class="lbl">Nama Bank</span><span class="val">: <?= e(!empty($detail['nama_bank']) ? $detail['nama_bank'] : 'BSI (Bank Syariah Indonesia)') ?></span></div>
     </div>
 
     <div class="stats-bar">

@@ -1421,12 +1421,22 @@ class PenggajianModel
             array_push($params, $like, $like, $like, $like);
         }
 
-        $rows = self::db()->findAll("
-            SELECT d.*
-            FROM `penggajian_detail` d
-            WHERE " . implode(' AND ', $where) . "
-            ORDER BY d.kategori_pegawai ASC, d.unit_tugas ASC, d.nama_pegawai ASC
-        ", $params);
+        try {
+            $rows = self::db()->findAll("
+                SELECT d.*, p.no_rekening, COALESCE(NULLIF(TRIM(p.nama_bank), ''), 'BSI (Bank Syariah Indonesia)') AS nama_bank
+                FROM `penggajian_detail` d
+                LEFT JOIN `pegawai` p ON p.id = d.pegawai_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY d.kategori_pegawai ASC, d.unit_tugas ASC, d.nama_pegawai ASC
+            ", $params);
+        } catch (Throwable $e) {
+            $rows = self::db()->findAll("
+                SELECT d.*, NULL AS no_rekening, 'BSI (Bank Syariah Indonesia)' AS nama_bank
+                FROM `penggajian_detail` d
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY d.kategori_pegawai ASC, d.unit_tugas ASC, d.nama_pegawai ASC
+            ", $params);
+        }
 
         foreach ($rows as &$r) {
             $dec = json_decode((string)($r['rincian_json'] ?? '[]'), true);
@@ -1438,12 +1448,24 @@ class PenggajianModel
     public static function getDetailById(int $detailId): ?array
     {
         self::init();
-        $row = self::db()->find("
-            SELECT d.*, g.kode_grup, g.nama_grup, g.bulan, g.tahun, g.periode_awal, g.periode_akhir, g.status AS grup_status
-            FROM `penggajian_detail` d
-            INNER JOIN `penggajian_grup` g ON g.id = d.grup_id
-            WHERE d.id = ? LIMIT 1
-        ", [$detailId]);
+        try {
+            $row = self::db()->find("
+                SELECT d.*, p.no_rekening, COALESCE(NULLIF(TRIM(p.nama_bank), ''), 'BSI (Bank Syariah Indonesia)') AS nama_bank,
+                       g.kode_grup, g.nama_grup, g.bulan, g.tahun, g.periode_awal, g.periode_akhir, g.status AS grup_status
+                FROM `penggajian_detail` d
+                LEFT JOIN `pegawai` p ON p.id = d.pegawai_id
+                INNER JOIN `penggajian_grup` g ON g.id = d.grup_id
+                WHERE d.id = ? LIMIT 1
+            ", [$detailId]);
+        } catch (Throwable $e) {
+            $row = self::db()->find("
+                SELECT d.*, NULL AS no_rekening, 'BSI (Bank Syariah Indonesia)' AS nama_bank,
+                       g.kode_grup, g.nama_grup, g.bulan, g.tahun, g.periode_awal, g.periode_akhir, g.status AS grup_status
+                FROM `penggajian_detail` d
+                INNER JOIN `penggajian_grup` g ON g.id = d.grup_id
+                WHERE d.id = ? LIMIT 1
+            ", [$detailId]);
+        }
         if (!$row) return null;
         $dec = json_decode((string)($row['rincian_json'] ?? '[]'), true);
         $row['rincian'] = is_array($dec) ? $dec : [];

@@ -362,7 +362,7 @@ class PenggajianController
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
-            'No', 'Nama Pegawai', 'NIY', 'Jabatan', 'Unit', 'Jenis Pegawai',
+            'No', 'Nama Pegawai', 'NIY', 'Bank', 'No. Rekening BSI', 'Jabatan', 'Unit', 'Jenis Pegawai',
             'Hari Kerja', 'Hadir', 'Tepat Waktu', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Alpa',
             'Jurnal Guru (Sesi PIC)', 'Jurnal Guru (Kelas/Mapel PIC)', 'Jurnal Guru (JP)', 'Jurnal Support System (Sesi)', 'Jurnal Support System (Selesai)',
             'Total Pendapatan', 'Total Potongan', 'Penyesuaian', 'Gaji Bersih', 'Status Bayar'
@@ -372,6 +372,8 @@ class PenggajianController
                 $idx + 1,
                 $r['nama_pegawai'],
                 $r['niy'] ?: '-',
+                !empty($r['nama_bank']) ? $r['nama_bank'] : 'BSI (Bank Syariah Indonesia)',
+                !empty($r['no_rekening']) ? ("'" . $r['no_rekening']) : '-',
                 $r['jabatan'] ?: '-',
                 $r['unit_tugas'] ?: '-',
                 $r['kategori_pegawai'] === 'guru' ? 'GURU' : 'SUPPORT SYSTEM',

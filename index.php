@@ -281,6 +281,8 @@ $router->get('/', function() {
 });
 
 $router->get('/dashboard', [DashboardController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->get('/profil-saya', [PegawaiController::class, 'profilSaya'], [[Middleware::class, 'authRequired']]);
+$router->post('/profil-saya/update', [PegawaiController::class, 'updateProfilSaya'], [[Middleware::class, 'authRequired']]);
 
 // -- Users Management --
 $router->get('/users', [UserController::class, 'index'], [Middleware::permissionRequired('users.view')]);
@@ -1169,6 +1171,8 @@ $router->get('/mobile/absensi-kelas', [PortalGuruController::class, 'absensiKela
 $router->post('/mobile/absensi-kelas/simpan', [PortalGuruController::class, 'simpanAbsensiKelas'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/murid', [PortalGuruController::class, 'murid'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/profil', [PortalGuruController::class, 'profil'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/data-pribadi', [PortalGuruController::class, 'dataPribadi'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/data-pribadi/update', [PortalGuruController::class, 'updateDataPribadi'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/api/push/config', [PortalGuruController::class, 'apiPushConfig'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/api/push/subscribe', [PortalGuruController::class, 'apiPushSubscribe'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/api/push/unsubscribe', [PortalGuruController::class, 'apiPushUnsubscribe'], [[PortalGuruAuthController::class, 'authRequired']]);

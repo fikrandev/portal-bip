@@ -7,6 +7,47 @@ class PegawaiController
 {
     private static bool $penugasanTableChecked = false;
     private static bool $pendidikanIjazahChecked = false;
+    private static bool $rekeningColumnsChecked = false;
+
+    public const DEFAULT_NAMA_BANK = 'BSI (Bank Syariah Indonesia)';
+
+    /**
+     * Pastikan kolom no_rekening & nama_bank (default BSI) tersedia di tabel pegawai
+     */
+    public static function ensureRekeningColumns(): void
+    {
+        if (self::$rekeningColumnsChecked) {
+            return;
+        }
+        self::$rekeningColumnsChecked = true;
+        try {
+            $pdo = Database::getInstance()->getConnection();
+            $cols = $pdo->query("SHOW COLUMNS FROM `pegawai`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('no_rekening', $cols, true)) {
+                try {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `no_rekening` VARCHAR(50) NULL DEFAULT NULL AFTER `npwp`");
+                } catch (Throwable $e1) {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `no_rekening` VARCHAR(50) NULL DEFAULT NULL");
+                }
+            }
+            if (!in_array('nama_bank', $cols, true)) {
+                try {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `nama_bank` VARCHAR(100) NOT NULL DEFAULT 'BSI (Bank Syariah Indonesia)' AFTER `no_rekening`");
+                } catch (Throwable $e2) {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `nama_bank` VARCHAR(100) NOT NULL DEFAULT 'BSI (Bank Syariah Indonesia)'");
+                }
+            }
+        } catch (Throwable $e) {}
+    }
+
+    /**
+     * Bersihkan input nomor rekening (ambil digit angka saja agar konsisten untuk transfer BSI)
+     */
+    public static function sanitizeNoRekening(?string $raw): string
+    {
+        $clean = preg_replace('/[^0-9]/', '', trim((string)$raw));
+        return substr($clean ?? '', 0, 30);
+    }
 
     /**
      * Pastikan kolom file_ijazah tersedia di tabel pegawai_pendidikan
@@ -593,6 +634,7 @@ class PegawaiController
         $breadcrumbs = [['label' => 'Kelola Pegawai', 'url' => url('kelola-pegawai')], ['label' => 'Data Pegawai']];
         
         $db = Database::getInstance();
+        self::ensureRekeningColumns();
         $page = max(1, intval($_GET['page'] ?? 1));
         $limit = defined('ITEMS_PER_PAGE') ? ITEMS_PER_PAGE : 10;
         $offset = ($page - 1) * $limit;
@@ -616,7 +658,9 @@ class PegawaiController
             }
             
             if ($search) {
-                $where .= " AND nama LIKE ?";
+                $where .= " AND (nama LIKE ? OR niy LIKE ? OR no_rekening LIKE ?)";
+                $params[] = "%{$search}%";
+                $params[] = "%{$search}%";
                 $params[] = "%{$search}%";
             }
             if ($filterUnit) {
@@ -634,7 +678,7 @@ class PegawaiController
             }
             
             $total = $db->find("SELECT COUNT(1) as total FROM pegawai WHERE {$where}", $params)['total'] ?? 0;
-            $pegawai = $db->findAll("SELECT id, foto, niy, nik, npwp, email, no_wa, nama, gelar, jenis_kelamin, status_nikah, tempat_lahir, tanggal_lahir, nama_ibu, unit_tugas, jabatan, status_kerja, status_pegawai, jenis_pegawai, status_dapodik, tanggal_masuk, tmt, is_active FROM pegawai WHERE {$where} ORDER BY nama ASC LIMIT {$limit} OFFSET {$offset}", $params);
+            $pegawai = $db->findAll("SELECT id, foto, niy, nik, npwp, no_rekening, nama_bank, email, no_wa, nama, gelar, jenis_kelamin, status_nikah, tempat_lahir, tanggal_lahir, nama_ibu, unit_tugas, jabatan, status_kerja, status_pegawai, jenis_pegawai, status_dapodik, tanggal_masuk, tmt, is_active FROM pegawai WHERE {$where} ORDER BY nama ASC LIMIT {$limit} OFFSET {$offset}", $params);
             
             // Fast lookup from master tables with fallback to distinct scan (restricted by allowed jenjang)
             $utParams = [];
@@ -728,6 +772,7 @@ class PegawaiController
         $breadcrumbs = [['label' => 'Kelola Pegawai', 'url' => url('kelola-pegawai')], ['label' => 'Pegawai Keluar']];
         
         $db = Database::getInstance();
+        self::ensureRekeningColumns();
         $page = max(1, intval($_GET['page'] ?? 1));
         $limit = defined('ITEMS_PER_PAGE') ? ITEMS_PER_PAGE : 10;
         $offset = ($page - 1) * $limit;
@@ -816,6 +861,7 @@ class PegawaiController
         if ($validator->fails()) { Response::backWithErrors($validator->errors(), $_POST); return; }
         
         $db = Database::getInstance();
+        self::ensureRekeningColumns();
         
         // Handle Foto Upload
         $fotoPath = null;
@@ -840,6 +886,8 @@ class PegawaiController
                 'niy' => trim($_POST['niy'] ?? ''),
                 'nik' => trim($_POST['nik'] ?? ''),
                 'npwp' => trim($_POST['npwp'] ?? ''),
+                'no_rekening' => self::sanitizeNoRekening($_POST['no_rekening'] ?? ''),
+                'nama_bank' => self::DEFAULT_NAMA_BANK,
                 'email' => trim($_POST['email'] ?? ''),
                 'no_wa' => trim($_POST['no_wa'] ?? ''),
                 'nama' => trim($_POST['nama']),
@@ -944,6 +992,7 @@ class PegawaiController
         }
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         if (!$pegawai) { Response::withError(url('kelola-pegawai'), 'Data pegawai tidak ditemukan.'); return; }
         
@@ -998,6 +1047,7 @@ class PegawaiController
         
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         if (!$pegawai) { Response::withError(url('kelola-pegawai'), 'Data pegawai tidak ditemukan.'); return; }
         $isPersonalUser = Auth::isPersonalScope();
@@ -1029,6 +1079,8 @@ class PegawaiController
                 'niy' => trim($_POST['niy'] ?? ''),
                 'nik' => trim($_POST['nik'] ?? ''),
                 'npwp' => trim($_POST['npwp'] ?? ''),
+                'no_rekening' => self::sanitizeNoRekening($_POST['no_rekening'] ?? ''),
+                'nama_bank' => self::DEFAULT_NAMA_BANK,
                 'email' => trim($_POST['email'] ?? ''),
                 'no_wa' => trim($_POST['no_wa'] ?? ''),
                 'nama' => trim($_POST['nama']),
@@ -1197,6 +1249,7 @@ class PegawaiController
         
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         
         if ($pegawai) {
@@ -2610,6 +2663,7 @@ class PegawaiController
     public static function export(): void
     {
         $db = Database::getInstance();
+        self::ensureRekeningColumns();
         $search = $_GET['search'] ?? '';
         $unit_tugas = $_GET['unit_tugas'] ?? '';
         $jabatan = $_GET['jabatan'] ?? '';
@@ -2618,9 +2672,9 @@ class PegawaiController
         $params = [];
 
         if (!empty($search)) {
-            $sql .= " AND (nama LIKE ? OR niy LIKE ? OR nik LIKE ? OR npwp LIKE ? OR email LIKE ? OR no_wa LIKE ?)";
+            $sql .= " AND (nama LIKE ? OR niy LIKE ? OR nik LIKE ? OR npwp LIKE ? OR no_rekening LIKE ? OR email LIKE ? OR no_wa LIKE ?)";
             $searchTerm = "%{$search}%";
-            $params = array_merge($params, [$searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm]);
+            $params = array_merge($params, [$searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm, $searchTerm]);
         }
 
         if (!empty($unit_tugas)) {
@@ -2641,6 +2695,8 @@ class PegawaiController
             'NIY',
             'NIK KTP',
             'NPWP',
+            'Bank',
+            'No. Rekening BSI',
             'Nama Lengkap',
             'Gelar',
             'Jenis Kelamin',
@@ -2689,6 +2745,8 @@ class PegawaiController
                 'niy' => $p['niy'] ?? '',
                 'nik' => $p['nik'] ? "'" . $p['nik'] : '',
                 'npwp' => $p['npwp'] ?? '',
+                'nama_bank' => !empty($p['nama_bank']) ? $p['nama_bank'] : self::DEFAULT_NAMA_BANK,
+                'no_rekening' => !empty($p['no_rekening']) ? "'" . $p['no_rekening'] : '',
                 'nama' => $p['nama'] ?? '',
                 'gelar' => $p['gelar'] ?? '',
                 'jenis_kelamin' => ($p['jenis_kelamin'] === 'P') ? 'Perempuan' : 'Laki-laki',
@@ -3391,6 +3449,7 @@ class PegawaiController
     {
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         if (!$pegawai) {
             Response::withError(url('kelola-pegawai/karir'), 'Data pegawai tidak ditemukan.');
@@ -3754,6 +3813,7 @@ class PegawaiController
     {
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         if (!$pegawai) {
             Response::withError(url('kelola-pegawai/prestasi'), 'Data pegawai tidak ditemukan.');
@@ -4119,6 +4179,7 @@ class PegawaiController
     {
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
         if (!$pegawai) {
             Response::withError(url('kelola-pegawai/pelatihan'), 'Data pegawai tidak ditemukan.');
@@ -4152,6 +4213,7 @@ class PegawaiController
     {
         $db = Database::getInstance();
         self::ensurePendidikanIjazahColumn();
+        self::ensureRekeningColumns();
         $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ?", [$id]);
 
         if (!$pegawai) {
@@ -4844,6 +4906,339 @@ class PegawaiController
         } catch (Throwable $e) {
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);
             exit;
+        }
+    }
+
+    /**
+     * Helper bersama untuk menyimpan input / perubahan data pribadi pegawai dari akun e-Portal (Web & Mobile).
+     * Hanya memperbarui field data pribadi & rekening BSI (tidak mengubah data kepegawaian/SK/unit/jabatan).
+     */
+    public static function saveSelfProfileData(int $userId, ?int $existingPegawaiId, array $post, array $files = []): array
+    {
+        $db = Database::getInstance();
+        self::ensureRekeningColumns();
+        self::ensurePendidikanIjazahColumn();
+
+        $nama = trim((string)($post['nama'] ?? ''));
+        if ($nama === '') {
+            throw new Exception('Nama lengkap wajib diisi.');
+        }
+
+        $nik = preg_replace('/[^0-9]/', '', trim((string)($post['nik'] ?? '')));
+        if ($nik !== '' && strlen($nik) !== 16) {
+            throw new Exception('NIK (KTP) harus terdiri dari 16 digit angka (atau kosongkan sementara).');
+        }
+
+        $noRekening = self::sanitizeNoRekening($post['no_rekening'] ?? '');
+        $jenisKelamin = (($post['jenis_kelamin'] ?? 'L') === 'P') ? 'P' : 'L';
+        $tglLahir = trim((string)($post['tanggal_lahir'] ?? ''));
+        if ($tglLahir !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tglLahir)) {
+            $tglLahir = '';
+        }
+
+        $pegawai = ($existingPegawaiId && $existingPegawaiId > 0)
+            ? $db->find("SELECT * FROM pegawai WHERE id = ? LIMIT 1", [$existingPegawaiId])
+            : null;
+
+        // Upload foto profil jika ada
+        $fotoPath = $pegawai['foto'] ?? null;
+        if (isset($files['foto']) && ($files['foto']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && !empty($files['foto']['name'])) {
+            $size = (int)($files['foto']['size'] ?? 0);
+            $ext = strtolower(pathinfo((string)$files['foto']['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+                throw new Exception('Format foto profil harus PNG, JPG, JPEG, atau WEBP.');
+            }
+            if ($size > 4 * 1024 * 1024) {
+                throw new Exception('Ukuran foto profil maksimal 4 MB.');
+            }
+            $uploadDir = BASE_PATH . '/public/uploads/pegawai/';
+            if (!is_dir($uploadDir)) {
+                @mkdir($uploadDir, 0755, true);
+            }
+            $filename = 'pegawai_' . time() . '_' . rand(100, 999) . '.' . $ext;
+            if (move_uploaded_file($files['foto']['tmp_name'], $uploadDir . $filename)) {
+                if (!empty($pegawai['foto']) && file_exists(BASE_PATH . $pegawai['foto'])) {
+                    @unlink(BASE_PATH . $pegawai['foto']);
+                }
+                $fotoPath = '/public/uploads/pegawai/' . $filename;
+            }
+        }
+
+        $personalData = [
+            'foto'                      => $fotoPath,
+            'nama'                      => $nama,
+            'gelar'                     => trim((string)($post['gelar'] ?? '')),
+            'nik'                       => $nik,
+            'npwp'                      => trim((string)($post['npwp'] ?? '')),
+            'no_rekening'               => $noRekening,
+            'nama_bank'                 => self::DEFAULT_NAMA_BANK,
+            'email'                     => trim((string)($post['email'] ?? '')),
+            'no_wa'                     => trim((string)($post['no_wa'] ?? '')),
+            'jenis_kelamin'             => $jenisKelamin,
+            'status_nikah'              => trim((string)($post['status_nikah'] ?? '')),
+            'tempat_lahir'              => trim((string)($post['tempat_lahir'] ?? '')),
+            'tanggal_lahir'             => $tglLahir !== '' ? $tglLahir : null,
+            'nama_ibu'                  => trim((string)($post['nama_ibu'] ?? '')),
+            'alamat_ktp'                => trim((string)($post['alamat_ktp'] ?? '')),
+            'kel_ktp'                   => trim((string)($post['kel_ktp'] ?? '')),
+            'kec_ktp'                   => trim((string)($post['kec_ktp'] ?? '')),
+            'kab_kota_ktp'              => trim((string)($post['kab_kota_ktp'] ?? '')),
+            'alamat_domisili'           => trim((string)($post['alamat_domisili'] ?? '')),
+            'kel_domisili'              => trim((string)($post['kel_domisili'] ?? '')),
+            'kec_domisili'              => trim((string)($post['kec_domisili'] ?? '')),
+            'kab_kota_domisili'         => trim((string)($post['kab_kota_domisili'] ?? '')),
+            'kontak_darurat_1_nama'     => trim((string)($post['kontak_darurat_1_nama'] ?? '')),
+            'kontak_darurat_1_hubungan' => trim((string)($post['kontak_darurat_1_hubungan'] ?? '')),
+            'kontak_darurat_1_no_hp'    => trim((string)($post['kontak_darurat_1_no_hp'] ?? '')),
+            'kontak_darurat_2_nama'     => trim((string)($post['kontak_darurat_2_nama'] ?? '')),
+            'kontak_darurat_2_hubungan' => trim((string)($post['kontak_darurat_2_hubungan'] ?? '')),
+            'kontak_darurat_2_no_hp'    => trim((string)($post['kontak_darurat_2_no_hp'] ?? '')),
+        ];
+
+        $db->beginTransaction();
+        try {
+            if ($pegawai) {
+                $pegawaiId = (int)$pegawai['id'];
+                $db->update('pegawai', $personalData, 'id = ?', [$pegawaiId]);
+            } else {
+                $insertData = array_merge($personalData, [
+                    'status_kerja'   => 'Training',
+                    'status_pegawai' => 'Training',
+                    'is_active'      => 1,
+                ]);
+                $pegawaiId = (int)$db->insert('pegawai', $insertData);
+                if ($userId > 0 && $pegawaiId > 0) {
+                    try {
+                        $db->query("UPDATE `users` SET `pegawai_id` = ? WHERE `id` = ?", [$pegawaiId, $userId]);
+                    } catch (Throwable $eu) {}
+                }
+            }
+
+            // Sinkronisasi avatar & nomor HP ke tabel users (opsional & aman)
+            if ($userId > 0) {
+                try {
+                    $uPatch = [];
+                    $uParams = [];
+                    if ($fotoPath) {
+                        $uPatch[] = '`avatar` = ?';
+                        $uParams[] = $fotoPath;
+                    }
+                    if (!empty($personalData['no_wa'])) {
+                        $uPatch[] = '`phone` = ?';
+                        $uParams[] = $personalData['no_wa'];
+                    }
+                    if (!empty($uPatch)) {
+                        $uParams[] = $userId;
+                        $db->query("UPDATE `users` SET " . implode(', ', $uPatch) . " WHERE `id` = ?", $uParams);
+                    }
+                } catch (Throwable $eu2) {}
+            }
+
+            // Sinkronisasi Riwayat Pendidikan jika dikirim dari form
+            if (!empty($post['sync_pendidikan'])) {
+                $db->delete('pegawai_pendidikan', 'pegawai_id = ?', [$pegawaiId]);
+                if (!empty($post['pendidikan_jenjang']) && is_array($post['pendidikan_jenjang'])) {
+                    $ijazahUploadDir = BASE_PATH . '/public/uploads/pegawai/ijazah/';
+                    foreach ($post['pendidikan_jenjang'] as $index => $jenjang) {
+                        $jenjang = trim((string)$jenjang);
+                        if ($jenjang === '') {
+                            continue;
+                        }
+                        $fileIjazahPath = trim((string)($post['pendidikan_existing_ijazah'][$index] ?? ''));
+                        if (
+                            isset($files['pendidikan_ijazah']['error'][$index]) &&
+                            $files['pendidikan_ijazah']['error'][$index] === UPLOAD_ERR_OK &&
+                            !empty($files['pendidikan_ijazah']['name'][$index])
+                        ) {
+                            $ijzSize = (int)($files['pendidikan_ijazah']['size'][$index] ?? 0);
+                            $ijzExt = strtolower(pathinfo((string)$files['pendidikan_ijazah']['name'][$index], PATHINFO_EXTENSION));
+                            if (in_array($ijzExt, ['pdf', 'jpg', 'jpeg', 'png', 'webp'], true) && $ijzSize <= 5 * 1024 * 1024) {
+                                if (!is_dir($ijazahUploadDir)) {
+                                    @mkdir($ijazahUploadDir, 0775, true);
+                                }
+                                $ijzFilename = 'ijazah_' . $pegawaiId . '_' . $index . '_' . time() . '_' . rand(100, 999) . '.' . $ijzExt;
+                                if (move_uploaded_file($files['pendidikan_ijazah']['tmp_name'][$index], $ijazahUploadDir . $ijzFilename)) {
+                                    $fileIjazahPath = '/public/uploads/pegawai/ijazah/' . $ijzFilename;
+                                }
+                            }
+                        }
+
+                        $db->insert('pegawai_pendidikan', [
+                            'pegawai_id'  => $pegawaiId,
+                            'jenjang'     => $jenjang,
+                            'institusi'   => trim((string)($post['pendidikan_institusi'][$index] ?? '')),
+                            'jurusan'     => trim((string)($post['pendidikan_jurusan'][$index] ?? '')),
+                            'tahun_lulus' => trim((string)($post['pendidikan_tahun'][$index] ?? '')),
+                            'file_ijazah' => $fileIjazahPath !== '' ? $fileIjazahPath : null,
+                        ]);
+                    }
+                }
+            }
+
+            // Sinkronisasi Anggota Keluarga jika dikirim dari form
+            if (!empty($post['sync_keluarga'])) {
+                $db->delete('pegawai_keluarga', 'pegawai_id = ?', [$pegawaiId]);
+                if (!empty($post['keluarga_nama']) && is_array($post['keluarga_nama'])) {
+                    foreach ($post['keluarga_nama'] as $kIdx => $kNama) {
+                        $kNama = trim((string)$kNama);
+                        if ($kNama === '') {
+                            continue;
+                        }
+                        $kTgl = trim((string)($post['keluarga_tgl_lahir'][$kIdx] ?? ''));
+                        $db->insert('pegawai_keluarga', [
+                            'pegawai_id'          => $pegawaiId,
+                            'hubungan'            => trim((string)($post['keluarga_hubungan'][$kIdx] ?? 'Keluarga')),
+                            'nama'                => $kNama,
+                            'jenis_kelamin'       => (($post['keluarga_jk'][$kIdx] ?? 'L') === 'P') ? 'P' : 'L',
+                            'tempat_lahir'        => trim((string)($post['keluarga_tempat_lahir'][$kIdx] ?? '')),
+                            'tanggal_lahir'       => ($kTgl !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $kTgl)) ? $kTgl : null,
+                            'pendidikan_terakhir' => trim((string)($post['keluarga_pendidikan'][$kIdx] ?? '')),
+                            'pekerjaan'           => trim((string)($post['keluarga_pekerjaan'][$kIdx] ?? '')),
+                            'no_hp'               => trim((string)($post['keluarga_no_hp'][$kIdx] ?? '')),
+                        ]);
+                    }
+                }
+            }
+
+            // Sinkronisasi Keahlian / Skill jika dikirim dari form
+            if (!empty($post['sync_skill'])) {
+                $db->delete('pegawai_skill', 'pegawai_id = ?', [$pegawaiId]);
+                if (!empty($post['skill_nama']) && is_array($post['skill_nama'])) {
+                    foreach ($post['skill_nama'] as $sIdx => $sNama) {
+                        $sNama = trim((string)$sNama);
+                        if ($sNama === '') {
+                            continue;
+                        }
+                        $db->insert('pegawai_skill', [
+                            'pegawai_id'       => $pegawaiId,
+                            'nama_skill'       => $sNama,
+                            'kategori'         => trim((string)($post['skill_kategori'][$sIdx] ?? 'Teknis & IT')),
+                            'tingkat_keahlian' => trim((string)($post['skill_tingkat'][$sIdx] ?? 'Menengah')),
+                            'deskripsi'        => trim((string)($post['skill_deskripsi'][$sIdx] ?? '')),
+                        ]);
+                    }
+                }
+            }
+
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+
+        // Segarkan session cache user jika foto / pegawai_id berubah
+        if (isset($_SESSION['user']) && is_array($_SESSION['user'])) {
+            $_SESSION['user']['pegawai_id'] = $pegawaiId;
+            if ($fotoPath) {
+                $_SESSION['user']['avatar'] = $fotoPath;
+            }
+        }
+
+        return [
+            'pegawai_id'  => $pegawaiId,
+            'foto'        => $fotoPath,
+            'no_rekening' => $noRekening,
+            'nama_bank'   => self::DEFAULT_NAMA_BANK,
+        ];
+    }
+
+    /**
+     * Halaman Self-Service Input & Perubahan Data Pribadi di Akun e-Portal Web (/profil-saya)
+     */
+    public static function profilSaya(): void
+    {
+        $db = Database::getInstance();
+        self::ensureRekeningColumns();
+        self::ensurePendidikanIjazahColumn();
+
+        $user = Auth::user();
+        $pegawai = Auth::findLinkedPegawai($user);
+        $pegawaiId = !empty($pegawai['id']) ? (int)$pegawai['id'] : 0;
+
+        $pendidikan = [];
+        $keluargaList = [];
+        $skillList = [];
+        $activePenugasan = null;
+
+        if ($pegawaiId > 0) {
+            $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ? LIMIT 1", [$pegawaiId]) ?: $pegawai;
+            $pendidikan = $db->findAll("SELECT * FROM pegawai_pendidikan WHERE pegawai_id = ? ORDER BY id ASC", [$pegawaiId]);
+            $keluargaList = $db->findAll("SELECT * FROM pegawai_keluarga WHERE pegawai_id = ? ORDER BY id ASC", [$pegawaiId]);
+            $skillList = $db->findAll("SELECT * FROM pegawai_skill WHERE pegawai_id = ? ORDER BY id ASC", [$pegawaiId]);
+            try {
+                $activePenugasan = $db->find("
+                    SELECT pp.*, pg.nama_grup, pg.no_sk, pg.tanggal_sk,
+                           mut.nama AS nama_unit, mj.nama AS nama_jabatan,
+                           atasan.nama AS nama_atasan, atasan.gelar AS gelar_atasan
+                    FROM pegawai_penugasan pp
+                    JOIN penugasan_grup pg ON pp.grup_id = pg.id
+                    LEFT JOIN master_unit_tugas mut ON pp.unit_tugas_id = mut.id
+                    LEFT JOIN master_jabatan mj ON pp.jabatan_id = mj.id
+                    LEFT JOIN pegawai atasan ON pp.atasan_pegawai_id = atasan.id
+                    WHERE pp.pegawai_id = ? AND pg.is_active = 1 AND pp.status = 'Aktif'
+                    ORDER BY pp.id DESC LIMIT 1
+                ", [$pegawaiId]);
+            } catch (Throwable $e) {
+                try {
+                    $activePenugasan = $db->find("
+                        SELECT pp.*, pg.nama_grup, pg.no_sk, pg.tanggal_sk,
+                               mut.nama AS nama_unit, mj.nama AS nama_jabatan
+                        FROM pegawai_penugasan pp
+                        JOIN penugasan_grup pg ON pp.grup_id = pg.id
+                        LEFT JOIN master_unit_tugas mut ON pp.unit_tugas_id = mut.id
+                        LEFT JOIN master_jabatan mj ON pp.jabatan_id = mj.id
+                        WHERE pp.pegawai_id = ? AND pg.is_active = 1 AND pp.status = 'Aktif'
+                        ORDER BY pp.id DESC LIMIT 1
+                    ", [$pegawaiId]);
+                } catch (Throwable $e2) {}
+            }
+        } else {
+            // Prefill minimal dari akun user yang login agar pegawai baru tinggal melengkapi data pribadinya
+            $pegawai = [
+                'id'            => 0,
+                'nama'          => $user['full_name'] ?? '',
+                'email'         => $user['email'] ?? '',
+                'no_wa'         => $user['phone'] ?? '',
+                'foto'          => $user['avatar'] ?? '',
+                'jenis_kelamin' => 'L',
+                'no_rekening'   => '',
+                'nama_bank'     => self::DEFAULT_NAMA_BANK,
+            ];
+        }
+
+        $pageTitle = 'Data Pribadi Saya';
+        $breadcrumbs = [
+            ['label' => 'Dashboard', 'url' => url('dashboard')],
+            ['label' => 'Data Pribadi & Rekening BSI'],
+        ];
+        $hideSidebar = true;
+
+        ob_start();
+        include MODULES_PATH . '/kelola-pegawai/views/profil_saya.php';
+        $content = ob_get_clean();
+        include TEMPLATES_PATH . '/layouts/app.php';
+    }
+
+    /**
+     * Simpan Perubahan Data Pribadi Saya dari Akun e-Portal Web (POST /profil-saya/update)
+     */
+    public static function updateProfilSaya(): void
+    {
+        if (!CSRF::validate()) {
+            Response::withError(url('profil-saya'), 'Token keamanan tidak valid. Silakan coba lagi.');
+            return;
+        }
+
+        $user = Auth::user();
+        $userId = (int)($user['id'] ?? Auth::id() ?? 0);
+        $linked = Auth::findLinkedPegawai($user);
+        $existingPegawaiId = !empty($linked['id']) ? (int)$linked['id'] : null;
+
+        try {
+            self::saveSelfProfileData($userId, $existingPegawaiId, $_POST, $_FILES);
+            Response::withSuccess(url('profil-saya'), 'Data pribadi dan nomor rekening BSI Anda berhasil disimpan.');
+        } catch (Throwable $e) {
+            Response::withError(url('profil-saya'), 'Gagal menyimpan data pribadi: ' . $e->getMessage());
         }
     }
 }

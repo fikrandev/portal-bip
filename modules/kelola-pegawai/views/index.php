@@ -206,6 +206,11 @@ $currentBaseUrl = $isKeluar ? 'kelola-pegawai/keluar' : 'kelola-pegawai';
                                     NPWP: <?= e($p['npwp']) ?>
                                 </span>
                             <?php endif; ?>
+                            <?php if (!empty($p['no_rekening'])): ?>
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200/80 font-mono text-[11px] font-bold" title="Bank Syariah Indonesia (BSI)">
+                                    🏦 BSI: <?= e($p['no_rekening']) ?>
+                                </span>
+                            <?php endif; ?>
                         </div>
                     </td>
                     <td class="px-6 py-4 text-slate-600"><?= e($p['unit_tugas'] ?? '-') ?></td>

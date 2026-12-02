@@ -2310,7 +2310,18 @@ class PortalGuruController
      */
     public static function profil(): void
     {
+        require_once MODULES_PATH . '/kelola-pegawai/controllers/PegawaiController.php';
+        PegawaiController::ensureRekeningColumns();
+
         $teacher = self::getLoggedInTeacher();
+        $noRekening = '';
+        if (!empty($teacher['pegawai_id'])) {
+            try {
+                $rPeg = Database::getInstance()->find("SELECT no_rekening FROM pegawai WHERE id = ? LIMIT 1", [(int)$teacher['pegawai_id']]);
+                $noRekening = trim((string)($rPeg['no_rekening'] ?? ''));
+            } catch (Throwable $e) {}
+        }
+        $teacher['no_rekening'] = $noRekening;
         self::releaseSessionLock();
 
         $isSupport = !empty($teacher['is_support']);
@@ -2320,6 +2331,93 @@ class PortalGuruController
             'profile' => $teacher,
             'isSupport' => $isSupport
         ]);
+    }
+
+    /**
+     * Halaman Mobile Self-Service: Input & Perubahan Data Pribadi + No. Rekening BSI (/mobile/data-pribadi)
+     */
+    public static function dataPribadi(): void
+    {
+        require_once MODULES_PATH . '/kelola-pegawai/controllers/PegawaiController.php';
+        PegawaiController::ensureRekeningColumns();
+
+        $teacher = self::getLoggedInTeacher();
+        $user = Auth::user();
+        $db = Database::getInstance();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?? 0);
+
+        $pegawai = null;
+        $pendidikan = [];
+        $keluargaList = [];
+        if ($pegawaiId > 0) {
+            $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ? LIMIT 1", [$pegawaiId]);
+            $pendidikan = $db->findAll("SELECT * FROM pegawai_pendidikan WHERE pegawai_id = ? ORDER BY id ASC", [$pegawaiId]);
+            $keluargaList = $db->findAll("SELECT * FROM pegawai_keluarga WHERE pegawai_id = ? ORDER BY id ASC", [$pegawaiId]);
+        }
+
+        if (!$pegawai) {
+            $pegawai = [
+                'id'            => 0,
+                'nama'          => $user['full_name'] ?? ($teacher['name'] ?? ''),
+                'email'         => $user['email'] ?? '',
+                'no_wa'         => $user['phone'] ?? '',
+                'foto'          => $user['avatar'] ?? '',
+                'jenis_kelamin' => 'L',
+                'no_rekening'   => '',
+                'nama_bank'     => PegawaiController::DEFAULT_NAMA_BANK,
+            ];
+        }
+
+        $flashSuccess = $_SESSION['mobile_flash_success'] ?? null;
+        $flashError = $_SESSION['mobile_flash_error'] ?? null;
+        unset($_SESSION['mobile_flash_success'], $_SESSION['mobile_flash_error']);
+
+        self::releaseSessionLock();
+
+        self::render('data_pribadi', [
+            'pageTitle'    => 'Data Pribadi & Rekening BSI',
+            'activeTab'    => 'profil',
+            'profile'      => $teacher,
+            'pegawai'      => $pegawai,
+            'pendidikan'   => $pendidikan,
+            'keluargaList' => $keluargaList,
+            'flashSuccess' => $flashSuccess,
+            'flashError'   => $flashError,
+        ]);
+    }
+
+    /**
+     * Simpan Perubahan Data Pribadi & No. Rekening BSI dari Portal Mobile (POST /mobile/data-pribadi/update)
+     */
+    public static function updateDataPribadi(): void
+    {
+        if (!CSRF::validate(false)) {
+            $_SESSION['mobile_flash_error'] = 'Token keamanan tidak valid. Silakan muat ulang halaman dan coba lagi.';
+            header('Location: ' . url('mobile/data-pribadi'));
+            exit;
+        }
+
+        require_once MODULES_PATH . '/kelola-pegawai/controllers/PegawaiController.php';
+
+        $teacher = self::getLoggedInTeacher();
+        $user = Auth::user();
+        $userId = (int)($user['id'] ?? Auth::id() ?? 0);
+        $pegawaiId = !empty($teacher['pegawai_id']) ? (int)$teacher['pegawai_id'] : null;
+
+        try {
+            $res = PegawaiController::saveSelfProfileData($userId, $pegawaiId, $_POST, $_FILES);
+            if (!empty($res['pegawai_id'])) {
+                $_SESSION['portal_guru_pegawai_id'] = (int)$res['pegawai_id'];
+                $_SESSION['portal_guru_cache_uid'] = $userId;
+            }
+            self::clearCachedTeacher();
+            $_SESSION['mobile_flash_success'] = 'Data pribadi dan nomor rekening BSI Anda berhasil disimpan.';
+        } catch (Throwable $e) {
+            $_SESSION['mobile_flash_error'] = 'Gagal menyimpan data: ' . $e->getMessage();
+        }
+
+        header('Location: ' . url('mobile/data-pribadi'));
+        exit;
     }
 
     /**

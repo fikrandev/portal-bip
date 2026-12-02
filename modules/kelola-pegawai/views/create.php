@@ -81,6 +81,18 @@
                     <input type="text" name="npwp" value="<?= old('npwp') ?>" placeholder="Nomor Pokok Wajib Pajak" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-sm font-medium focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all font-mono">
                 </div>
 
+                <!-- No Rekening BSI -->
+                <div class="lg:col-span-2">
+                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        No. Rekening <span class="ml-1 px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 border border-teal-200 normal-case font-extrabold text-[10.5px]">🏦 BSI (Bank Syariah Indonesia)</span>
+                    </label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3.5 text-teal-700 text-xs font-extrabold">BSI</span>
+                        <input type="text" name="no_rekening" inputmode="numeric" maxlength="30" value="<?= old('no_rekening') ?>" placeholder="Masukkan nomor rekening BSI (angka saja)" class="w-full pl-12 pr-3.5 py-2.5 bg-teal-50/40 border border-teal-300 rounded-xl text-slate-900 text-sm font-bold font-mono focus:bg-white focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 transition-all">
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1">Semua rekening pegawai menggunakan <strong>BSI (Bank Syariah Indonesia)</strong> untuk keperluan penggajian.</p>
+                </div>
+
                 <!-- No WA -->
                 <div>
                     <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">No. WhatsApp / HP</label>
