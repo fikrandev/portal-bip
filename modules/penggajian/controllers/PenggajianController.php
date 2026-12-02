@@ -42,6 +42,7 @@ class PenggajianController
         // Referensi Tab: Jenis Gaji Default, Aturan Default Jenis/Jabatan & Pengaturan Gaji Per Pegawai
         $jenisList = PenggajianModel::getJenisList(false);
         $jenisPegawaiOptions = PenggajianModel::getJenisPegawaiOptions();
+        $jabatanOptionsGrouped = PenggajianModel::getJabatanOptionsGrouped();
         $jabatanOptions = PenggajianModel::getJabatanList();
         $defaultAturanList = ($activeTab === 'referensi') ? PenggajianModel::getDefaultAturanList() : [];
         $refFilters = [

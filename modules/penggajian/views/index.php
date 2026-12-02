@@ -594,7 +594,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">Jenis Pegawai</label>
-                                <select name="jenis_pegawai" id="ad_jenis_pegawai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
+                                <select name="jenis_pegawai" id="ad_jenis_pegawai" onchange="syncAturanJabatanOptions()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
                                     <option value="semua">Semua Jenis Pegawai</option>
                                     <?php foreach (($jenisPegawaiOptions ?? ['Guru', 'Support System']) as $jpo): ?>
                                         <option value="<?= e($jpo) ?>"><?= e($jpo) ?></option>
@@ -605,10 +605,22 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                 <label class="block font-bold text-slate-700 mb-1">Jabatan (Opsional)</label>
                                 <select name="jabatan" id="ad_jabatan" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none">
                                     <option value="">Semua Jabatan</option>
-                                    <?php foreach (($jabatanOptions ?? []) as $jbo): ?>
-                                        <option value="<?= e($jbo) ?>"><?= e($jbo) ?></option>
-                                    <?php endforeach; ?>
+                                    <?php if (!empty($jabatanOptionsGrouped['guru'])): ?>
+                                        <optgroup label="Jabatan Guru">
+                                            <?php foreach ($jabatanOptionsGrouped['guru'] as $jbo): ?>
+                                                <option value="<?= e($jbo) ?>" data-kategori="guru"><?= e($jbo) ?></option>
+                                            <?php endforeach; ?>
+                                        </optgroup>
+                                    <?php endif; ?>
+                                    <?php if (!empty($jabatanOptionsGrouped['support_system'])): ?>
+                                        <optgroup label="Jabatan Support System">
+                                            <?php foreach ($jabatanOptionsGrouped['support_system'] as $jbo): ?>
+                                                <option value="<?= e($jbo) ?>" data-kategori="support_system"><?= e($jbo) ?></option>
+                                            <?php endforeach; ?>
+                                        </optgroup>
+                                    <?php endif; ?>
                                 </select>
+                                <p id="ad_jabatan_hint" class="text-[10.5px] text-slate-500 mt-1">Mengikuti kategori jabatan di Pengaturan Referensi Pegawai.</p>
                             </div>
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1013,10 +1025,90 @@ function resetJenisGajiForm() {
     document.getElementById('jg_active').checked = true;
 }
 
+const PENGGAJIAN_JABATAN_GROUPED = <?= json_encode($jabatanOptionsGrouped ?? ['guru' => [], 'support_system' => []], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+function resolveJenisPegawaiKategori(jpVal) {
+    const v = String(jpVal || '').trim().toLowerCase();
+    if (!v || v === 'semua') return 'semua';
+    if (v.includes('support') || v.includes('staff') || v.includes('staf') || v.includes('karyawan') || v.includes('tendik')) {
+        return 'support_system';
+    }
+    if (v.includes('guru') || v.includes('pendidik') || v.includes('pengajar') || v.includes('ustadz')) {
+        return 'guru';
+    }
+    return 'semua';
+}
+
+function syncAturanJabatanOptions(preserveVal) {
+    const jpSel = document.getElementById('ad_jenis_pegawai');
+    const jabSel = document.getElementById('ad_jabatan');
+    const hint = document.getElementById('ad_jabatan_hint');
+    if (!jpSel || !jabSel) return;
+
+    const targetVal = (typeof preserveVal === 'string') ? preserveVal : jabSel.value;
+    const kat = resolveJenisPegawaiKategori(jpSel.value);
+    const guruList = Array.isArray(PENGGAJIAN_JABATAN_GROUPED.guru) ? PENGGAJIAN_JABATAN_GROUPED.guru : [];
+    const supportList = Array.isArray(PENGGAJIAN_JABATAN_GROUPED.support_system) ? PENGGAJIAN_JABATAN_GROUPED.support_system : [];
+
+    jabSel.innerHTML = '';
+    const optAll = document.createElement('option');
+    optAll.value = '';
+    optAll.textContent = kat === 'guru'
+        ? 'Semua Jabatan Guru'
+        : (kat === 'support_system' ? 'Semua Jabatan Support System' : 'Semua Jabatan');
+    jabSel.appendChild(optAll);
+
+    let matchedVal = (targetVal === '');
+
+    const appendGroup = (label, items) => {
+        if (!items.length) return;
+        const container = (kat === 'semua') ? document.createElement('optgroup') : jabSel;
+        if (kat === 'semua') {
+            container.label = label;
+        }
+        items.forEach(nama => {
+            const o = document.createElement('option');
+            o.value = nama;
+            o.textContent = nama;
+            if (targetVal !== '' && nama.toLowerCase() === targetVal.toLowerCase()) {
+                o.selected = true;
+                matchedVal = true;
+            }
+            container.appendChild(o);
+        });
+        if (kat === 'semua') {
+            jabSel.appendChild(container);
+        }
+    };
+
+    if (kat === 'guru') {
+        appendGroup('Jabatan Guru', guruList);
+        if (hint) hint.textContent = `Menampilkan ${guruList.length} jabatan Guru dari Pengaturan Referensi Pegawai.`;
+    } else if (kat === 'support_system') {
+        appendGroup('Jabatan Support System', supportList);
+        if (hint) hint.textContent = `Menampilkan ${supportList.length} jabatan Support System dari Pengaturan Referensi Pegawai.`;
+    } else {
+        appendGroup('Jabatan Guru', guruList);
+        appendGroup('Jabatan Support System', supportList);
+        if (hint) hint.textContent = `Menampilkan seluruh jabatan (${guruList.length} Guru & ${supportList.length} Support System) dari Referensi Pegawai.`;
+    }
+
+    // Jika sedang edit aturan lama yang jabatannya di luar daftar kategori saat ini, tetap pertahankan agar tidak hilang
+    if (!matchedVal && targetVal !== '' && typeof preserveVal === 'string') {
+        const legacyOpt = document.createElement('option');
+        legacyOpt.value = targetVal;
+        legacyOpt.textContent = `${targetVal} (tersimpan)`;
+        legacyOpt.selected = true;
+        jabSel.appendChild(legacyOpt);
+    } else if (!matchedVal) {
+        jabSel.value = '';
+    }
+}
+
 function editAturanDefault(at) {
     document.getElementById('ad_id').value = at.id || '';
     document.getElementById('ad_jenis_pegawai').value = at.jenis_pegawai || 'semua';
-    document.getElementById('ad_jabatan').value = at.jabatan || '';
+    syncAturanJabatanOptions(at.jabatan || '');
     document.getElementById('ad_jenis_gaji_id').value = at.jenis_gaji_id || '';
     document.getElementById('ad_nominal').value = Math.round(parseFloat(at.nominal || 0));
     document.getElementById('ad_active').checked = parseInt(at.is_active || 1, 10) === 1;
@@ -1025,9 +1117,13 @@ function editAturanDefault(at) {
 function resetAturanDefaultForm() {
     document.getElementById('ad_id').value = '';
     document.getElementById('ad_jenis_pegawai').value = 'semua';
-    document.getElementById('ad_jabatan').value = '';
+    syncAturanJabatanOptions('');
     document.getElementById('ad_nominal').value = '0';
     document.getElementById('ad_active').checked = true;
+}
+
+if (document.getElementById('ad_jenis_pegawai')) {
+    syncAturanJabatanOptions();
 }
 
 let mdgRowIdx = 0;

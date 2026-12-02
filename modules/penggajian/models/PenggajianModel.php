@@ -423,11 +423,25 @@ class PenggajianModel
     public static function getJenisPegawaiOptions(): array
     {
         $list = ['Guru', 'Support System'];
+        $seen = ['guru' => true, 'support system' => true];
+        try {
+            $rows = self::db()->findAll("SELECT DISTINCT TRIM(nama) AS jp FROM `master_jenis_pegawai` WHERE nama IS NOT NULL AND TRIM(nama) != '' ORDER BY jp ASC");
+            foreach ($rows as $r) {
+                $v = trim((string)$r['jp']);
+                $k = strtolower($v);
+                if ($v !== '' && !isset($seen[$k])) {
+                    $seen[$k] = true;
+                    $list[] = $v;
+                }
+            }
+        } catch (Throwable $e) {}
         try {
             $rows = self::db()->findAll("SELECT DISTINCT TRIM(jenis_pegawai) AS jp FROM `pegawai` WHERE is_active = 1 AND jenis_pegawai IS NOT NULL AND TRIM(jenis_pegawai) != '' ORDER BY jp ASC");
             foreach ($rows as $r) {
                 $v = trim((string)$r['jp']);
-                if ($v !== '' && !in_array($v, $list, true)) {
+                $k = strtolower($v);
+                if ($v !== '' && !isset($seen[$k])) {
+                    $seen[$k] = true;
                     $list[] = $v;
                 }
             }
@@ -435,19 +449,98 @@ class PenggajianModel
         return $list;
     }
 
+    /**
+     * Ambil daftar jabatan dikelompokkan berdasarkan kategori dari Pengaturan Referensi Pegawai (master_jabatan.kategori: 'guru' vs 'support_system')
+     */
+    public static function getJabatanOptionsGrouped(): array
+    {
+        $guru = [];
+        $support = [];
+        $foundMaster = false;
+
+        try {
+            $rows = self::db()->findAll("SELECT nama, kategori FROM `master_jabatan` WHERE nama IS NOT NULL AND TRIM(nama) != '' ORDER BY nama ASC");
+            foreach ($rows as $r) {
+                $nama = trim((string)($r['nama'] ?? ''));
+                if ($nama === '') {
+                    continue;
+                }
+                $foundMaster = true;
+                $kat = strtolower(trim((string)($r['kategori'] ?? '')));
+                if ($kat === 'guru') {
+                    $guru[$nama] = true;
+                } else {
+                    $support[$nama] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            // Fallback jika kolom kategori belum ada di master_jabatan
+            try {
+                $rows = self::db()->findAll("SELECT nama FROM `master_jabatan` WHERE nama IS NOT NULL AND TRIM(nama) != '' ORDER BY nama ASC");
+                foreach ($rows as $r) {
+                    $nama = trim((string)($r['nama'] ?? ''));
+                    if ($nama === '') {
+                        continue;
+                    }
+                    $foundMaster = true;
+                    $kat = self::detectKategoriPegawai(['jabatan' => $nama, 'jenis_pegawai' => '']);
+                    if ($kat === 'guru') {
+                        $guru[$nama] = true;
+                    } else {
+                        $support[$nama] = true;
+                    }
+                }
+            } catch (Throwable $e2) {}
+        }
+
+        // Fallback jika master_jabatan masih kosong: baca dari tabel pegawai aktif
+        if (!$foundMaster) {
+            try {
+                $rows = self::db()->findAll("SELECT DISTINCT TRIM(jabatan) AS jabatan, jenis_pegawai FROM `pegawai` WHERE is_active = 1 AND jabatan IS NOT NULL AND TRIM(jabatan) != ''");
+                foreach ($rows as $r) {
+                    $nama = trim((string)($r['jabatan'] ?? ''));
+                    if ($nama === '') {
+                        continue;
+                    }
+                    $kat = self::detectKategoriPegawai(['jabatan' => $nama, 'jenis_pegawai' => $r['jenis_pegawai'] ?? '']);
+                    if ($kat === 'guru') {
+                        $guru[$nama] = true;
+                    } else {
+                        $support[$nama] = true;
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        $guruList = array_keys($guru);
+        $supportList = array_keys($support);
+        natcasesort($guruList);
+        natcasesort($supportList);
+        $guruList = array_values($guruList);
+        $supportList = array_values($supportList);
+
+        $all = [];
+        foreach ($guruList as $g) {
+            $all[] = ['nama' => $g, 'kategori' => 'guru'];
+        }
+        foreach ($supportList as $s) {
+            $all[] = ['nama' => $s, 'kategori' => 'support_system'];
+        }
+
+        return [
+            'guru'           => $guruList,
+            'support_system' => $supportList,
+            'all'            => $all,
+        ];
+    }
+
     public static function getJabatanList(): array
     {
+        $grouped = self::getJabatanOptionsGrouped();
         $set = [];
-        try {
-            foreach (self::db()->findAll("SELECT nama FROM `master_jabatan` WHERE nama IS NOT NULL AND TRIM(nama) != ''") as $r) {
-                $set[trim((string)$r['nama'])] = true;
-            }
-        } catch (Throwable $e) {}
-        try {
-            foreach (self::db()->findAll("SELECT DISTINCT jabatan FROM `pegawai` WHERE is_active = 1 AND jabatan IS NOT NULL AND TRIM(jabatan) != ''") as $r) {
-                $set[trim((string)$r['jabatan'])] = true;
-            }
-        } catch (Throwable $e) {}
+        foreach ($grouped['all'] as $it) {
+            $set[$it['nama']] = true;
+        }
         $list = array_keys($set);
         natcasesort($list);
         return array_values($list);
