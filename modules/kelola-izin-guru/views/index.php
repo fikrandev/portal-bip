@@ -118,7 +118,7 @@ $renderStepTrail = function (array $row): string {
             <a href="<?= url('kelola-izin-guru/export?tanggal=' . urlencode($activeTab === 'dashboard' ? $tanggalDash : '')) ?>"
                data-no-pjax
                class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs sm:text-sm font-bold transition-colors">
-                <span>⬇ Export CSV</span>
+                <span>⬇ Export Excel</span>
             </a>
         </div>
     </div>

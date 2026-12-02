@@ -1449,43 +1449,37 @@ class SarprasController
     {
         $items = SarprasModel::getBarangList([], 5000, 0);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename=Rekap_Inventaris_Sarpras_BIP_' . date('Ymd_His') . '.csv');
-
-        $out = fopen('php://output', 'w');
-        fputs($out, "\xEF\xBB\xBF"); // UTF-8 BOM
-
-        fputcsv($out, [
+        $headers = [
             'No', 'Kode Barang', 'Nama Barang', 'Kategori', 'Ruangan / Lokasi', 
             'Unit / Jenjang', 'Merk / Model', 'Nomor Seri', 'Jumlah', 'Satuan', 
             'Kondisi', 'Status', 'Sumber Dana', 'Tahun Pengadaan', 'Harga Satuan (Rp)', 'Total Nilai (Rp)'
-        ], ';');
+        ];
 
+        $exportRows = [];
         $no = 1;
         foreach ($items as $row) {
-            $totalNilai = $row['jumlah'] * $row['harga_perolehan'];
-            fputcsv($out, [
+            $totalNilai = (float)$row['jumlah'] * (float)$row['harga_perolehan'];
+            $exportRows[] = [
                 $no++,
-                $row['kode_barang'],
-                $row['nama_barang'],
-                $row['nama_kategori'] ?? '-',
-                $row['nama_ruangan'] ?? '-',
-                $row['unit'],
-                $row['merk_model'] ?? '-',
-                $row['nomor_seri'] ?? '-',
-                $row['jumlah'],
-                $row['satuan'],
-                $row['kondisi'],
-                $row['status'],
-                $row['sumber_dana'] ?? '-',
-                $row['tahun_pengadaan'] ?? '-',
-                number_format($row['harga_perolehan'], 0, ',', '.'),
-                number_format($totalNilai, 0, ',', '.')
-            ], ';');
+                (string)$row['kode_barang'],
+                (string)$row['nama_barang'],
+                (string)($row['nama_kategori'] ?? '-'),
+                (string)($row['nama_ruangan'] ?? '-'),
+                (string)$row['unit'],
+                (string)($row['merk_model'] ?? '-'),
+                (string)($row['nomor_seri'] ?? '-'),
+                (int)$row['jumlah'],
+                (string)$row['satuan'],
+                (string)$row['kondisi'],
+                (string)$row['status'],
+                (string)($row['sumber_dana'] ?? '-'),
+                (string)($row['tahun_pengadaan'] ?? '-'),
+                (float)$row['harga_perolehan'],
+                $totalNilai
+            ];
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('Rekap_Inventaris_Sarpras_BIP_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Inventaris Sarpras');
     }
 
     public static function cetakLabelIndex(): void

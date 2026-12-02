@@ -3153,20 +3153,7 @@ SVG;
         // Ambil semua tanpa pagination
         $items = SpmbModel::getScreeningPsikologList($filters, 10000, 0);
 
-        $filename = 'Rekap_Screening_Psikolog_' . date('Ymd_His') . '.csv';
-
-        while (ob_get_level()) {
-            ob_end_clean();
-        }
-
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-
-        $out = fopen('php://output', 'w');
-        // BOM untuk Excel UTF-8
-        fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($out, [
+        $headers = [
             'No',
             'No. Pendaftaran',
             'Nama Lengkap',
@@ -3179,29 +3166,29 @@ SVG;
             'Tanggal Screening',
             'Catatan / Rekomendasi',
             'Tanggal Upload'
-        ]);
+        ];
 
+        $exportRows = [];
         $no = 1;
         foreach ($items as $it) {
             $hasPdf = !empty($it['file_pdf']);
-            fputcsv($out, [
+            $exportRows[] = [
                 $no++,
-                $it['nomor_pendaftaran'],
-                $it['nama_lengkap'],
-                $it['jenjang'],
-                $it['jenis_pendaftaran'],
-                $it['status_kelulusan'] ?: 'Menunggu Seleksi',
+                (string)$it['nomor_pendaftaran'],
+                (string)$it['nama_lengkap'],
+                (string)$it['jenjang'],
+                (string)$it['jenis_pendaftaran'],
+                (string)($it['status_kelulusan'] ?: 'Menunggu Seleksi'),
                 $hasPdf ? 'Sudah Diunggah (PDF)' : 'Belum Diunggah',
                 $hasPdf ? ($it['status_rekomendasi'] ?: 'Direkomendasikan') : '-',
-                $it['nama_psikolog'] ?: '-',
+                (string)($it['nama_psikolog'] ?: '-'),
                 $it['tanggal_screening'] ? date('d/m/Y', strtotime($it['tanggal_screening'])) : '-',
-                $it['catatan_psikolog'] ?: '-',
+                (string)($it['catatan_psikolog'] ?: '-'),
                 $it['screening_created_at'] ? date('d/m/Y H:i', strtotime($it['screening_created_at'])) : '-'
-            ]);
+            ];
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('Rekap_Screening_Psikolog_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Screening Psikolog');
     }
 
     /**
@@ -3749,11 +3736,7 @@ SVG;
             ];
         }
 
-        if ($format === 'csv') {
-            ExcelHelper::exportCSV('Rekap_Observasi_Awal_' . date('Ymd_His') . '.csv', $headers, $rows);
-        } else {
-            ExcelHelper::exportXLS('Rekap_Observasi_Awal_' . date('Ymd_His') . '.xls', $headers, $rows, 'Observasi Awal');
-        }
+        ExcelHelper::exportExcel('Rekap_Observasi_Awal_' . date('Ymd_His') . '.xlsx', $headers, $rows, 'Observasi Awal');
     }
 
     /**

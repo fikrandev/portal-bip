@@ -386,7 +386,7 @@ class IzinGuruController
     }
 
     /**
-     * Export CSV Data Izin Pegawai
+     * Export Excel Data Izin Pegawai
      */
     public static function exportCsv(): void
     {
@@ -400,17 +400,14 @@ class IzinGuruController
         ];
         $rows = IzinPegawaiModel::getIzinList($filters);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="rekap-izin-pegawai-' . date('Ymd-His') . '.csv"');
-        echo "\xEF\xBB\xBF";
-        $out = fopen('php://output', 'w');
-        fputcsv($out, [
+        $headers = [
             'No', 'Nomor Izin', 'Nama Pegawai', 'NIY', 'Jenis Pegawai (SK)', 'Unit/Jenjang (SK)', 'Jabatan (SK)', 'No SK',
             'Jenis Izin', 'Kategori', 'Tanggal Mulai', 'Tanggal Selesai', 'Jam Keluar', 'Jam Kembali',
             'Kelas Terdampak', 'Guru Pengganti', 'Alasan', 'Status', 'Disetujui Oleh', 'Catatan Pimpinan'
-        ]);
+        ];
+        $exportRows = [];
         foreach ($rows as $idx => $r) {
-            fputcsv($out, [
+            $exportRows[] = [
                 $idx + 1,
                 $r['nomor_izin'] ?: ('IZN-' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT)),
                 $r['nama_pegawai'],
@@ -431,9 +428,8 @@ class IzinGuruController
                 $r['status'],
                 $r['disetujui_oleh'] ?: '-',
                 $r['catatan_pimpinan'] ?: '-',
-            ]);
+            ];
         }
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('rekap-izin-pegawai-' . date('Ymd-His') . '.xlsx', $headers, $exportRows, 'Rekap Izin Pegawai');
     }
 }

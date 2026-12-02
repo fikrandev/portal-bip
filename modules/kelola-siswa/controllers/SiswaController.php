@@ -787,14 +787,7 @@ class SiswaController
 
         $rows = $db->findAll("SELECT * FROM siswa WHERE {$where} ORDER BY jenjang ASC, kelas ASC, nama_lengkap ASC", $params);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename=data_siswa_' . date('Ymd_His') . '.csv');
-
-        $output = fopen('php://output', 'w');
-        // Add UTF-8 BOM for Excel
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($output, [
+        $headers = [
             'ID Siswa', 'NIS', 'NISN', 'Nama Lengkap', 'Jenis Kelamin', 'Jenjang', 'Kelas',
             'Tempat Lahir', 'Tanggal Lahir', 'Umur', 'NIK', 'No. KK', 'No. Akta', 'Kebutuhan Khusus',
             'Anak Ke', 'Alergi', 'Nama Alergi', 'Tinggi (cm)', 'Berat (kg)', 'Asal Sekolah',
@@ -802,59 +795,59 @@ class SiswaController
             'Kecamatan', 'Kota/Kab', 'Provinsi', 'Kode Pos', 'No. HP/WA', 'Email',
             'Nama Ayah', 'NIK Ayah', 'Pendidikan Ayah', 'Pekerjaan Ayah', 'Penghasilan Ayah',
             'Nama Ibu', 'NIK Ibu', 'Pendidikan Ibu', 'Pekerjaan Ibu', 'Penghasilan Ibu', 'Status Aktif'
-        ]);
+        ];
 
+        $exportRows = [];
         foreach ($rows as $r) {
-            fputcsv($output, [
-                $r['id_siswa'],
-                $r['nis'],
-                $r['nisn'],
-                $r['nama_lengkap'] ?: $r['nama'],
+            $exportRows[] = [
+                (string)($r['id_siswa'] ?? ''),
+                (string)($r['nis'] ?? ''),
+                (string)($r['nisn'] ?? ''),
+                (string)($r['nama_lengkap'] ?: $r['nama']),
                 ($r['jenis_kelamin'] === 'L' || $r['jenis_kelamin'] === 'Laki-Laki') ? 'Laki-Laki' : 'Perempuan',
-                $r['jenjang'],
-                $r['kelas'],
-                $r['tempat_lahir'],
-                $r['tgl_lahir'],
-                $r['umur'],
-                "'" . $r['no_nik'],
-                "'" . $r['no_kk'],
-                $r['no_registrasi_akta'],
-                $r['kebutuhan_khusus'],
-                $r['anak_ke'],
-                $r['alergi'],
-                $r['nama_alergi'],
-                $r['tinggi_badan'],
-                $r['berat_badan'],
-                $r['asal_sekolah'],
-                $r['tahun_ajaran'],
-                $r['semester'],
-                $r['dapodik'],
-                $r['alamat'],
-                $r['rt'],
-                $r['rw'],
-                $r['dusun'],
-                $r['kelurahan'],
-                $r['kecamatan'],
-                $r['kota'],
-                $r['provinsi'],
-                $r['kode_pos'],
-                $r['no_hp'],
-                $r['email'],
-                $r['nama_ayah'],
-                "'" . $r['nik_ayah'],
-                $r['pendidikan_ayah'],
-                $r['pekerjaan_ayah'],
-                $r['penghasilan_ayah'],
-                $r['nama_ibu'],
-                "'" . $r['nik_ibu'],
-                $r['pendidikan_ibu'],
-                $r['pekerjaan_ibu'],
-                $r['penghasilan_ibu'],
+                (string)($r['jenjang'] ?? ''),
+                (string)($r['kelas'] ?? ''),
+                (string)($r['tempat_lahir'] ?? ''),
+                (string)($r['tgl_lahir'] ?? ''),
+                (string)($r['umur'] ?? ''),
+                (string)($r['no_nik'] ?? ''),
+                (string)($r['no_kk'] ?? ''),
+                (string)($r['no_registrasi_akta'] ?? ''),
+                (string)($r['kebutuhan_khusus'] ?? ''),
+                (string)($r['anak_ke'] ?? ''),
+                (string)($r['alergi'] ?? ''),
+                (string)($r['nama_alergi'] ?? ''),
+                (string)($r['tinggi_badan'] ?? ''),
+                (string)($r['berat_badan'] ?? ''),
+                (string)($r['asal_sekolah'] ?? ''),
+                (string)($r['tahun_ajaran'] ?? ''),
+                (string)($r['semester'] ?? ''),
+                (string)($r['dapodik'] ?? ''),
+                (string)($r['alamat'] ?? ''),
+                (string)($r['rt'] ?? ''),
+                (string)($r['rw'] ?? ''),
+                (string)($r['dusun'] ?? ''),
+                (string)($r['kelurahan'] ?? ''),
+                (string)($r['kecamatan'] ?? ''),
+                (string)($r['kota'] ?? ''),
+                (string)($r['provinsi'] ?? ''),
+                (string)($r['kode_pos'] ?? ''),
+                (string)($r['no_hp'] ?? ''),
+                (string)($r['email'] ?? ''),
+                (string)($r['nama_ayah'] ?? ''),
+                (string)($r['nik_ayah'] ?? ''),
+                (string)($r['pendidikan_ayah'] ?? ''),
+                (string)($r['pekerjaan_ayah'] ?? ''),
+                (string)($r['penghasilan_ayah'] ?? ''),
+                (string)($r['nama_ibu'] ?? ''),
+                (string)($r['nik_ibu'] ?? ''),
+                (string)($r['pendidikan_ibu'] ?? ''),
+                (string)($r['pekerjaan_ibu'] ?? ''),
+                (string)($r['penghasilan_ibu'] ?? ''),
                 !empty($r['is_active']) ? 'Aktif' : 'Non-Aktif'
-            ]);
+            ];
         }
-        fclose($output);
-        exit;
+        ExcelHelper::exportExcel('data_siswa_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Data Siswa');
     }
 
     public static function syncDapodikOnline(): void

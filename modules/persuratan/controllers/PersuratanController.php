@@ -315,14 +315,10 @@ class PersuratanController
         ];
         $rows = PersuratanModel::getSuratList($scope, $filters);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="Data_Surat_' . ucfirst($scope) . '_' . date('Ymd_His') . '.csv"');
-        $out = fopen('php://output', 'w');
-        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
-
-        fputcsv($out, ['No', 'Arah', 'Unit', 'Jenis', 'Kode', 'Nomor Surat', 'Tanggal Surat', 'Pengirim', 'Tujuan', 'Perihal', 'Sifat', 'Status']);
+        $headers = ['No', 'Arah', 'Unit', 'Jenis', 'Kode', 'Nomor Surat', 'Tanggal Surat', 'Pengirim', 'Tujuan', 'Perihal', 'Sifat', 'Status'];
+        $exportRows = [];
         foreach ($rows as $i => $r) {
-            fputcsv($out, [
+            $exportRows[] = [
                 $i + 1,
                 strtoupper($r['arah']),
                 $r['unit_nama'],
@@ -335,10 +331,9 @@ class PersuratanController
                 $r['perihal'],
                 $r['sifat_surat'],
                 $r['status_surat'],
-            ]);
+            ];
         }
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('Data_Surat_' . ucfirst($scope) . '_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Data Surat ' . ucfirst($scope));
     }
 
     public static function resendApprovalWa(): void

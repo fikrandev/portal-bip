@@ -916,31 +916,25 @@ class QuranSiswaController
             ORDER BY qpn.tanggal_penilaian DESC, s.nama_lengkap ASC
         ", $params);
 
-        $filename = 'rekap_nilai_quran_paud_' . date('Ymd_His') . '.csv';
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-
-        $output = fopen('php://output', 'w');
-        fputcsv($output, ['Tanggal', 'NIS', 'Nama Santri', 'Kelas', 'Kategori', 'Materi Dinilai', 'Kelancaran', 'Makhraj', 'Adab', 'Bintang (1-5)', 'Status', 'Catatan']);
-
+        $headers = ['Tanggal', 'NIS', 'Nama Santri', 'Kelas', 'Kategori', 'Materi Dinilai', 'Kelancaran', 'Makhraj', 'Adab', 'Bintang (1-5)', 'Status', 'Catatan'];
+        $exportRows = [];
         foreach ($rows as $r) {
-            fputcsv($output, [
-                $r['tanggal_penilaian'],
-                $r['nis'],
-                $r['nama_lengkap'],
-                $r['kelas'],
+            $exportRows[] = [
+                (string)$r['tanggal_penilaian'],
+                (string)$r['nis'],
+                (string)$r['nama_lengkap'],
+                (string)$r['kelas'],
                 $r['kategori'] === 'tahsin' ? 'a. Tahsin' : 'b. Tahfidz',
-                $r['materi_dinilai'],
+                (string)$r['materi_dinilai'],
                 $r['nilai_kelancaran'],
                 $r['nilai_makhraj'],
                 $r['nilai_adab'],
-                $r['bintang'],
-                $r['status_lulus'],
-                $r['catatan']
-            ]);
+                (int)$r['bintang'],
+                (string)$r['status_lulus'],
+                (string)($r['catatan'] ?? '')
+            ];
         }
-        fclose($output);
-        exit;
+        ExcelHelper::exportExcel('rekap_nilai_quran_paud_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Quran PAUD');
     }
 
     /**
@@ -1153,36 +1147,29 @@ class QuranSiswaController
             ORDER BY qs.tanggal DESC
         ", $params);
 
-        $filename = 'rekap_quran_' . strtolower($jenjang) . '_' . date('Ymd_His') . '.csv';
-
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-
-        $output = fopen('php://output', 'w');
-        fputcsv($output, ['Tanggal', 'NISN', 'Nama Siswa', 'Kelas', 'Jenis Setoran', 'Materi', 'Juz', 'Kelancaran', 'Tajwid', 'Makhorij', 'Status', 'Catatan']);
-
+        $headers = ['Tanggal', 'NISN', 'Nama Siswa', 'Kelas', 'Jenis Setoran', 'Materi', 'Juz', 'Kelancaran', 'Tajwid', 'Makhorij', 'Status', 'Catatan'];
+        $exportRows = [];
         foreach ($rows as $r) {
             $materi = $r['jenis_setoran'] === 'iqro' 
                 ? "Iqro Jilid {$r['iqro_jilid']} (Hal {$r['iqro_halaman']})"
                 : "{$r['surah_nama']} : {$r['ayat_awal']}-{$r['ayat_akhir']}";
 
-            fputcsv($output, [
-                $r['tanggal'],
-                $r['nisn'],
-                $r['nama_lengkap'],
-                $r['kelas'],
-                $r['jenis_setoran'],
+            $exportRows[] = [
+                (string)$r['tanggal'],
+                (string)$r['nisn'],
+                (string)$r['nama_lengkap'],
+                (string)$r['kelas'],
+                (string)$r['jenis_setoran'],
                 $materi,
-                $r['juz'],
+                (string)$r['juz'],
                 $r['nilai_kelancaran'],
                 $r['nilai_tajwid'],
                 $r['nilai_makhorij'],
-                $r['status_lulus'],
-                $r['catatan']
-            ]);
+                (string)$r['status_lulus'],
+                (string)($r['catatan'] ?? '')
+            ];
         }
-        fclose($output);
-        exit;
+        ExcelHelper::exportExcel('rekap_quran_' . strtolower($jenjang) . '_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Rekap Quran ' . $jenjang);
     }
 
     /**

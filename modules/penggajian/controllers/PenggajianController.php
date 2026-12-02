@@ -357,47 +357,44 @@ class PenggajianController
             'search'    => trim((string)($_GET['search'] ?? '')),
         ]);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="penggajian_' . preg_replace('/[^A-Za-z0-9\-_]/', '_', $grup['kode_grup']) . '.csv"');
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, [
+        $headers = [
             'No', 'Nama Pegawai', 'NIY', 'Bank', 'No. Rekening BSI', 'Jabatan', 'Unit', 'Jenis Pegawai',
             'Hari Kerja', 'Hadir', 'Tepat Waktu', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Alpa',
             'Jurnal Guru (Sesi PIC)', 'Jurnal Guru (Kelas/Mapel PIC)', 'Jurnal Guru (JP)', 'Jurnal Support System (Sesi)', 'Jurnal Support System (Selesai)',
             'Total Pendapatan', 'Total Potongan', 'Penyesuaian', 'Gaji Bersih', 'Status Bayar'
-        ]);
+        ];
+        $exportRows = [];
         foreach ($rows as $idx => $r) {
-            fputcsv($out, [
+            $exportRows[] = [
                 $idx + 1,
-                $r['nama_pegawai'],
-                $r['niy'] ?: '-',
-                !empty($r['nama_bank']) ? $r['nama_bank'] : 'BSI (Bank Syariah Indonesia)',
-                !empty($r['no_rekening']) ? ("'" . $r['no_rekening']) : '-',
-                $r['jabatan'] ?: '-',
-                $r['unit_tugas'] ?: '-',
+                (string)$r['nama_pegawai'],
+                (string)($r['niy'] ?: '-'),
+                (string)(!empty($r['nama_bank']) ? $r['nama_bank'] : 'BSI (Bank Syariah Indonesia)'),
+                (string)(!empty($r['no_rekening']) ? $r['no_rekening'] : '-'),
+                (string)($r['jabatan'] ?: '-'),
+                (string)($r['unit_tugas'] ?: '-'),
                 $r['kategori_pegawai'] === 'guru' ? 'GURU' : 'SUPPORT SYSTEM',
-                $r['hari_kerja'],
-                $r['hadir'],
-                $r['hadir_tepat_waktu'],
-                $r['terlambat'],
-                $r['izin'],
-                $r['sakit'],
-                $r['cuti'],
-                $r['alpa'],
-                $r['jurnal_guru_sesi'],
-                $r['jurnal_guru_pic'] ?? 0,
-                $r['jurnal_guru_jp'],
-                $r['jurnal_staff_sesi'],
-                $r['jurnal_staff_selesai'],
-                $r['total_pendapatan'],
-                $r['total_potongan'],
-                $r['penyesuaian_lain'],
-                $r['gaji_bersih'],
-                $r['status_bayar'],
-            ]);
+                (int)$r['hari_kerja'],
+                (int)$r['hadir'],
+                (int)$r['hadir_tepat_waktu'],
+                (int)$r['terlambat'],
+                (int)$r['izin'],
+                (int)$r['sakit'],
+                (int)$r['cuti'],
+                (int)$r['alpa'],
+                (int)$r['jurnal_guru_sesi'],
+                (int)($r['jurnal_guru_pic'] ?? 0),
+                (int)$r['jurnal_guru_jp'],
+                (int)$r['jurnal_staff_sesi'],
+                (int)$r['jurnal_staff_selesai'],
+                (float)$r['total_pendapatan'],
+                (float)$r['total_potongan'],
+                (float)$r['penyesuaian_lain'],
+                (float)$r['gaji_bersih'],
+                strtoupper((string)$r['status_bayar']),
+            ];
         }
-        fclose($out);
-        exit;
+        $filename = 'penggajian_' . preg_replace('/[^A-Za-z0-9\-_]/', '_', $grup['kode_grup']) . '.xlsx';
+        ExcelHelper::exportExcel($filename, $headers, $exportRows, 'Rekap Penggajian');
     }
 }

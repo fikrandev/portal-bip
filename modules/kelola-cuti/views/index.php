@@ -54,10 +54,10 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                     <span>+ Tambah Cuti Khusus</span>
                 </button>
 
-                <a href="<?= url('kelola-cuti/export') ?>"
+                <a href="<?= url('kelola-cuti/export') ?>" data-no-pjax
                     class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 hover:text-white font-semibold text-xs border border-sky-400/30 backdrop-blur-sm transition-all">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
-                    <span>Export Rekap CSV</span>
+                    <span>Export Rekap Excel</span>
                 </a>
             </div>
         </div>

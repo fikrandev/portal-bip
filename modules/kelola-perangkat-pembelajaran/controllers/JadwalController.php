@@ -710,32 +710,25 @@ class JadwalController
             ORDER BY nama_kelas ASC, FIELD(hari, 'Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'), jam_ke ASC
         ", [$id]);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename=jadwal_pelajaran_' . date('Ymd_His') . '.csv');
-
-        $output = fopen('php://output', 'w');
-        fprintf($output, chr(0xEF).chr(0xBB).chr(0xBF));
-
-        fputcsv($output, [
+        $headers = [
             'Nama Grup', 'Tahun Ajaran', 'Semester', 'Kelas', 'Hari', 'Jam Ke', 'Jam Mulai', 'Jam Selesai', 'Mata Pelajaran', 'Nama Guru', 'Ruangan'
-        ]);
-
+        ];
+        $exportRows = [];
         foreach ($rows as $r) {
-            fputcsv($output, [
-                $grup['nama_grup'],
-                $grup['tahun_ajaran'],
-                $grup['semester'],
-                $r['nama_kelas'],
-                $r['hari'],
-                $r['jam_ke'],
-                $r['jam_mulai'],
-                $r['jam_selesai'],
-                $r['mata_pelajaran'],
-                $r['nama_guru'],
-                $r['ruangan'] ?? ''
-            ]);
+            $exportRows[] = [
+                (string)$grup['nama_grup'],
+                (string)$grup['tahun_ajaran'],
+                (string)$grup['semester'],
+                (string)$r['nama_kelas'],
+                (string)$r['hari'],
+                (int)$r['jam_ke'],
+                (string)$r['jam_mulai'],
+                (string)$r['jam_selesai'],
+                (string)$r['mata_pelajaran'],
+                (string)$r['nama_guru'],
+                (string)($r['ruangan'] ?? '')
+            ];
         }
-        fclose($output);
-        exit;
+        ExcelHelper::exportExcel('jadwal_pelajaran_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Jadwal Pelajaran');
     }
 }

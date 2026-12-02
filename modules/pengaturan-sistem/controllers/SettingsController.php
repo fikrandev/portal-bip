@@ -1458,18 +1458,7 @@ class SettingsController
             $params
         );
 
-        $filename = 'log_aktivitas_' . date('Ymd_His') . '.csv';
-
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $out = fopen('php://output', 'w');
-        // UTF-8 BOM agar terbaca sempurna di Microsoft Excel
-        fputs($out, "\xEF\xBB\xBF");
-
-        fputcsv($out, [
+        $headers = [
             'No',
             'Waktu',
             'Pengguna',
@@ -1483,30 +1472,30 @@ class SettingsController
             'User Agent Lengkap',
             'Data Baru (New Value)',
             'Data Lama (Old Value)'
-        ]);
+        ];
 
+        $exportRows = [];
         $no = 1;
         foreach ($logs as $log) {
             $uaInfo = AuditLog::parseUserAgent($log['user_agent'] ?? '');
-            fputcsv($out, [
+            $exportRows[] = [
                 $no++,
-                $log['created_at'],
-                $log['full_name'] ?: 'Sistem / Anonim',
-                $log['username'] ?: '-',
-                $log['role_names'] ?: '-',
-                $log['action'],
-                $log['entity_type'] ?: '-',
-                $log['entity_id'] ?: '-',
-                $log['ip_address'] ?: '-',
-                $uaInfo['label'],
-                $log['user_agent'] ?: '-',
-                $log['new_value'] ?: '',
-                $log['old_value'] ?: ''
-            ]);
+                (string)$log['created_at'],
+                (string)($log['full_name'] ?: 'Sistem / Anonim'),
+                (string)($log['username'] ?: '-'),
+                (string)($log['role_names'] ?: '-'),
+                (string)$log['action'],
+                (string)($log['entity_type'] ?: '-'),
+                (string)($log['entity_id'] ?: '-'),
+                (string)($log['ip_address'] ?: '-'),
+                (string)$uaInfo['label'],
+                (string)($log['user_agent'] ?: '-'),
+                (string)($log['new_value'] ?: ''),
+                (string)($log['old_value'] ?: '')
+            ];
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('log_aktivitas_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Log Aktivitas');
     }
 
     /**

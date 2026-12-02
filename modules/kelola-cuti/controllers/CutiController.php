@@ -411,30 +411,25 @@ class CutiController
     }
 
     /**
-     * Export Data Rekap Cuti Pegawai ke CSV/Excel
+     * Export Data Rekap Cuti Pegawai ke Excel (.xlsx)
      */
     public static function exportCsv(): void
     {
         $rows = CutiModel::getAllPegawaiCuti($_GET);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="Rekap_Cuti_Pegawai_' . date('Ymd_His') . '.csv"');
-
-        $out = fopen('php://output', 'w');
-        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM for Excel
-
-        fputcsv($out, [
+        $headers = [
             'No', 'NIY', 'Nama Pegawai', 'Unit Tugas', 'Jabatan', 'Status Pegawai',
             'Hak Cuti Akumulasi', 'Terpakai (Tahunan)', 'Terpakai (Khusus)', 'Sisa Cuti Tahunan (Maks 36)',
             'Periode Tambah Terakhir', 'Status Hari Ini'
-        ]);
+        ];
 
+        $exportRows = [];
         foreach ($rows as $idx => $r) {
             $namaLengkap = $r['nama'] . (!empty($r['gelar']) ? ', ' . $r['gelar'] : '');
             $sisa = (int)$r['saldo_tahunan'];
             $terpakaiTahunan = (int)$r['total_terpakai_tahunan'];
             $hakCuti = min(36, max($sisa + $terpakaiTahunan, (int)$r['total_didapat']));
-            fputcsv($out, [
+            $exportRows[] = [
                 $idx + 1,
                 $r['niy'] ?: '-',
                 $namaLengkap,
@@ -447,10 +442,9 @@ class CutiController
                 $sisa . ' Hari',
                 $r['periode_terakhir_tambah'] ?: date('Y-m'),
                 ((int)$r['sedang_cuti'] > 0) ? 'Sedang Cuti' : 'Aktif Bekerja'
-            ]);
+            ];
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('Rekap_Cuti_Pegawai_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Rekap Cuti Pegawai');
     }
 }

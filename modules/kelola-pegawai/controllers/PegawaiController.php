@@ -2742,11 +2742,11 @@ class PegawaiController
 
             $rows[] = [
                 'no' => $no++,
-                'niy' => $p['niy'] ?? '',
-                'nik' => $p['nik'] ? "'" . $p['nik'] : '',
-                'npwp' => $p['npwp'] ?? '',
+                'niy' => (string)($p['niy'] ?? ''),
+                'nik' => (string)($p['nik'] ?? ''),
+                'npwp' => (string)($p['npwp'] ?? ''),
                 'nama_bank' => !empty($p['nama_bank']) ? $p['nama_bank'] : self::DEFAULT_NAMA_BANK,
-                'no_rekening' => !empty($p['no_rekening']) ? "'" . $p['no_rekening'] : '',
+                'no_rekening' => (string)($p['no_rekening'] ?? ''),
                 'nama' => $p['nama'] ?? '',
                 'gelar' => $p['gelar'] ?? '',
                 'jenis_kelamin' => ($p['jenis_kelamin'] === 'P') ? 'Perempuan' : 'Laki-laki',
@@ -2756,7 +2756,7 @@ class PegawaiController
                 'tanggal_lahir' => $p['tanggal_lahir'] ?? '',
                 'nama_ibu' => $p['nama_ibu'] ?? '',
                 'email' => $p['email'] ?? '',
-                'no_wa' => $p['no_wa'] ? "'" . $p['no_wa'] : '',
+                'no_wa' => (string)($p['no_wa'] ?? ''),
                 'unit_tugas' => $p['unit_tugas'] ?? '',
                 'jabatan' => $p['jabatan'] ?? '',
                 'status_kerja' => $p['status_kerja'] ?? ($p['status_pegawai'] ?? 'Tetap'),
@@ -2776,7 +2776,7 @@ class PegawaiController
             ];
         }
 
-        ExcelHelper::exportXLS('Data_Pegawai_' . date('Ymd_His') . '.xls', $headers, $rows, 'Data Pegawai');
+        ExcelHelper::exportExcel('Data_Pegawai_' . date('Ymd_His') . '.xlsx', $headers, $rows, 'Data Pegawai');
     }
 
     /**

@@ -24,17 +24,343 @@ class ExcelHelper
     }
 
     /**
+     * Helper to convert 0-based column index to Excel column letters (0 -> A, 25 -> Z, 26 -> AA)
+     */
+    public static function colIndexToLetter(int $index): string
+    {
+        $letter = '';
+        $n = $index + 1;
+        while ($n > 0) {
+            $rem = ($n - 1) % 26;
+            $letter = chr(65 + $rem) . $letter;
+            $n = intdiv($n - 1, 26);
+        }
+        return $letter;
+    }
+
+    /**
+     * Sanitize Excel worksheet name (max 31 chars, strip invalid characters : \ / ? * [ ])
+     */
+    public static function sanitizeSheetName(string $title): string
+    {
+        $clean = preg_replace('/[:\\\\\/?*\[\]]/', ' ', trim($title));
+        $clean = preg_replace('/\s+/', ' ', (string)$clean);
+        $clean = trim((string)$clean);
+        if ($clean === '') {
+            $clean = 'Data';
+        }
+        if (function_exists('mb_substr')) {
+            return mb_substr($clean, 0, 31, 'UTF-8');
+        }
+        return substr($clean, 0, 31);
+    }
+
+    /**
+     * Escape text safely for XML 1.0 (strips illegal control characters)
+     */
+    private static function xmlEscape(string $value): string
+    {
+        $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value);
+        if ($clean === null) {
+            $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $value) ?? '';
+        }
+        return htmlspecialchars($clean, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    }
+
+    /**
+     * Tulis arsip ZIP standar (PKZIP 2.0) untuk .xlsx: gunakan ZipArchive jika ada,
+     * atau pure-PHP ZIP writer (gzdeflate/STORE) agar tetap menghasilkan .xlsx valid tanpa ekstensi php-zip.
+     */
+    private static function writeZipEntries(string $filePath, array $entries): void
+    {
+        if (class_exists('ZipArchive')) {
+            $zip = new ZipArchive();
+            if ($zip->open($filePath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+                foreach ($entries as $name => $content) {
+                    $zip->addFromString($name, $content);
+                }
+                $zip->close();
+                return;
+            }
+        }
+
+        // Pure-PHP ZIP writer (zero external extension dependency)
+        $useDeflate = function_exists('gzdeflate');
+        $localData = '';
+        $centralDir = '';
+        $offset = 0;
+        $count = 0;
+
+        foreach ($entries as $name => $content) {
+            $name = str_replace('\\', '/', (string)$name);
+            $uncompLen = strlen($content);
+            $crc = crc32($content);
+            if ($useDeflate) {
+                $compData = gzdeflate($content, 6);
+                $method = 8; // DEFLATE
+            } else {
+                $compData = $content;
+                $method = 0; // STORE
+            }
+            $compLen = strlen($compData);
+            $nameLen = strlen($name);
+
+            // Local file header (30 bytes + filename + data)
+            $localHeader = pack(
+                'VvvvvvVVVvv',
+                0x04034b50, // local file header signature
+                20,         // version needed to extract (2.0)
+                0,          // general purpose bit flag
+                $method,    // compression method
+                0,          // last mod file time
+                0x5421,     // last mod file date
+                $crc,       // crc-32
+                $compLen,   // compressed size
+                $uncompLen, // uncompressed size
+                $nameLen,   // file name length
+                0           // extra field length
+            );
+            $localData .= $localHeader . $name . $compData;
+
+            // Central directory file header (46 bytes + filename)
+            $centralDir .= pack(
+                'VvvvvvvVVVvvvvvVV',
+                0x02014b50, // central file header signature
+                20,         // version made by
+                20,         // version needed to extract
+                0,          // general purpose bit flag
+                $method,    // compression method
+                0,          // last mod file time
+                0x5421,     // last mod file date
+                $crc,       // crc-32
+                $compLen,   // compressed size
+                $uncompLen, // uncompressed size
+                $nameLen,   // file name length
+                0,          // extra field length
+                0,          // file comment length
+                0,          // disk number start
+                0,          // internal file attributes
+                0,          // external file attributes
+                $offset     // relative offset of local header
+            ) . $name;
+
+            $offset += strlen($localHeader) + $nameLen + $compLen;
+            $count++;
+        }
+
+        // End of central directory record (22 bytes)
+        $eocd = pack(
+            'VvvvvVVv',
+            0x06054b50,         // end of central dir signature
+            0,                  // number of this disk
+            0,                  // disk with start of central directory
+            $count,             // entries on this disk
+            $count,             // total entries
+            strlen($centralDir),// size of central directory
+            $offset,            // offset of start of central directory
+            0                   // comment length
+        );
+
+        if (file_put_contents($filePath, $localData . $centralDir . $eocd) === false) {
+            throw new Exception('Gagal menulis file Excel (.xlsx).');
+        }
+    }
+
+    /**
+     * Build a native Microsoft Excel OpenXML (.xlsx) file on disk
+     */
+    public static function buildXlsxFile(string $filePath, array $headers, array $data, string $title = 'Data'): void
+    {
+        $sheetName = self::sanitizeSheetName($title);
+        $headers = array_values($headers);
+        $colCount = count($headers);
+
+        // Hitung lebar kolom otomatis berdasarkan header & sampel data
+        $colWidths = [];
+        for ($c = 0; $c < $colCount; $c++) {
+            $len = function_exists('mb_strlen') ? mb_strlen((string)$headers[$c], 'UTF-8') : strlen((string)$headers[$c]);
+            $colWidths[$c] = max(12, min(45, $len + 5));
+        }
+
+        $rowsXml = '';
+        // Header row (row 1)
+        $rowsXml .= '<row r="1" ht="26" customHeight="1">';
+        for ($c = 0; $c < $colCount; $c++) {
+            $ref = self::colIndexToLetter($c) . '1';
+            $rowsXml .= '<c r="' . $ref . '" s="1" t="inlineStr"><is><t xml:space="preserve">' . self::xmlEscape((string)$headers[$c]) . '</t></is></c>';
+        }
+        $rowsXml .= '</row>';
+
+        // Data rows (row 2..N)
+        $rowNum = 2;
+        foreach ($data as $row) {
+            $vals = array_values(is_array($row) ? $row : [$row]);
+            $rowsXml .= '<row r="' . $rowNum . '" ht="20" customHeight="1">';
+            $limitCols = max($colCount, count($vals));
+            for ($c = 0; $c < $limitCols; $c++) {
+                $val = $vals[$c] ?? '';
+                $ref = self::colIndexToLetter($c) . $rowNum;
+                if (is_int($val)) {
+                    $rowsXml .= '<c r="' . $ref . '" s="3"><v>' . $val . '</v></c>';
+                    $len = strlen((string)$val) + 3;
+                } elseif (is_float($val)) {
+                    $styleIdx = (floor($val) == $val) ? '3' : '4';
+                    $rowsXml .= '<c r="' . $ref . '" s="' . $styleIdx . '"><v>' . $val . '</v></c>';
+                    $len = strlen((string)$val) + 4;
+                } else {
+                    $str = (string)($val ?? '');
+                    $rowsXml .= '<c r="' . $ref . '" s="2" t="inlineStr"><is><t xml:space="preserve">' . self::xmlEscape($str) . '</t></is></c>';
+                    $len = (function_exists('mb_strlen') ? mb_strlen($str, 'UTF-8') : strlen($str)) + 3;
+                }
+                if ($rowNum <= 200) {
+                    $curW = $colWidths[$c] ?? 12;
+                    $colWidths[$c] = max($curW, min(48, $len));
+                }
+            }
+            $rowsXml .= '</row>';
+            $rowNum++;
+        }
+
+        $colsXml = '';
+        if (!empty($colWidths)) {
+            $colsXml = '<cols>';
+            foreach ($colWidths as $cIdx => $w) {
+                $col1 = $cIdx + 1;
+                $colsXml .= '<col min="' . $col1 . '" max="' . $col1 . '" width="' . number_format((float)$w, 1, '.', '') . '" customWidth="1"/>';
+            }
+            $colsXml .= '</cols>';
+        }
+
+        $autoFilterXml = '';
+        if ($colCount > 0) {
+            $lastCol = self::colIndexToLetter($colCount - 1);
+            $lastRow = max(1, $rowNum - 1);
+            $autoFilterXml = '<autoFilter ref="A1:' . $lastCol . $lastRow . '"/>';
+        }
+
+        $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            . '<sheetFormatPr defaultRowHeight="20"/>'
+            . $colsXml
+            . '<sheetData>' . $rowsXml . '</sheetData>'
+            . $autoFilterXml
+            . '</worksheet>';
+
+        $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<fonts count="2">'
+            . '<font><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>'
+            . '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+            . '</fonts>'
+            . '<fills count="3">'
+            . '<fill><patternFill patternType="none"/></fill>'
+            . '<fill><patternFill patternType="gray125"/></fill>'
+            . '<fill><patternFill patternType="solid"><fgColor rgb="FF0284C7"/><bgColor indexed="64"/></patternFill></fill>'
+            . '</fills>'
+            . '<borders count="3">'
+            . '<border><left/><right/><top/><bottom/><diagonal/></border>'
+            . '<border><left style="thin"><color rgb="FF0369A1"/></left><right style="thin"><color rgb="FF0369A1"/></right><top style="thin"><color rgb="FF0369A1"/></top><bottom style="thin"><color rgb="FF0369A1"/></bottom><diagonal/></border>'
+            . '<border><left style="thin"><color rgb="FFE2E8F0"/></left><right style="thin"><color rgb="FFE2E8F0"/></right><top style="thin"><color rgb="FFE2E8F0"/></top><bottom style="thin"><color rgb="FFE2E8F0"/></bottom><diagonal/></border>'
+            . '</borders>'
+            . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+            . '<cellXfs count="5">'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+            . '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+            . '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
+            . '<xf numFmtId="3" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '<xf numFmtId="4" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+            . '</cellXfs>'
+            . '</styleSheet>';
+
+        $workbookXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            . '<sheets><sheet name="' . self::xmlEscape($sheetName) . '" sheetId="1" r:id="rId1"/></sheets>'
+            . '</workbook>';
+
+        $workbookRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            . '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '</Relationships>';
+
+        $rootRelsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            . '</Relationships>';
+
+        $contentTypesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            . '<Default Extension="xml" ContentType="application/xml"/>'
+            . '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            . '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            . '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+            . '</Types>';
+
+        self::writeZipEntries($filePath, [
+            '[Content_Types].xml'        => $contentTypesXml,
+            '_rels/.rels'                => $rootRelsXml,
+            'xl/workbook.xml'            => $workbookXml,
+            'xl/_rels/workbook.xml.rels' => $workbookRelsXml,
+            'xl/styles.xml'              => $stylesXml,
+            'xl/worksheets/sheet1.xml'   => $sheetXml,
+        ]);
+    }
+
+    /**
+     * Export data to native Microsoft Excel (.xlsx), with automatic fallback to .xls XML if temp write fails
+     */
+    public static function exportXLSX(string $filename, array $headers, array $data, string $title = 'Data'): void
+    {
+        $filename = preg_replace('/\.(csv|xls|xlsx)$/i', '', $filename) . '.xlsx';
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'bip_xlsx_');
+        if ($tmpFile === false) {
+            self::exportXLS($filename, $headers, $data, $title);
+            return;
+        }
+
+        try {
+            self::buildXlsxFile($tmpFile, $headers, $data, $title);
+
+            while (ob_get_level()) {
+                ob_end_clean();
+            }
+
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('Content-Length: ' . filesize($tmpFile));
+            header('Cache-Control: max-age=0');
+            header('Pragma: no-cache');
+            header('Expires: 0');
+
+            readfile($tmpFile);
+            @unlink($tmpFile);
+            exit;
+        } catch (Throwable $e) {
+            @unlink($tmpFile);
+            self::exportXLS($filename, $headers, $data, $title);
+        }
+    }
+
+    /**
+     * Alias standar ekspor Excel (.xlsx) di seluruh modul Portal BIP
+     */
+    public static function exportExcel(string $filename, array $headers, array $data, string $title = 'Data'): void
+    {
+        self::exportXLSX($filename, $headers, $data, $title);
+    }
+
+    /**
      * Export data to Native XML Spreadsheet 2003 (.xls) with beautiful formatting
      */
     public static function exportXLS(string $filename, array $headers, array $data, string $title = 'Data'): void
     {
-        if (str_ends_with(strtolower($filename), '.csv')) {
-            $filename = substr($filename, 0, -4) . '.xls';
-        } elseif (!str_ends_with(strtolower($filename), '.xls')) {
-            $filename .= '.xls';
-        }
+        $filename = preg_replace('/\.(csv|xls|xlsx)$/i', '', $filename) . '.xls';
+        $safeTitle = self::sanitizeSheetName($title);
 
-        if (ob_get_level()) {
+        while (ob_get_level()) {
             ob_end_clean();
         }
 
@@ -96,7 +422,7 @@ class ExcelHelper
                     <NumberFormat ss:Format="#,##0"/>
                 </Style>
             </Styles>
-            <Worksheet ss:Name="<?= htmlspecialchars($title) ?>">
+            <Worksheet ss:Name="<?= htmlspecialchars($safeTitle, ENT_XML1 | ENT_QUOTES, 'UTF-8') ?>">
                 <Table>
                     <?php foreach ($headers as $h): ?>
                         <Column ss:Width="<?= max(120, strlen($h) * 9) ?>"/>
@@ -140,31 +466,11 @@ class ExcelHelper
     }
 
     /**
-     * Export data to downloadable CSV (UTF-8 BOM compatible with MS Excel)
+     * Legacy CSV wrapper — diarahkan otomatis ke Excel (.xlsx) agar seluruh export menggunakan format Excel
      */
-    public static function exportCSV(string $filename, array $headers, array $data): void
+    public static function exportCSV(string $filename, array $headers, array $data, string $title = 'Data'): void
     {
-        if (!str_ends_with(strtolower($filename), '.csv')) {
-            $filename .= '.csv';
-        }
-
-        if (ob_get_level()) {
-            ob_end_clean();
-        }
-
-        header('Content-Type: text/csv; charset=UTF-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $output = fopen('php://output', 'w');
-        fprintf($output, chr(0xEF) . chr(0xBB) . chr(0xBF));
-        fputcsv($output, $headers, ';');
-        foreach ($data as $row) {
-            fputcsv($output, array_values($row), ';');
-        }
-        fclose($output);
-        exit;
+        self::exportExcel($filename, $headers, $data, $title);
     }
 
     /**

@@ -533,10 +533,10 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                         <span>+ Custom Lokasi Unit</span>
                     </button>
 
-                    <a href="<?= url('kelola-absen-pegawai/export') ?>"
+                    <a href="<?= url('kelola-absen-pegawai/export') ?>" data-no-pjax
                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 backdrop-blur-sm transition-all cursor-pointer">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
-                        <span>Export CSV</span>
+                        <span>Export Excel</span>
                     </a>
 
                     <form method="POST" action="<?= url('kelola-absen-pegawai/reset-semua') ?>" onsubmit="return confirm('Reset SELURUH pegawai dan unit kembali ke Lokasi Absen Semula (<?= e(addslashes($defaultKantor)) ?>)?');">

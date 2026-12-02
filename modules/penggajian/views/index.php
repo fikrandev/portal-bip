@@ -285,9 +285,9 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                            class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
                             Cetak Rekap
                         </a>
-                        <a href="<?= url('penggajian/export?' . http_build_query(['grup_id' => $selId] + $dataFilters)) ?>"
+                        <a href="<?= url('penggajian/export?' . http_build_query(['grup_id' => $selId] + $dataFilters)) ?>" data-no-pjax
                            class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
-                            CSV
+                            Export Excel
                         </a>
                         <form method="POST" action="<?= url('penggajian/grup/status') ?>" class="inline-flex items-center gap-1">
                             <?= CSRF::field() ?>

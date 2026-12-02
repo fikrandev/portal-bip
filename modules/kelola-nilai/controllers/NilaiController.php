@@ -1362,7 +1362,7 @@ class NilaiController
     }
 
     /**
-     * Ekspor Rekapitulasi Nilai ke File CSV/Excel
+     * Ekspor Rekapitulasi Nilai ke File Excel (.xlsx)
      */
     public static function rekapExport(): void
     {
@@ -1374,62 +1374,56 @@ class NilaiController
 
         $groupName = preg_replace('/[^a-zA-Z0-9_-]/', '_', $data['activeGroup']['judul'] ?? 'Nilai');
         $kelasName = preg_replace('/[^a-zA-Z0-9_-]/', '_', $data['selectedKelas'] ?? 'Kelas');
-        $filename = "Rekap_Nilai_{$groupName}_{$kelasName}_" . date('Ymd_His') . ".csv";
+        $filename = "Rekap_Nilai_{$groupName}_{$kelasName}_" . date('Ymd_His') . ".xlsx";
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-
-        $out = fopen('php://output', 'w');
-        // UTF-8 BOM for Excel
-        fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
+        $header = [];
+        $rows = [];
 
         if (!empty($selectedMapel)) {
-            // Header for single mapel
-            fputcsv($out, ['No', 'NIS', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Rerata Formatif', 'Rerata Sumatif LM', 'Sumatif Akhir (SAS)', 'Nilai Akhir (NA)', 'Predikat']);
+            $header = ['No', 'NIS', 'Nama Siswa', 'Kelas', 'Mata Pelajaran', 'Rerata Formatif', 'Rerata Sumatif LM', 'Sumatif Akhir (SAS)', 'Nilai Akhir (NA)', 'Predikat'];
             $no = 1;
             foreach ($data['rekapSiswa'] as $rs) {
                 $mInfo = $rs['mapel'][$selectedMapel] ?? null;
-                fputcsv($out, [
+                $rows[] = [
                     $no++,
-                    $rs['siswa']['nis'] ?? '-',
-                    $rs['siswa']['nama'],
-                    $rs['siswa']['kelas'] ?? $selectedKelas,
-                    $selectedMapel,
-                    $mInfo['formatif_avg'] ?? '-',
-                    $mInfo['lm_avg'] ?? '-',
-                    $mInfo['sas'] ?? '-',
-                    $mInfo['na'] ?? '-',
-                    $mInfo['predikat'] ?? '-'
-                ]);
+                    (string)($rs['siswa']['nis'] ?? '-'),
+                    (string)$rs['siswa']['nama'],
+                    (string)($rs['siswa']['kelas'] ?? $selectedKelas),
+                    (string)$selectedMapel,
+                    isset($mInfo['formatif_avg']) && is_numeric($mInfo['formatif_avg']) ? (float)$mInfo['formatif_avg'] : ($mInfo['formatif_avg'] ?? '-'),
+                    isset($mInfo['lm_avg']) && is_numeric($mInfo['lm_avg']) ? (float)$mInfo['lm_avg'] : ($mInfo['lm_avg'] ?? '-'),
+                    isset($mInfo['sas']) && is_numeric($mInfo['sas']) ? (float)$mInfo['sas'] : ($mInfo['sas'] ?? '-'),
+                    isset($mInfo['na']) && is_numeric($mInfo['na']) ? (float)$mInfo['na'] : ($mInfo['na'] ?? '-'),
+                    (string)($mInfo['predikat'] ?? '-')
+                ];
             }
         } else {
-            // Header for Leger (All Mapel)
             $header = ['No', 'NIS', 'Nama Siswa', 'Kelas'];
             foreach ($data['mapelList'] as $m) {
                 $header[] = $m;
             }
             $header[] = 'Rata-Rata';
             $header[] = 'Peringkat';
-            fputcsv($out, $header);
 
             $no = 1;
             foreach ($data['rekapSiswa'] as $rs) {
                 $row = [
                     $no++,
-                    $rs['siswa']['nis'] ?? '-',
-                    $rs['siswa']['nama'],
-                    $rs['siswa']['kelas'] ?? $selectedKelas
+                    (string)($rs['siswa']['nis'] ?? '-'),
+                    (string)$rs['siswa']['nama'],
+                    (string)($rs['siswa']['kelas'] ?? $selectedKelas)
                 ];
                 foreach ($data['mapelList'] as $m) {
-                    $row[] = $rs['mapel'][$m]['na'] ?? '-';
+                    $valNa = $rs['mapel'][$m]['na'] ?? '-';
+                    $row[] = is_numeric($valNa) ? (float)$valNa : $valNa;
                 }
-                $row[] = $rs['overall_avg'] ?? '-';
-                $row[] = $rs['ranking'] ?? '-';
-                fputcsv($out, $row);
+                $ovAvg = $rs['overall_avg'] ?? '-';
+                $row[] = is_numeric($ovAvg) ? (float)$ovAvg : $ovAvg;
+                $row[] = isset($rs['ranking']) && is_numeric($rs['ranking']) ? (int)$rs['ranking'] : ($rs['ranking'] ?? '-');
+                $rows[] = $row;
             }
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel($filename, $header, $rows, 'Rekap Nilai');
     }
 }

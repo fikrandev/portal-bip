@@ -43,12 +43,12 @@
             <a href="<?= url('kelola-spmb/screening-psikolog/export?' . http_build_query($filters)) ?>" 
                data-download="true"
                data-no-loading="true"
-               download="Rekap_Screening_Psikolog.csv"
+               download="Rekap_Screening_Psikolog.xlsx"
                class="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-2">
                 <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
                 </svg>
-                <span>Export CSV/Excel</span>
+                <span>Export Excel</span>
             </a>
             <?php endif; ?>
 

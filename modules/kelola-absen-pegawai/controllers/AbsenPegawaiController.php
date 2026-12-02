@@ -448,26 +448,21 @@ class AbsenPegawaiController
     }
 
     /**
-     * Export Daftar Lokasi Absen Seluruh Pegawai ke CSV
+     * Export Daftar Lokasi Absen Seluruh Pegawai ke Excel (.xlsx)
      */
     public static function exportCsv(): void
     {
         $rows = AbsenPegawaiModel::getAllPegawaiLokasi($_GET);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="Data_Lokasi_Absen_Pegawai_' . date('Ymd_His') . '.csv"');
-
-        $out = fopen('php://output', 'w');
-        fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF)); // UTF-8 BOM
-
-        fputcsv($out, [
+        $headers = [
             'No', 'NIY', 'Nama Pegawai', 'Unit Tugas', 'Jabatan',
             'Mode Lokasi', 'Nama Kantor Tempat Absen', 'Latitude', 'Longitude', 'Radius Global (Meter)'
-        ]);
+        ];
 
+        $exportRows = [];
         foreach ($rows as $idx => $r) {
             $namaLengkap = $r['nama'] . (!empty($r['gelar']) ? ', ' . $r['gelar'] : '');
-            fputcsv($out, [
+            $exportRows[] = [
                 $idx + 1,
                 $r['niy'] ?: '-',
                 $namaLengkap,
@@ -475,14 +470,13 @@ class AbsenPegawaiController
                 $r['jabatan'] ?: '-',
                 $r['status_lokasi_label'],
                 $r['nama_kantor_efektif'],
-                $r['latitude_efektif'],
-                $r['longitude_efektif'],
+                (string)$r['latitude_efektif'],
+                (string)$r['longitude_efektif'],
                 $r['radius_meter'] . ' Meter'
-            ]);
+            ];
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel('Data_Lokasi_Absen_Pegawai_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Lokasi Absen Pegawai');
     }
 
     /**

@@ -235,9 +235,9 @@
                     <button type="submit" class="flex-1 py-2.5 px-4 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold cursor-pointer shadow-xs">
                         Filter
                     </button>
-                    <a href="<?= url('persuratan/export?' . http_build_query(['scope' => $scope] + $filters)) ?>"
+                    <a href="<?= url('persuratan/export?' . http_build_query(['scope' => $scope] + $filters)) ?>" data-no-pjax
                        class="py-2.5 px-4 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-sm font-bold">
-                        CSV
+                        Export Excel
                     </a>
                 </div>
             </form>

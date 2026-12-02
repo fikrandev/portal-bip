@@ -1426,16 +1426,9 @@ class AbsenSiswaController
         $mode = $data['mode'];
         $cleanKelas = $data['cleanKelas'];
 
-        $filename = "Rekap_Absen_" . ucfirst($mode) . "_" . str_replace(' ', '_', $cleanKelas) . "_" . date('Ymd_His') . ".csv";
-
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-        header('Expires: 0');
-
-        $out = fopen('php://output', 'w');
-        // BOM untuk Excel UTF-8
-        fputs($out, "\xEF\xBB\xBF");
+        $filename = "Rekap_Absen_" . ucfirst($mode) . "_" . str_replace(' ', '_', $cleanKelas) . "_" . date('Ymd_His') . ".xlsx";
+        $header = [];
+        $rows = [];
 
         if ($mode === 'kelas') {
             $header = ['No', 'NIS', 'Nama Siswa', 'L/P'];
@@ -1443,27 +1436,26 @@ class AbsenSiswaController
                 $header[] = date('d/m', strtotime($ses['tanggal']));
             }
             $header = array_merge($header, ['Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Terlambat (T)', 'Total Sesi', '% Kehadiran']);
-            fputcsv($out, $header);
 
             $no = 1;
             foreach ($data['rekapData'] as $row) {
                 $line = [
                     $no++,
-                    $row['siswa']['nis'] ?? '-',
-                    $row['siswa']['nama'],
-                    $row['siswa']['jenis_kelamin'] ?? '-'
+                    (string)($row['siswa']['nis'] ?? '-'),
+                    (string)$row['siswa']['nama'],
+                    (string)($row['siswa']['jenis_kelamin'] ?? '-')
                 ];
                 foreach ($data['sessions'] as $ses) {
                     $line[] = $row['daily'][$ses['id']] ?? '-';
                 }
-                $line[] = $row['h'];
-                $line[] = $row['s'];
-                $line[] = $row['i'];
-                $line[] = $row['a'];
-                $line[] = $row['t'];
-                $line[] = $row['total'];
+                $line[] = (int)$row['h'];
+                $line[] = (int)$row['s'];
+                $line[] = (int)$row['i'];
+                $line[] = (int)$row['a'];
+                $line[] = (int)$row['t'];
+                $line[] = (int)$row['total'];
                 $line[] = $row['persen'] . '%';
-                fputcsv($out, $line);
+                $rows[] = $line;
             }
         } elseif ($mode === 'mapel') {
             $header = ['No', 'NIS', 'Nama Siswa', 'L/P'];
@@ -1471,31 +1463,29 @@ class AbsenSiswaController
                 $header[] = 'P' . $ses['pertemuan_ke'] . ' (' . date('d/m', strtotime($ses['tanggal'])) . ')';
             }
             $header = array_merge($header, ['Hadir (H)', 'Sakit (S)', 'Izin (I)', 'Alpa (A)', 'Terlambat (T)', 'Total Sesi', '% Kehadiran']);
-            fputcsv($out, $header);
 
             $no = 1;
             foreach ($data['rekapData'] as $row) {
                 $line = [
                     $no++,
-                    $row['siswa']['nis'] ?? '-',
-                    $row['siswa']['nama'],
-                    $row['siswa']['jenis_kelamin'] ?? '-'
+                    (string)($row['siswa']['nis'] ?? '-'),
+                    (string)$row['siswa']['nama'],
+                    (string)($row['siswa']['jenis_kelamin'] ?? '-')
                 ];
                 foreach ($data['sessions'] as $ses) {
                     $line[] = $row['pertemuan'][$ses['id']] ?? '-';
                 }
-                $line[] = $row['h'];
-                $line[] = $row['s'];
-                $line[] = $row['i'];
-                $line[] = $row['a'];
-                $line[] = $row['t'];
-                $line[] = $row['total'];
+                $line[] = (int)$row['h'];
+                $line[] = (int)$row['s'];
+                $line[] = (int)$row['i'];
+                $line[] = (int)$row['a'];
+                $line[] = (int)$row['t'];
+                $line[] = (int)$row['total'];
                 $line[] = $row['persen'] . '%';
-                fputcsv($out, $line);
+                $rows[] = $line;
             }
         }
 
-        fclose($out);
-        exit;
+        ExcelHelper::exportExcel($filename, $header, $rows, 'Rekap Absen ' . ucfirst($mode));
     }
 }
