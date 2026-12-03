@@ -100,10 +100,11 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                     </div>
                 <?php else: ?>
                     <select name="unit_tugas" onchange="this.form.submit()" class="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-primary-500">
-                        <option value="">Semua Unit Tugas</option>
+                        <option value="">Semua Unit Penugasan</option>
                         <?php foreach ($unitLokasiList as $ul): ?>
+                            <?php if ((int)($ul['total_pegawai'] ?? 0) <= 0 && ($filters['unit_tugas'] ?? '') !== $ul['unit_tugas']) continue; ?>
                             <option value="<?= e($ul['unit_tugas']) ?>" <?= ($filters['unit_tugas'] ?? '') === $ul['unit_tugas'] ? 'selected' : '' ?>>
-                                <?= e($ul['unit_tugas']) ?>
+                                <?= e($ul['unit_tugas']) ?> (<?= (int)($ul['total_pegawai'] ?? 0) ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -591,10 +592,11 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                 </div>
 
                 <select name="unit_tugas" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none">
-                    <option value="">Semua Unit Tugas</option>
+                    <option value="">Semua Unit Penugasan</option>
                     <?php foreach ($unitLokasiList as $ul): ?>
+                        <?php if ((int)($ul['total_pegawai'] ?? 0) <= 0 && $filters['unit_tugas'] !== $ul['unit_tugas']) continue; ?>
                         <option value="<?= e($ul['unit_tugas']) ?>" <?= $filters['unit_tugas'] === $ul['unit_tugas'] ? 'selected' : '' ?>>
-                            <?= e($ul['unit_tugas']) ?>
+                            <?= e($ul['unit_tugas']) ?> (<?= (int)($ul['total_pegawai'] ?? 0) ?>)
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -974,10 +976,11 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                         </div>
                     <?php else: ?>
                         <select name="unit_tugas" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:border-primary-500">
-                            <option value="">Semua Unit Tugas</option>
+                            <option value="">Semua Unit Penugasan</option>
                             <?php foreach ($unitLokasiList as $ul): ?>
+                                <?php if ((int)($ul['total_pegawai'] ?? 0) <= 0 && ($filters['unit_tugas'] ?? '') !== $ul['unit_tugas']) continue; ?>
                                 <option value="<?= e($ul['unit_tugas']) ?>" <?= ($filters['unit_tugas'] ?? '') === $ul['unit_tugas'] ? 'selected' : '' ?>>
-                                    <?= e($ul['unit_tugas']) ?>
+                                    <?= e($ul['unit_tugas']) ?> (<?= (int)($ul['total_pegawai'] ?? 0) ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -1062,7 +1065,7 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                             </span>
                         </h3>
                         <p class="text-xs text-slate-500 mt-0.5">
-                            Data rekapitulasi kehadiran resmi per pegawai siap diekspor dan dicetak PDF.
+                            Data rekapitulasi kehadiran resmi berdasarkan <strong>Penugasan Pegawai Aktif</strong> per unit tugas, siap diekspor dan dicetak PDF.
                         </p>
                     </div>
 
@@ -1247,10 +1250,11 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                 </div>
 
                 <select name="unit_tugas" onchange="this.form.submit()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none">
-                    <option value="">Semua Unit Tugas</option>
+                    <option value="">Semua Unit Penugasan</option>
                     <?php foreach ($unitLokasiList as $ul): ?>
+                        <?php if ((int)($ul['total_pegawai'] ?? 0) <= 0 && $filters['unit_tugas'] !== $ul['unit_tugas']) continue; ?>
                         <option value="<?= e($ul['unit_tugas']) ?>" <?= $filters['unit_tugas'] === $ul['unit_tugas'] ? 'selected' : '' ?>>
-                            <?= e($ul['unit_tugas']) ?>
+                            <?= e($ul['unit_tugas']) ?> (<?= (int)($ul['total_pegawai'] ?? 0) ?>)
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -1518,9 +1522,12 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
 
                     <?php if (empty($isUnitRestricted)): ?>
                         <select name="unit_tugas" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none">
-                            <option value="">Semua Unit</option>
-                            <?php foreach (['PAUD', 'SD', 'SMP', 'SMA', 'Yayasan', 'Staff'] as $uOpt): ?>
-                                <option value="<?= $uOpt ?>" <?= ($filters['unit_tugas'] ?? '') === $uOpt ? 'selected' : '' ?>><?= $uOpt ?></option>
+                            <option value="">Semua Unit Penugasan</option>
+                            <?php foreach ($unitLokasiList as $ul): ?>
+                                <?php if ((int)($ul['total_pegawai'] ?? 0) <= 0 && ($filters['unit_tugas'] ?? '') !== $ul['unit_tugas']) continue; ?>
+                                <option value="<?= e($ul['unit_tugas']) ?>" <?= ($filters['unit_tugas'] ?? '') === $ul['unit_tugas'] ? 'selected' : '' ?>>
+                                    <?= e($ul['unit_tugas']) ?> (<?= (int)($ul['total_pegawai'] ?? 0) ?>)
+                                </option>
                             <?php endforeach; ?>
                         </select>
                     <?php endif; ?>

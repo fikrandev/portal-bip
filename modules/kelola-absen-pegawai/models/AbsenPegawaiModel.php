@@ -437,7 +437,7 @@ class AbsenPegawaiModel
         $sql = "
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 {$unitColExpr} as unit_tugas_efektif,
                 apl.id as log_id,
                 apl.jam_masuk,
@@ -695,7 +695,7 @@ class AbsenPegawaiModel
         $sqlPegawai = "
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 mj.kategori as jabatan_kategori,
                 p.jenis_pegawai,
                 {$unitColExpr} as unit_tugas_efektif,
@@ -722,8 +722,8 @@ class AbsenPegawaiModel
                     WHEN LOWER(COALESCE(mj.kategori, '')) = 'guru' THEN 0
                     WHEN LOWER(COALESCE(mj.kategori, '')) = 'support_system' THEN 1
                     WHEN LOWER(COALESCE(p.jenis_pegawai, '')) = 'guru'
-                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%guru%'
-                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%wali kelas%'
+                      OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%guru%'
+                      OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%wali kelas%'
                     THEN 0 ELSE 1 
                 END ASC,
                 COALESCE(MAX(ou.nomor_urut), 999999) ASC,
@@ -1048,7 +1048,7 @@ class AbsenPegawaiModel
         $kepsekRows = self::db()->findAll("
             SELECT 
                 p.id, p.niy, p.nama, p.gelar,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 (mu.nama COLLATE utf8mb4_unicode_ci) as unit_tugas_efektif
             FROM `pegawai` p
             INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
@@ -1057,9 +1057,9 @@ class AbsenPegawaiModel
             LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             WHERE p.is_active = 1
               AND (
-                  LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepala sekolah%'
-                  OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepsek%'
-                  OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepala unit%'
+                  LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%kepala sekolah%'
+                  OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%kepsek%'
+                  OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%kepala unit%'
               )
             GROUP BY p.id
             ORDER BY unit_tugas_efektif ASC, p.nama ASC
@@ -1202,7 +1202,7 @@ class AbsenPegawaiModel
         $pegawaiList = self::db()->findAll("
             SELECT 
                 p.id, p.niy, p.nama, p.gelar,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 mj.kategori as jabatan_kategori,
                 p.jenis_pegawai,
                 {$unitColExpr} as unit_tugas_efektif,
@@ -1229,8 +1229,8 @@ class AbsenPegawaiModel
                     WHEN LOWER(COALESCE(mj.kategori, '')) = 'guru' THEN 0
                     WHEN LOWER(COALESCE(mj.kategori, '')) = 'support_system' THEN 1
                     WHEN LOWER(COALESCE(p.jenis_pegawai, '')) = 'guru'
-                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%guru%'
-                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%wali kelas%'
+                      OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%guru%'
+                      OR LOWER(COALESCE((mj.nama COLLATE utf8mb4_unicode_ci), (p.jabatan COLLATE utf8mb4_unicode_ci), '')) LIKE '%wali kelas%'
                     THEN 0 ELSE 1 
                 END ASC,
                 COALESCE(MAX(ou.nomor_urut), 999999) ASC,
@@ -2292,7 +2292,7 @@ class AbsenPegawaiModel
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
                 {$unitColExpr} as unit_tugas,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 mj.kategori as jabatan_kategori,
                 p.jenis_pegawai, p.status_pegawai, p.status_kerja,
                 l.mode_lokasi as peg_mode,
@@ -3062,7 +3062,7 @@ class AbsenPegawaiModel
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
                 {$unitColExpr} as unit_tugas,
-                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), (p.jabatan COLLATE utf8mb4_unicode_ci)) as jabatan,
                 apl.id as log_id,
                 apl.tanggal,
                 apl.jam_masuk,
