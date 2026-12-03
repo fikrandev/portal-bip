@@ -205,14 +205,14 @@ if (!empty($_SESSION['old_input']['items']) && is_array($_SESSION['old_input']['
 </div>
 
 <script>
-const MASTER_PEGAWAI_DATA = <?= json_encode($pegawaiOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-const MASTER_UNIT_DATA = <?= json_encode($unitTugasOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-const MASTER_JABATAN_DATA = <?= json_encode($jabatanOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-const MASTER_MAPEL_DATA = <?= json_encode($masterMapel ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-const MASTER_KELAS_DATA = <?= json_encode($kelasListWithUnit ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
-const OLD_PENUGASAN_ITEMS = <?= json_encode($oldItems, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var MASTER_PEGAWAI_DATA = <?= json_encode($pegawaiOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var MASTER_UNIT_DATA = <?= json_encode($unitTugasOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var MASTER_JABATAN_DATA = <?= json_encode($jabatanOptionsJs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var MASTER_MAPEL_DATA = <?= json_encode($masterMapel ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var MASTER_KELAS_DATA = <?= json_encode($kelasListWithUnit ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var OLD_PENUGASAN_ITEMS = <?= json_encode($oldItems, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 
-let memberCardSeq = 0;
+var memberCardSeq = 0;
 
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';

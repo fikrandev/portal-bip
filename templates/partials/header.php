@@ -15,6 +15,9 @@
     
     <!-- CSRF Token for AJAX -->
     <?= CSRF::meta() ?>
+    <?php if (!empty($_SERVER['REQUEST_URI'])): ?>
+    <meta name="pjax-url" content="<?= e((string)$_SERVER['REQUEST_URI']) ?>">
+    <?php endif; ?>
     
     <!-- Preconnect -->
     <link rel="preconnect" href="https://fonts.googleapis.com">

@@ -99,7 +99,7 @@
 
     <!-- 2. Search & Filters Bar -->
     <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80">
-        <form action="" method="GET" class="flex flex-col sm:flex-row gap-3">
+        <form action="<?= url('kelola-pegawai/penugasan/grup/' . $grup['id']) ?>" method="GET" class="flex flex-col sm:flex-row gap-3">
             <div class="flex-1 relative">
                 <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
                     <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">

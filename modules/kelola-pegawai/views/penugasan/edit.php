@@ -214,11 +214,11 @@ $existingWaliKelas = $penugasan['wali_kelas_nama'] ?? '';
 </div>
 
 <script>
-const initialTeachingItems = <?= json_encode($tugasMengajar ?? []) ?>;
-const MASTER_MAPEL_DATA = <?= json_encode($masterMapel ?? []) ?>;
-const MASTER_KELAS_DATA = <?= json_encode($kelasListWithUnit ?? []) ?>;
-let currentSelectedUnit = '';
-let repeaterRowCount = 0;
+var initialTeachingItems = <?= json_encode($tugasMengajar ?? []) ?>;
+var MASTER_MAPEL_DATA = <?= json_encode($masterMapel ?? []) ?>;
+var MASTER_KELAS_DATA = <?= json_encode($kelasListWithUnit ?? []) ?>;
+var currentSelectedUnit = '';
+var repeaterRowCount = 0;
 
 function onUnitChanged(selectEl) {
     const opt = selectEl.options[selectEl.selectedIndex];

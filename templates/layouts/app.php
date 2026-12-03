@@ -12,6 +12,10 @@ if ($isPersonalScopeLayout) {
     $customSidebar = TEMPLATES_PATH . '/partials/sidebar_personal.php';
 }
 $isPortalPjax = !empty($_SERVER['HTTP_X_PORTAL_PJAX']);
+$pjaxCurrentUri = (string)($_SERVER['REQUEST_URI'] ?? '');
+if ($pjaxCurrentUri !== '' && !headers_sent()) {
+    header('X-Portal-Pjax-Url: ' . $pjaxCurrentUri);
+}
 
 if ($isPortalPjax):
 ?>
@@ -21,6 +25,9 @@ if ($isPortalPjax):
     <meta charset="UTF-8">
     <title><?= e($pageTitle ?? SYS_APP_NAME) ?> — <?= SYS_APP_NAME ?></title>
     <?= CSRF::meta() ?>
+    <?php if ($pjaxCurrentUri !== ''): ?>
+    <meta name="pjax-url" content="<?= e($pjaxCurrentUri) ?>">
+    <?php endif; ?>
     <?php if (isset($extraCss)): ?>
         <?= $extraCss ?>
     <?php endif; ?>

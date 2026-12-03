@@ -471,9 +471,12 @@
         var topbarLeftEl = doc.getElementById('portal-topbar-left');
         var guruSlotEl = doc.getElementById('portal-topbar-guru-slot');
         var csrfMetaEl = doc.querySelector('meta[name="csrf-token"]');
+        var pjaxUrlMetaEl = doc.querySelector('meta[name="pjax-url"]');
+        var metaPjaxUrl = pjaxUrlMetaEl ? (pjaxUrlMetaEl.getAttribute('content') || '') : '';
 
         return {
             finalUrl: responseUrl || '',
+            pjaxUrl: metaPjaxUrl,
             title: doc.title || document.title,
             csrfToken: csrfMetaEl ? csrfMetaEl.getAttribute('content') : '',
             wrapperClass: shellWrapper.className || '',
@@ -759,12 +762,43 @@
             if (String(name).toLowerCase() === 'x-requested-with') return;
             return origSetRequestHeader.call(this, name, value);
         };
-        xhr.addEventListener('loadend', function() {
-            try {
-                xhr._finalResponseUrl = xhr.responseURL || '';
-            } catch (e) {}
-        });
         return xhr;
+    }
+
+    function resolveFinalResponseUrl(xhrObj, nativeXhr, htmlText, fallbackUrl) {
+        var candidates = [];
+        try {
+            var headerUrl = xhrObj && typeof xhrObj.getResponseHeader === 'function'
+                ? xhrObj.getResponseHeader('X-Portal-Pjax-Url')
+                : '';
+            if (headerUrl) candidates.push(headerUrl);
+        } catch (e) {}
+
+        try {
+            if (nativeXhr && nativeXhr.responseURL) {
+                candidates.push(nativeXhr.responseURL);
+            }
+        } catch (e) {}
+
+        if (htmlText && typeof htmlText === 'string') {
+            var m = htmlText.match(/<meta\s+name=["']pjax-url["']\s+content=["']([^"']+)["']/i);
+            if (m && m[1]) {
+                candidates.push(m[1].replace(/&amp;/g, '&'));
+            }
+        }
+
+        for (var i = 0; i < candidates.length; i++) {
+            var raw = String(candidates[i] || '').trim();
+            if (!raw) continue;
+            try {
+                var abs = new URL(raw, window.location.origin);
+                if (abs.origin === window.location.origin) {
+                    return abs.toString();
+                }
+            } catch (e) {}
+        }
+
+        return fallbackUrl;
     }
 
     function trimCacheMap(map) {
@@ -788,12 +822,16 @@
         }
 
         var dfd = $.Deferred();
+        var nativeXhrRef = null;
         var jqXHR = $.ajax({
             url: targetUrl,
             type: 'GET',
             dataType: 'text',
             global: false,
-            xhr: createPjaxXhr,
+            xhr: function() {
+                nativeXhrRef = createPjaxXhr();
+                return nativeXhrRef;
+            },
             headers: {
                 'X-Portal-Pjax': '1',
                 'Accept': 'text/html,application/xhtml+xml'
@@ -804,7 +842,7 @@
             inFlightRequests.delete(norm);
             var contentType = (xhrObj.getResponseHeader('Content-Type') || '').toLowerCase();
             var contentDisp = (xhrObj.getResponseHeader('Content-Disposition') || '').toLowerCase();
-            var finalUrl = xhrObj._finalResponseUrl || targetUrl;
+            var finalUrl = resolveFinalResponseUrl(xhrObj, nativeXhrRef, htmlText, targetUrl);
 
             if ((contentType && contentType.indexOf('text/html') === -1) ||
                 contentDisp.indexOf('attachment') !== -1 ||
@@ -971,6 +1009,8 @@
 
         startProgressBar();
 
+        var nativePostXhr = null;
+
         $.ajax({
             url: resolvedAction,
             type: 'POST',
@@ -979,7 +1019,10 @@
             contentType: false,
             dataType: 'text',
             global: false,
-            xhr: createPjaxXhr,
+            xhr: function() {
+                nativePostXhr = createPjaxXhr();
+                return nativePostXhr;
+            },
             headers: {
                 'X-Portal-Pjax': '1',
                 'Accept': 'text/html,application/xhtml+xml'
@@ -994,7 +1037,7 @@
                 return;
             }
 
-            var finalUrl = xhrObj._finalResponseUrl || resolvedAction;
+            var finalUrl = resolveFinalResponseUrl(xhrObj, nativePostXhr, htmlText, resolvedAction);
             var contentType = (xhrObj.getResponseHeader('Content-Type') || '').toLowerCase();
             var contentDisp = (xhrObj.getResponseHeader('Content-Disposition') || '').toLowerCase();
 
@@ -1007,7 +1050,21 @@
             if (contentType.indexOf('text/html') !== -1) {
                 var parsed = parseHtmlDocument(htmlText, finalUrl);
                 if (parsed) {
-                    window.history.pushState({ pjaxUrl: finalUrl }, parsed.title || '', finalUrl);
+                    if (parsed.pjaxUrl) {
+                        try {
+                            var metaAbs = new URL(parsed.pjaxUrl, window.location.origin);
+                            if (metaAbs.origin === window.location.origin) {
+                                finalUrl = metaAbs.toString();
+                                parsed.finalUrl = finalUrl;
+                            }
+                        } catch (e) {}
+                    }
+                    // Jangan pernah menimpa address bar dengan URL endpoint POST (/store, /update, /delete)
+                    var isSamePostEndpoint = normalizeUrl(finalUrl) === normalizeUrl(resolvedAction);
+                    var looksLikePostAction = /\/(store|update|delete|destroy|save|toggle-[a-z0-9-]+|set-aktif)(\/|\?|$)/i.test(finalUrl);
+                    if (!isSamePostEndpoint || !looksLikePostAction) {
+                        window.history.pushState({ pjaxUrl: finalUrl }, parsed.title || '', finalUrl);
+                    }
                     hydrateParsedPage(parsed, { scrollToTop: true, clearSearch: false });
                     return;
                 }
@@ -1021,11 +1078,18 @@
 
             if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
             window.location.href = finalUrl;
-        }).fail(function() {
+        }).fail(function(xhrObj) {
             finishProgressBar();
             if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
             if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
                 window.LoadingModal.hide();
+            }
+            if (xhrObj && xhrObj.status >= 400 && xhrObj.responseText) {
+                var errFinalUrl = resolveFinalResponseUrl(xhrObj, nativePostXhr, xhrObj.responseText, '');
+                if (errFinalUrl && normalizeUrl(errFinalUrl) !== normalizeUrl(resolvedAction)) {
+                    window.location.href = errFinalUrl;
+                    return;
+                }
             }
             // Fallback: submit natively if AJAX transport failed
             form._pjaxBypassSubmit = true;
