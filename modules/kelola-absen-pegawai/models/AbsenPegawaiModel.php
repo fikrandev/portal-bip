@@ -389,7 +389,7 @@ class AbsenPegawaiModel
             $params[] = 'Yayasan';
             $params[] = 'Umum / Yayasan';
             $params[] = 'Umum';
-            return "({$column} IS NULL OR TRIM({$column}) = '' OR UPPER(TRIM({$column})) IN (?, ?, ?) OR {$column} LIKE '%Yayasan%')";
+            return "(UPPER(TRIM({$column})) IN (?, ?, ?) OR {$column} LIKE '%Yayasan%')";
         }
 
         if ($upper === 'STAFF') {
@@ -424,7 +424,7 @@ class AbsenPegawaiModel
         $where = ["p.is_active = 1"];
         $params = [$targetDate];
 
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCond = self::getUnitFilterSql($unitColExpr, $params, $targetUnit);
         if ($uCond !== '1=1') {
             $where[] = "({$uCond})";
@@ -436,8 +436,9 @@ class AbsenPegawaiModel
 
         $sql = "
             SELECT 
-                p.id, p.niy, p.nama, p.gelar, p.foto, p.jabatan,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas_efektif,
+                p.id, p.niy, p.nama, p.gelar, p.foto,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                {$unitColExpr} as unit_tugas_efektif,
                 apl.id as log_id,
                 apl.jam_masuk,
                 apl.jam_pulang,
@@ -453,10 +454,12 @@ class AbsenPegawaiModel
                 apl.evaluasi_at,
                 COALESCE(l.jam_masuk_batas, u.jam_masuk_batas, '{$jamBatasFallback}') as batas_jam_masuk
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
-            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
+            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = {$unitColExpr}
             LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = ?
             WHERE {$whereSql}
             GROUP BY p.id
@@ -668,7 +671,7 @@ class AbsenPegawaiModel
         $where = ["p.is_active = 1"];
         $params = [];
 
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCond = self::getUnitFilterSql($unitColExpr, $params, $targetUnit);
         if ($uCond !== '1=1') {
             $where[] = "({$uCond})";
@@ -679,7 +682,8 @@ class AbsenPegawaiModel
 
         if (!empty($search)) {
             $term = '%' . trim($search) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR p.jenis_pegawai LIKE ?)";
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR mj.nama LIKE ? OR p.jenis_pegawai LIKE ?)";
+            $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
@@ -690,8 +694,11 @@ class AbsenPegawaiModel
 
         $sqlPegawai = "
             SELECT 
-                p.id, p.niy, p.nama, p.gelar, p.foto, p.jabatan, p.jenis_pegawai,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas_efektif,
+                p.id, p.niy, p.nama, p.gelar, p.foto,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                mj.kategori as jabatan_kategori,
+                p.jenis_pegawai,
+                {$unitColExpr} as unit_tugas_efektif,
                 l.jam_masuk_mulai as peg_jam_masuk_mulai,
                 l.jam_masuk_batas as peg_jam_masuk_batas,
                 l.jam_pulang_mulai as peg_jam_pulang_mulai,
@@ -701,18 +708,22 @@ class AbsenPegawaiModel
                 u.jam_pulang_mulai as unit_jam_pulang_mulai,
                 MAX(ou.nomor_urut) as custom_urutan
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
-            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
-            LEFT JOIN `absen_pegawai_urutan_unit` ou ON ou.pegawai_id = p.id AND ou.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
+            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = {$unitColExpr}
+            LEFT JOIN `absen_pegawai_urutan_unit` ou ON ou.pegawai_id = p.id AND ou.unit_tugas = {$unitColExpr}
             WHERE {$whereSql}
             GROUP BY p.id
             ORDER BY 
                 CASE 
+                    WHEN LOWER(COALESCE(mj.kategori, '')) = 'guru' THEN 0
+                    WHEN LOWER(COALESCE(mj.kategori, '')) = 'support_system' THEN 1
                     WHEN LOWER(COALESCE(p.jenis_pegawai, '')) = 'guru'
-                      OR LOWER(COALESCE(p.jabatan, '')) LIKE '%guru%'
-                      OR LOWER(COALESCE(p.jabatan, '')) LIKE '%wali kelas%'
+                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%guru%'
+                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%wali kelas%'
                     THEN 0 ELSE 1 
                 END ASC,
                 COALESCE(MAX(ou.nomor_urut), 999999) ASC,
@@ -816,9 +827,16 @@ class AbsenPegawaiModel
 
             $jenisPegawai = trim((string)($p['jenis_pegawai'] ?? ''));
             $jabatanStr = trim((string)($p['jabatan'] ?? ''));
-            $isGuru = (strcasecmp($jenisPegawai, 'Guru') === 0)
-                || (stripos($jabatanStr, 'guru') !== false)
-                || (stripos($jabatanStr, 'wali kelas') !== false);
+            $jabatanKat = strtolower(trim((string)($p['jabatan_kategori'] ?? '')));
+            if ($jabatanKat === 'guru') {
+                $isGuru = true;
+            } elseif ($jabatanKat === 'support_system') {
+                $isGuru = false;
+            } else {
+                $isGuru = (strcasecmp($jenisPegawai, 'Guru') === 0)
+                    || (stripos($jabatanStr, 'guru') !== false)
+                    || (stripos($jabatanStr, 'wali kelas') !== false);
+            }
             $kategoriGroup = $isGuru ? 'guru' : 'support_system';
 
             $hadirCount = 0;
@@ -1029,16 +1047,19 @@ class AbsenPegawaiModel
         self::init();
         $kepsekRows = self::db()->findAll("
             SELECT 
-                p.id, p.niy, p.nama, p.gelar, p.jabatan,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas_efektif
+                p.id, p.niy, p.nama, p.gelar,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                (mu.nama COLLATE utf8mb4_unicode_ci) as unit_tugas_efektif
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             WHERE p.is_active = 1
               AND (
-                  LOWER(COALESCE(p.jabatan, '')) LIKE '%kepala sekolah%'
-                  OR LOWER(COALESCE(p.jabatan, '')) LIKE '%kepsek%'
-                  OR LOWER(COALESCE(p.jabatan, '')) LIKE '%kepala unit%'
+                  LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepala sekolah%'
+                  OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepsek%'
+                  OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%kepala unit%'
               )
             GROUP BY p.id
             ORDER BY unit_tugas_efektif ASC, p.nama ASC
@@ -1163,7 +1184,7 @@ class AbsenPegawaiModel
         $where = ["p.is_active = 1"];
         $params = [];
 
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCond = self::getUnitFilterSql($unitColExpr, $params, $targetUnit);
         if ($uCond !== '1=1') {
             $where[] = "({$uCond})";
@@ -1173,15 +1194,18 @@ class AbsenPegawaiModel
         }
         if (!empty($search)) {
             $term = '%' . trim($search) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ?)";
-            array_push($params, $term, $term, $term);
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR mj.nama LIKE ?)";
+            array_push($params, $term, $term, $term, $term);
         }
         $whereSql = implode(' AND ', $where);
 
         $pegawaiList = self::db()->findAll("
             SELECT 
-                p.id, p.niy, p.nama, p.gelar, p.jabatan, p.jenis_pegawai,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas_efektif,
+                p.id, p.niy, p.nama, p.gelar,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                mj.kategori as jabatan_kategori,
+                p.jenis_pegawai,
+                {$unitColExpr} as unit_tugas_efektif,
                 l.jam_masuk_mulai as peg_jam_masuk_mulai,
                 l.jam_masuk_batas as peg_jam_masuk_batas,
                 l.jam_pulang_mulai as peg_jam_pulang_mulai,
@@ -1191,18 +1215,22 @@ class AbsenPegawaiModel
                 u.jam_pulang_mulai as unit_jam_pulang_mulai,
                 MAX(ou.nomor_urut) as custom_urutan
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
-            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
-            LEFT JOIN `absen_pegawai_urutan_unit` ou ON ou.pegawai_id = p.id AND ou.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
+            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = {$unitColExpr}
+            LEFT JOIN `absen_pegawai_urutan_unit` ou ON ou.pegawai_id = p.id AND ou.unit_tugas = {$unitColExpr}
             WHERE {$whereSql}
             GROUP BY p.id
             ORDER BY 
                 CASE 
+                    WHEN LOWER(COALESCE(mj.kategori, '')) = 'guru' THEN 0
+                    WHEN LOWER(COALESCE(mj.kategori, '')) = 'support_system' THEN 1
                     WHEN LOWER(COALESCE(p.jenis_pegawai, '')) = 'guru'
-                      OR LOWER(COALESCE(p.jabatan, '')) LIKE '%guru%'
-                      OR LOWER(COALESCE(p.jabatan, '')) LIKE '%wali kelas%'
+                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%guru%'
+                      OR LOWER(COALESCE(mj.nama, p.jabatan, '')) LIKE '%wali kelas%'
                     THEN 0 ELSE 1 
                 END ASC,
                 COALESCE(MAX(ou.nomor_urut), 999999) ASC,
@@ -1231,9 +1259,16 @@ class AbsenPegawaiModel
             $dailyMap = $jamHarianMap[$pid] ?? [];
             $jenisPegawai = trim((string)($p['jenis_pegawai'] ?? ''));
             $jabatanStr = trim((string)($p['jabatan'] ?? ''));
-            $isGuru = (strcasecmp($jenisPegawai, 'Guru') === 0)
-                || (stripos($jabatanStr, 'guru') !== false)
-                || (stripos($jabatanStr, 'wali kelas') !== false);
+            $jabatanKat = strtolower(trim((string)($p['jabatan_kategori'] ?? '')));
+            if ($jabatanKat === 'guru') {
+                $isGuru = true;
+            } elseif ($jabatanKat === 'support_system') {
+                $isGuru = false;
+            } else {
+                $isGuru = (strcasecmp($jenisPegawai, 'Guru') === 0)
+                    || (stripos($jabatanStr, 'guru') !== false)
+                    || (stripos($jabatanStr, 'wali kelas') !== false);
+            }
 
             $gelar = trim((string)($p['gelar'] ?? ''));
             $gelarStr = ($gelar !== '' && stripos($p['nama'], $gelar) === false) ? ', ' . $gelar : '';
@@ -1665,22 +1700,19 @@ class AbsenPegawaiModel
         $global = self::getPengaturanGlobal();
         $effectiveUnit = self::getEffectiveUserUnit();
 
-        // Gabungkan nama unit dari master_unit_tugas dan pegawai aktif (respects unit / jenjang restriction)
+        // Ambil nama unit dan jumlah pegawai aktif berdasarkan Penugasan Pegawai aktif (respects unit / jenjang restriction)
         $uParams = [];
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCond = self::getUnitFilterSql($unitColExpr, $uParams, null);
 
         $unitsRaw = self::db()->findAll("
-            SELECT unit_name, COUNT(*) as total_pegawai
-            FROM (
-                SELECT COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_name
-                FROM `pegawai` p
-                LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
-                WHERE p.is_active = 1 AND ({$uCond})
-                GROUP BY p.id
-            ) t
-            GROUP BY unit_name
+            SELECT {$unitColExpr} as unit_name, COUNT(DISTINCT p.id) as total_pegawai
+            FROM `pegawai` p
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            WHERE p.is_active = 1 AND ({$uCond})
+            GROUP BY {$unitColExpr}
             ORDER BY unit_name ASC
         ", $uParams);
 
@@ -1703,13 +1735,16 @@ class AbsenPegawaiModel
             $customMap[$cu['unit_tugas']] = $cu;
         }
 
-        // Hitung berapa pegawai di tiap unit yang memakai custom individu
+        // Hitung berapa pegawai di tiap unit penugasan yang memakai custom individu
         $customPegawaiCounts = self::db()->findAll("
-            SELECT COALESCE(NULLIF(TRIM(p.unit_tugas), ''), 'Umum / Yayasan') as unit_name, COUNT(*) as cnt
+            SELECT (mu.nama COLLATE utf8mb4_unicode_ci) as unit_name, COUNT(DISTINCT p.id) as cnt
             FROM `absen_pegawai_lokasi` l
-            JOIN `pegawai` p ON p.id = l.pegawai_id
+            INNER JOIN `pegawai` p ON p.id = l.pegawai_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
             WHERE p.is_active = 1 AND l.mode_lokasi = 'custom'
-            GROUP BY unit_name
+            GROUP BY (mu.nama COLLATE utf8mb4_unicode_ci)
         ");
         $customPegMap = array_column($customPegawaiCounts, 'cnt', 'unit_name');
 
@@ -1760,18 +1795,15 @@ class AbsenPegawaiModel
                 `updated_by` = VALUES(`updated_by`)
         ", [$unitTugas, $namaKantor, $latitude, $longitude, $userId]);
 
-        // Ambil daftar pegawai di unit tersebut
-        if ($unitTugas === 'Umum / Yayasan') {
-            $pegawaiUnit = self::db()->findAll("
-                SELECT id FROM `pegawai` 
-                WHERE is_active = 1 AND (unit_tugas IS NULL OR TRIM(unit_tugas) = '' OR TRIM(unit_tugas) = 'Umum / Yayasan')
-            ");
-        } else {
-            $pegawaiUnit = self::db()->findAll("
-                SELECT id FROM `pegawai` 
-                WHERE is_active = 1 AND TRIM(unit_tugas) = ?
-            ", [$unitTugas]);
-        }
+        // Ambil daftar pegawai yang ditugaskan pada unit tersebut di Penugasan Pegawai aktif
+        $pegawaiUnit = self::db()->findAll("
+            SELECT DISTINCT p.id
+            FROM `pegawai` p
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            WHERE p.is_active = 1 AND UPPER(TRIM(mu.nama)) = UPPER(?)
+        ", [$unitTugas]);
 
         $affected = 0;
         foreach ($pegawaiUnit as $p) {
@@ -1809,17 +1841,14 @@ class AbsenPegawaiModel
         $unitTugas = trim($unitTugas);
         self::db()->query("DELETE FROM `absen_pegawai_lokasi_unit` WHERE `unit_tugas` = ?", [$unitTugas]);
 
-        if ($unitTugas === 'Umum / Yayasan') {
-            $pegawaiUnit = self::db()->findAll("
-                SELECT id FROM `pegawai` 
-                WHERE is_active = 1 AND (unit_tugas IS NULL OR TRIM(unit_tugas) = '' OR TRIM(unit_tugas) = 'Umum / Yayasan')
-            ");
-        } else {
-            $pegawaiUnit = self::db()->findAll("
-                SELECT id FROM `pegawai` 
-                WHERE is_active = 1 AND TRIM(unit_tugas) = ?
-            ", [$unitTugas]);
-        }
+        $pegawaiUnit = self::db()->findAll("
+            SELECT DISTINCT p.id
+            FROM `pegawai` p
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            WHERE p.is_active = 1 AND UPPER(TRIM(mu.nama)) = UPPER(?)
+        ", [$unitTugas]);
 
         $cnt = 0;
         foreach ($pegawaiUnit as $p) {
@@ -2237,7 +2266,7 @@ class AbsenPegawaiModel
         $where = ["p.is_active = 1"];
         $params = [];
 
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCondPeg = self::getUnitFilterSql($unitColExpr, $params, $filters['unit_tugas'] ?? null);
         if ($uCondPeg !== '1=1') {
             $where[] = "({$uCondPeg})";
@@ -2248,7 +2277,8 @@ class AbsenPegawaiModel
 
         if (!empty($filters['search'])) {
             $term = '%' . trim($filters['search']) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR l.nama_kantor LIKE ?)";
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR mj.nama LIKE ? OR l.nama_kantor LIKE ?)";
+            $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
@@ -2261,8 +2291,10 @@ class AbsenPegawaiModel
         $rows = self::db()->findAll("
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas,
-                p.jabatan, p.jenis_pegawai, p.status_pegawai, p.status_kerja,
+                {$unitColExpr} as unit_tugas,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
+                mj.kategori as jabatan_kategori,
+                p.jenis_pegawai, p.status_pegawai, p.status_kerja,
                 l.mode_lokasi as peg_mode,
                 l.nama_kantor as peg_kantor,
                 l.latitude as peg_lat,
@@ -2288,10 +2320,12 @@ class AbsenPegawaiModel
                 apl.keterangan as today_keterangan,
                 apl.jarak_masuk_meter as today_jarak
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
-            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
+            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = {$unitColExpr}
             LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = ?
             WHERE {$whereSql}
             GROUP BY p.id
@@ -2406,23 +2440,121 @@ class AbsenPegawaiModel
             ];
         }
 
-        $list = self::getAllPegawaiLokasi([]);
-        foreach ($list as $item) {
-            if ((int)$item['id'] === $pegawaiId) {
-                return [
-                    'nama_kantor' => $item['nama_kantor_efektif'],
-                    'latitude' => (float)$item['latitude_efektif'],
-                    'longitude' => (float)$item['longitude_efektif'],
-                    'radius_meter' => (int)$item['radius_meter'],
-                    'mode' => $item['mode_efektif'],
-                    'source_label' => $item['status_lokasi_label'],
-                    'is_custom_jam_kerja' => (bool)($item['is_custom_jam_kerja'] ?? false),
-                    'jam_kerja_label' => $item['jam_kerja_label'] ?? 'Global (Semua)',
-                    'jam_masuk_mulai' => $item['jam_masuk_mulai_efektif'] ?? $globalJam['jam_masuk_mulai'],
-                    'jam_masuk_batas' => $item['jam_masuk_batas_efektif'] ?? $globalJam['jam_masuk_batas'],
-                    'jam_pulang_mulai' => $item['jam_pulang_mulai_efektif'] ?? $globalJam['jam_pulang_mulai'],
+        // Query langsung 1 pegawai: prioritaskan unit dari Penugasan Pegawai aktif, fallback ke p.unit_tugas
+        $r = self::db()->find("
+            SELECT 
+                p.id,
+                COALESCE(
+                    (
+                        SELECT (mu.nama COLLATE utf8mb4_unicode_ci)
+                        FROM `pegawai_penugasan` pp
+                        INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                        INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                        WHERE pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                        ORDER BY pp.id DESC
+                        LIMIT 1
+                    ),
+                    NULLIF(TRIM(p.unit_tugas), ''),
+                    'Yayasan'
+                ) AS unit_tugas_efektif,
+                l.mode_lokasi as peg_mode,
+                l.nama_kantor as peg_kantor,
+                l.latitude as peg_lat,
+                l.longitude as peg_lng,
+                l.tanggal_mulai as peg_tgl_mulai,
+                l.tanggal_selesai as peg_tgl_selesai,
+                l.hari_aktif as peg_hari_aktif,
+                l.jam_masuk_mulai as peg_jam_masuk_mulai,
+                l.jam_masuk_batas as peg_jam_masuk_batas,
+                l.jam_pulang_mulai as peg_jam_pulang_mulai
+            FROM `pegawai` p
+            LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
+            WHERE p.id = ?
+            LIMIT 1
+        ", [$pegawaiId]);
+
+        if ($r) {
+            $unitEfektif = trim((string)($r['unit_tugas_efektif'] ?? ''));
+            $unitRow = $unitEfektif !== ''
+                ? self::db()->find("SELECT * FROM `absen_pegawai_lokasi_unit` WHERE `unit_tugas` = ? LIMIT 1", [$unitEfektif])
+                : null;
+            $r['unit_is_custom'] = $unitRow ? (int)($unitRow['is_custom'] ?? 0) : 0;
+            $r['unit_kantor'] = $unitRow['nama_kantor'] ?? null;
+            $r['unit_lat'] = $unitRow['latitude'] ?? null;
+            $r['unit_lng'] = $unitRow['longitude'] ?? null;
+            $r['unit_jam_masuk_mulai'] = $unitRow['jam_masuk_mulai'] ?? null;
+            $r['unit_jam_masuk_batas'] = $unitRow['jam_masuk_batas'] ?? null;
+            $r['unit_jam_pulang_mulai'] = $unitRow['jam_pulang_mulai'] ?? null;
+
+            $schedInfo = ['is_active_today' => false, 'schedule_status' => 'none'];
+            $isCustomActiveToday = false;
+            if (($r['peg_mode'] ?? '') === 'custom' && !empty($r['peg_kantor'])) {
+                $schedInfo = self::evaluateCustomSchedule(
+                    $r['peg_tgl_mulai'] ?? null,
+                    $r['peg_tgl_selesai'] ?? null,
+                    $r['peg_hari_aktif'] ?? null
+                );
+                $isCustomActiveToday = $schedInfo['is_active_today'];
+            }
+
+            if (($r['peg_mode'] ?? '') === 'custom' && !empty($r['peg_kantor']) && $isCustomActiveToday) {
+                $statusLokasi = ($schedInfo['schedule_status'] === 'aktif_sekarang')
+                    ? 'Custom Terjadwal (Aktif)'
+                    : 'Custom Pegawai';
+                $modeKey = 'custom';
+                $namaKantor = $r['peg_kantor'];
+                $lat = (float)$r['peg_lat'];
+                $lng = (float)$r['peg_lng'];
+            } elseif ((int)($r['unit_is_custom'] ?? 0) === 1 && !empty($r['unit_kantor'])) {
+                $statusLokasi = 'Custom Unit';
+                $modeKey = 'unit';
+                $namaKantor = $r['unit_kantor'];
+                $lat = (float)$r['unit_lat'];
+                $lng = (float)$r['unit_lng'];
+            } elseif (($r['peg_mode'] ?? '') === 'unit' && !empty($r['peg_kantor'])) {
+                $statusLokasi = 'Custom Unit';
+                $modeKey = 'unit';
+                $namaKantor = $r['peg_kantor'];
+                $lat = (float)$r['peg_lat'];
+                $lng = (float)$r['peg_lng'];
+            } else {
+                $statusLokasi = 'Lokasi Semula (Default)';
+                $modeKey = 'default';
+                $namaKantor = $global['nama_kantor_default'];
+                $lat = (float)$global['latitude_default'];
+                $lng = (float)$global['longitude_default'];
+            }
+
+            $dailyRows = self::db()->findAll(
+                "SELECT hari_ke, jam_masuk_mulai, jam_masuk_batas, jam_pulang_mulai FROM `absen_pegawai_jam_harian` WHERE `pegawai_id` = ?",
+                [$pegawaiId]
+            );
+            $dailyMap = [];
+            foreach ($dailyRows as $dr) {
+                $dailyMap[(int)$dr['hari_ke']] = [
+                    'jam_masuk_mulai'  => $dr['jam_masuk_mulai'] ? substr((string)$dr['jam_masuk_mulai'], 0, 5) : '',
+                    'jam_masuk_batas'  => substr((string)$dr['jam_masuk_batas'], 0, 5),
+                    'jam_pulang_mulai' => $dr['jam_pulang_mulai'] ? substr((string)$dr['jam_pulang_mulai'], 0, 5) : '',
+                    'raw_masuk_mulai'  => $dr['jam_masuk_mulai'],
+                    'raw_masuk_batas'  => $dr['jam_masuk_batas'],
+                    'raw_pulang_mulai' => $dr['jam_pulang_mulai'],
                 ];
             }
+            $resolvedJam = self::resolvePegawaiJamForDate($r, $dailyMap, $global);
+
+            return [
+                'nama_kantor' => $namaKantor,
+                'latitude' => $lat,
+                'longitude' => $lng,
+                'radius_meter' => (int)$global['radius_meter'],
+                'mode' => $modeKey,
+                'source_label' => $statusLokasi,
+                'is_custom_jam_kerja' => (bool)($resolvedJam['is_custom_jam_kerja'] || !empty($dailyMap)),
+                'jam_kerja_label' => $resolvedJam['jam_kerja_label'] ?? 'Global (Semua)',
+                'jam_masuk_mulai' => $resolvedJam['jam_masuk_mulai'] ?? $globalJam['jam_masuk_mulai'],
+                'jam_masuk_batas' => $resolvedJam['jam_masuk_batas'] ?? $globalJam['jam_masuk_batas'],
+                'jam_pulang_mulai' => $resolvedJam['jam_pulang_mulai'] ?? $globalJam['jam_pulang_mulai'],
+            ];
         }
 
         return [
@@ -2895,7 +3027,7 @@ class AbsenPegawaiModel
         $where = ["p.is_active = 1"];
         $params = [$targetDate];
 
-        $unitColExpr = "COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')";
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
         $uCondRekap = self::getUnitFilterSql($unitColExpr, $params, $filters['unit_tugas'] ?? null);
         if ($uCondRekap !== '1=1') {
             $where[] = "({$uCondRekap})";
@@ -2905,8 +3037,9 @@ class AbsenPegawaiModel
         }
 
         if (!empty($filters['search'])) {
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ?)";
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR p.jabatan LIKE ? OR mj.nama LIKE ?)";
             $term = '%' . trim($filters['search']) . '%';
+            $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
@@ -2928,8 +3061,8 @@ class AbsenPegawaiModel
         $rows = self::db()->findAll("
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
-                COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas,
-                p.jabatan,
+                {$unitColExpr} as unit_tugas,
+                COALESCE(NULLIF(TRIM(mj.nama COLLATE utf8mb4_unicode_ci), ''), p.jabatan) as jabatan,
                 apl.id as log_id,
                 apl.tanggal,
                 apl.jam_masuk,
@@ -2960,10 +3093,12 @@ class AbsenPegawaiModel
                 u.jam_masuk_batas as unit_jam_masuk_batas,
                 u.jam_pulang_mulai as unit_jam_pulang_mulai
             FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
-            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
+            LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = {$unitColExpr}
             LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = ?
             WHERE {$whereSql}
             GROUP BY p.id
@@ -3003,14 +3138,21 @@ class AbsenPegawaiModel
         }
         unset($r);
 
-        // Hitung statistik untuk tanggal terpilih (respects jenjang & personal restriction)
+        // Hitung statistik untuk tanggal terpilih (berdasarkan Penugasan Pegawai aktif & filter unit)
         $statsParams = [$targetDate];
-        $statsUCond = Auth::unitSqlCondition('p.unit_tugas', $statsParams) . ' AND (' . Auth::personalPegawaiSqlCondition('p.id', $statsParams) . ')';
+        $statsUnitCond = self::getUnitFilterSql($unitColExpr, $statsParams, $filters['unit_tugas'] ?? null);
+        $statsPersonalCond = (class_exists('Auth') && Auth::isPersonalScope())
+            ? Auth::personalPegawaiSqlCondition('p.id', $statsParams)
+            : '1=1';
         $allStatsRows = self::db()->findAll("
             SELECT p.id, apl.status, apl.jam_masuk, apl.jam_pulang
             FROM `pegawai` p
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
             LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = ?
-            WHERE p.is_active = 1 AND ({$statsUCond})
+            WHERE p.is_active = 1 AND ({$statsUnitCond}) AND ({$statsPersonalCond})
+            GROUP BY p.id
         ", $statsParams);
 
         $totalPegawai = count($allStatsRows);
@@ -3063,19 +3205,25 @@ class AbsenPegawaiModel
     }
 
     /**
-     * Ambil unit tugas efektif seorang pegawai
+     * Ambil unit tugas efektif seorang pegawai (prioritas dari Penugasan Pegawai aktif)
      */
     public static function getPegawaiUnit(int $pegawaiId): ?string
     {
         self::init();
         $row = self::db()->find("
-            SELECT COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan') as unit_tugas
-            FROM `pegawai` p
-            LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id
-            LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
-            WHERE p.id = ? LIMIT 1
+            SELECT (mu.nama COLLATE utf8mb4_unicode_ci) as unit_tugas
+            FROM `pegawai_penugasan` pp
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            WHERE pp.pegawai_id = ? AND pp.status = 'Aktif'
+            ORDER BY pp.id DESC
+            LIMIT 1
         ", [$pegawaiId]);
-        return $row['unit_tugas'] ?? null;
+        if (!empty($row['unit_tugas'])) {
+            return $row['unit_tugas'];
+        }
+        $fallback = self::db()->find("SELECT NULLIF(TRIM(unit_tugas), '') as unit_tugas FROM `pegawai` WHERE id = ? LIMIT 1", [$pegawaiId]);
+        return $fallback['unit_tugas'] ?? null;
     }
 
     /**

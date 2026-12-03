@@ -2900,7 +2900,14 @@ foreach (($allPegawaiDropdown ?? []) as $pg) {
     $pgUnit = trim((string)($pg['unit_tugas'] ?? '')) ?: 'Yayasan';
     $pgJab = trim((string)($pg['jabatan'] ?? ''));
     $pgJenis = trim((string)($pg['jenis_pegawai'] ?? ''));
-    $isG = (strcasecmp($pgJenis, 'Guru') === 0) || (stripos($pgJab, 'guru') !== false) || (stripos($pgJab, 'wali kelas') !== false);
+    $pgKat = strtolower(trim((string)($pg['jabatan_kategori'] ?? '')));
+    if ($pgKat === 'guru') {
+        $isG = true;
+    } elseif ($pgKat === 'support_system') {
+        $isG = false;
+    } else {
+        $isG = (strcasecmp($pgJenis, 'Guru') === 0) || (stripos($pgJab, 'guru') !== false) || (stripos($pgJab, 'wali kelas') !== false);
+    }
     $pgNama = trim((string)($pg['nama'] ?? '')) . (!empty($pg['gelar']) ? ', ' . $pg['gelar'] : '');
     $pegawaiForUrutan[] = [
         'id'         => (int)$pg['id'],
