@@ -58,8 +58,13 @@ $noRek = trim((string)($p['no_rekening'] ?? ''));
         <!-- Ringkasan Status SK & Rekening BSI -->
         <div class="px-6 py-4 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs border-t border-slate-100">
             <div class="bg-white rounded-xl p-3 border border-slate-200/70">
-                <div class="text-[10px] font-bold uppercase text-slate-400">Status Kepegawaian</div>
-                <div class="font-extrabold text-slate-800 mt-0.5"><?= e($p['status_pegawai'] ?? ($p['status_kerja'] ?? 'Aktif')) ?></div>
+                <div class="text-[10px] font-bold uppercase text-slate-400">Status &amp; Golongan</div>
+                <div class="font-extrabold text-slate-800 mt-0.5">
+                    <?= e($p['status_pegawai'] ?? ($p['status_kerja'] ?? 'Aktif')) ?>
+                    <?php if (!empty($p['golongan'])): ?>
+                        <span class="ml-1 px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-bold">Gol. <?= e($p['golongan']) ?></span>
+                    <?php endif; ?>
+                </div>
                 <?php if (!empty($activePenugasan['no_sk'])): ?>
                     <div class="text-[10.5px] text-slate-500 font-mono truncate mt-0.5">SK: <?= e($activePenugasan['no_sk']) ?></div>
                 <?php endif; ?>

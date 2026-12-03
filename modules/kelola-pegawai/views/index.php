@@ -1,4 +1,4 @@
-﻿<?php 
+<?php 
 $isKeluar = !empty($isPegawaiKeluarView);
 $currentBaseUrl = $isKeluar ? 'kelola-pegawai/keluar' : 'kelola-pegawai';
 ?>
@@ -114,12 +114,24 @@ $currentBaseUrl = $isKeluar ? 'kelola-pegawai/keluar' : 'kelola-pegawai';
             </select>
         </div>
 
+        <?php if (!empty($golonganList)): ?>
+        <!-- Golongan Dropdown -->
+        <div class="w-full sm:w-auto min-w-[160px]">
+            <select name="golongan" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 outline-none focus:border-primary-500 focus:bg-white transition-colors text-sm font-medium">
+                <option value="">Semua Golongan</option>
+                <?php foreach ($golonganList as $gol): ?>
+                    <option value="<?= e($gol['nama']) ?>" <?= ($filterGolongan ?? '') === $gol['nama'] ? 'selected' : '' ?>><?= e($gol['nama']) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <?php endif; ?>
+
         <!-- Button Filter & Reset -->
         <div class="flex items-center gap-2">
             <button type="submit" class="px-5 py-2.5 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl shadow-sm focus:outline-none transition-all duration-200 text-sm">
                 Filter
             </button>
-            <?php if ($search || $filterUnit || $filterJabatan || !empty($filterStatusPegawai)): ?>
+            <?php if ($search || $filterUnit || $filterJabatan || !empty($filterStatusPegawai) || !empty($filterGolongan)): ?>
                 <a href="<?= url($currentBaseUrl) ?>" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition-all duration-200 text-sm text-center" title="Reset Filter">
                     Reset
                 </a>
@@ -229,6 +241,13 @@ $currentBaseUrl = $isKeluar ? 'kelola-pegawai/keluar' : 'kelola-pegawai';
                         <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold border <?= $badgeClass ?>">
                             <?= e(ucfirst($sp)) ?>
                         </span>
+                        <?php if (!empty($p['golongan'])): ?>
+                            <div class="mt-1">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                                    Gol. <?= e($p['golongan']) ?>
+                                </span>
+                            </div>
+                        <?php endif; ?>
                     </td>
                     <td class="px-6 py-4 text-slate-600">
                         <div class="font-semibold text-slate-800"><?= $masaKerja ?></div>

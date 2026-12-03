@@ -289,10 +289,17 @@ class SettingsController
             $db->getConnection()->exec("CREATE TABLE IF NOT EXISTS `master_jabatan` (`id` INT AUTO_INCREMENT PRIMARY KEY, `nama` VARCHAR(100) NOT NULL, `kategori` VARCHAR(50) NOT NULL DEFAULT 'support_system', `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP)");
         }
         
+        try {
+            $db->find("SELECT 1 FROM master_golongan LIMIT 1");
+        } catch (Exception $e) {
+            $db->getConnection()->exec("CREATE TABLE IF NOT EXISTS `master_golongan` (`id` INT AUTO_INCREMENT PRIMARY KEY, `nama` VARCHAR(100) NOT NULL, `keterangan` VARCHAR(255) DEFAULT NULL, `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP)");
+        }
+        
         $unit_tugas = $db->findAll("SELECT * FROM master_unit_tugas ORDER BY nama ASC");
         $jabatan = $db->findAll("SELECT * FROM master_jabatan ORDER BY nama ASC");
         $status_kerja = $db->findAll("SELECT * FROM master_status_kerja ORDER BY nama ASC");
         $jenis_pegawai = $db->findAll("SELECT * FROM master_jenis_pegawai ORDER BY nama ASC");
+        $golongan = $db->findAll("SELECT * FROM master_golongan ORDER BY nama ASC");
 
         ob_start();
         include MODULES_PATH . '/pengaturan-sistem/views/master-pegawai.php';
@@ -509,6 +516,57 @@ class SettingsController
         $db = Database::getInstance();
         $db->delete('master_jenis_pegawai', 'id = ?', [$id]);
         $_SESSION['flash_success'] = 'Jenis Pegawai berhasil dihapus.';
+        header('Location: ' . url('pengaturan-sistem/master-pegawai'));
+        exit;
+    }
+
+    /**
+     * Store Golongan Pegawai
+     */
+    public static function storeGolongan(): void
+    {
+        if (!CSRF::validate()) {
+            $_SESSION['flash_error'] = 'Token tidak valid.';
+            header('Location: ' . url('pengaturan-sistem/master-pegawai'));
+            exit;
+        }
+
+        $nama = trim($_POST['nama'] ?? '');
+        $keterangan = trim($_POST['keterangan'] ?? '');
+        if ($nama === '') {
+            $_SESSION['flash_error'] = 'Nama Golongan wajib diisi.';
+            header('Location: ' . url('pengaturan-sistem/master-pegawai'));
+            exit;
+        }
+
+        $db = Database::getInstance();
+        try {
+            $db->getConnection()->exec("CREATE TABLE IF NOT EXISTS `master_golongan` (`id` INT AUTO_INCREMENT PRIMARY KEY, `nama` VARCHAR(100) NOT NULL, `keterangan` VARCHAR(255) DEFAULT NULL, `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP)");
+        } catch (Throwable $e) {}
+
+        $db->insert('master_golongan', [
+            'nama'       => $nama,
+            'keterangan' => $keterangan !== '' ? $keterangan : null,
+        ]);
+        $_SESSION['flash_success'] = 'Golongan pegawai berhasil ditambahkan.';
+        header('Location: ' . url('pengaturan-sistem/master-pegawai'));
+        exit;
+    }
+
+    /**
+     * Delete Golongan Pegawai
+     */
+    public static function deleteGolongan(int $id): void
+    {
+        if (!CSRF::validate()) {
+            $_SESSION['flash_error'] = 'Token tidak valid.';
+            header('Location: ' . url('pengaturan-sistem/master-pegawai'));
+            exit;
+        }
+
+        $db = Database::getInstance();
+        $db->delete('master_golongan', 'id = ?', [$id]);
+        $_SESSION['flash_success'] = 'Golongan pegawai berhasil dihapus.';
         header('Location: ' . url('pengaturan-sistem/master-pegawai'));
         exit;
     }

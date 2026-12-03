@@ -11,6 +11,7 @@ $curStatusPegawai = old('status_pegawai', $pegawai['status_pegawai'] ?? ($pegawa
 $curUnitTugas = old('unit_tugas', $penugasanUnit ?: ($pegawai['unit_tugas'] ?? ''));
 $curJabatan = old('jabatan', $penugasanJabatan ?: ($pegawai['jabatan'] ?? ''));
 $curJenisPegawai = old('jenis_pegawai', $pegawai['jenis_pegawai'] ?? '');
+$curGolongan = old('golongan', $pegawai['golongan'] ?? '');
 $curStatusDapodik = old('status_dapodik', $pegawai['status_dapodik'] ?? '');
 $tglMasuk = old('tanggal_masuk', $pegawai['tanggal_masuk'] ?? ($pegawai['tmt'] ?? ''));
 $isPersonalReadonly = class_exists('Auth') && Auth::isPersonalScope();
@@ -359,6 +360,32 @@ if (!empty($tglMasuk)) {
                                 <option value="<?= e($jn) ?>" <?= $curJenisPegawai === $jn ? 'selected' : '' ?>><?= e($jn) ?></option>
                             <?php endforeach; ?>
                         </select>
+                    </div>
+
+                    <!-- Golongan -->
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Golongan</label>
+                        <select name="golongan" <?= $kepegAttr ?> class="<?= $kepegClass ?>">
+                            <option value="">-- Pilih Golongan --</option>
+                            <?php
+                            $golMatched = ($curGolongan === '');
+                            foreach (($golonganList ?? []) as $gol):
+                                $golNama = (string)($gol['nama'] ?? '');
+                                $golKet = trim((string)($gol['keterangan'] ?? ''));
+                                $sel = ($curGolongan === $golNama);
+                                if ($sel) $golMatched = true;
+                            ?>
+                                <option value="<?= e($golNama) ?>" <?= $sel ? 'selected' : '' ?>>
+                                    <?= e($golNama) ?><?= $golKet !== '' ? ' — ' . e($golKet) : '' ?>
+                                </option>
+                            <?php endforeach; ?>
+                            <?php if (!$golMatched && $curGolongan !== ''): ?>
+                                <option value="<?= e($curGolongan) ?>" selected><?= e($curGolongan) ?></option>
+                            <?php endif; ?>
+                        </select>
+                        <?php if (empty($golonganList) && !$isPersonalReadonly): ?>
+                            <p class="text-[11px] text-slate-400 mt-1">Tambahkan daftar golongan di <a href="<?= url('pengaturan-sistem/master-pegawai') ?>" class="text-primary-600 underline font-semibold" target="_blank">Referensi Pegawai</a>.</p>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Status Dapodik -->

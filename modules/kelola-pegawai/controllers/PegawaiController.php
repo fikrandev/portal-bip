@@ -37,6 +37,16 @@ class PegawaiController
                     $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `nama_bank` VARCHAR(100) NOT NULL DEFAULT 'BSI (Bank Syariah Indonesia)'");
                 }
             }
+            if (!in_array('golongan', $cols, true)) {
+                try {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `golongan` VARCHAR(100) NULL DEFAULT NULL AFTER `jenis_pegawai`");
+                } catch (Throwable $e3) {
+                    $pdo->exec("ALTER TABLE `pegawai` ADD COLUMN `golongan` VARCHAR(100) NULL DEFAULT NULL");
+                }
+            }
+            try {
+                $pdo->exec("CREATE TABLE IF NOT EXISTS `master_golongan` (`id` INT AUTO_INCREMENT PRIMARY KEY, `nama` VARCHAR(100) NOT NULL, `keterangan` VARCHAR(255) DEFAULT NULL, `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP)");
+            } catch (Throwable $e4) {}
         } catch (Throwable $e) {}
     }
 
@@ -643,6 +653,7 @@ class PegawaiController
         $filterUnit = trim($_GET['unit_tugas'] ?? '');
         $filterJabatan = trim($_GET['jabatan'] ?? '');
         $filterStatusPegawai = trim($_GET['status_pegawai'] ?? '');
+        $filterGolongan = trim($_GET['golongan'] ?? '');
         
         try {
             $where = '1=1';
@@ -676,9 +687,13 @@ class PegawaiController
                 $params[] = $filterStatusPegawai;
                 $params[] = $filterStatusPegawai;
             }
+            if ($filterGolongan) {
+                $where .= " AND golongan = ?";
+                $params[] = $filterGolongan;
+            }
             
             $total = $db->find("SELECT COUNT(1) as total FROM pegawai WHERE {$where}", $params)['total'] ?? 0;
-            $pegawai = $db->findAll("SELECT id, foto, niy, nik, npwp, no_rekening, nama_bank, email, no_wa, nama, gelar, jenis_kelamin, status_nikah, tempat_lahir, tanggal_lahir, nama_ibu, unit_tugas, jabatan, status_kerja, status_pegawai, jenis_pegawai, status_dapodik, tanggal_masuk, tmt, is_active FROM pegawai WHERE {$where} ORDER BY nama ASC LIMIT {$limit} OFFSET {$offset}", $params);
+            $pegawai = $db->findAll("SELECT id, foto, niy, nik, npwp, no_rekening, nama_bank, email, no_wa, nama, gelar, jenis_kelamin, status_nikah, tempat_lahir, tanggal_lahir, nama_ibu, unit_tugas, jabatan, status_kerja, status_pegawai, jenis_pegawai, golongan, status_dapodik, tanggal_masuk, tmt, is_active FROM pegawai WHERE {$where} ORDER BY nama ASC LIMIT {$limit} OFFSET {$offset}", $params);
             
             // Fast lookup from master tables with fallback to distinct scan (restricted by allowed jenjang)
             $utParams = [];
@@ -692,6 +707,15 @@ class PegawaiController
             $jabatanList = $db->findAll("SELECT nama AS jabatan FROM master_jabatan ORDER BY nama ASC");
             if (empty($jabatanList)) {
                 $jabatanList = $db->findAll("SELECT DISTINCT jabatan FROM pegawai WHERE jabatan IS NOT NULL AND jabatan != '' ORDER BY jabatan ASC");
+            }
+            $golonganList = [];
+            try {
+                $golonganList = $db->findAll("SELECT nama, keterangan FROM master_golongan ORDER BY nama ASC");
+            } catch (Throwable $eg) {}
+            if (empty($golonganList)) {
+                try {
+                    $golonganList = $db->findAll("SELECT DISTINCT golongan AS nama, NULL AS keterangan FROM pegawai WHERE golongan IS NOT NULL AND golongan != '' ORDER BY golongan ASC");
+                } catch (Throwable $eg2) {}
             }
             
         } catch (Exception $e) {
@@ -834,12 +858,14 @@ class PegawaiController
     public static function create(): void
     {
         $db = Database::getInstance();
+        self::ensureRekeningColumns();
         $uParams = [];
         $uCond = Auth::unitSqlCondition('nama', $uParams);
         $unitList = $db->findAll("SELECT DISTINCT nama FROM master_unit_tugas WHERE {$uCond} ORDER BY nama ASC", $uParams);
         $jabatanList = $db->findAll("SELECT DISTINCT nama FROM master_jabatan ORDER BY nama ASC");
         $statusKerjaList = $db->findAll("SELECT DISTINCT nama FROM master_status_kerja ORDER BY nama ASC");
         $jenisPegawaiList = $db->findAll("SELECT DISTINCT nama FROM master_jenis_pegawai ORDER BY nama ASC");
+        $golonganList = $db->findAll("SELECT nama, keterangan FROM master_golongan ORDER BY nama ASC");
 
         $pageTitle = 'Tambah Data Pegawai';
         $breadcrumbs = [['label' => 'Kelola Pegawai', 'url' => url('kelola-pegawai')], ['label' => 'Tambah Pegawai']];
@@ -902,6 +928,7 @@ class PegawaiController
                 'status_kerja' => trim($_POST['status_pegawai'] ?? ($_POST['status_kerja'] ?? 'Tetap')),
                 'status_pegawai' => trim($_POST['status_pegawai'] ?? ($_POST['status_kerja'] ?? 'Tetap')),
                 'jenis_pegawai' => trim($_POST['jenis_pegawai'] ?? ''),
+                'golongan' => trim($_POST['golongan'] ?? ''),
                 'status_dapodik' => trim($_POST['status_dapodik'] ?? ''),
                 'tanggal_masuk' => !empty($_POST['tanggal_masuk']) ? $_POST['tanggal_masuk'] : (!empty($_POST['tmt']) ? $_POST['tmt'] : null),
                 'tmt' => !empty($_POST['tanggal_masuk']) ? $_POST['tanggal_masuk'] : (!empty($_POST['tmt']) ? $_POST['tmt'] : null),
@@ -1021,6 +1048,7 @@ class PegawaiController
         $jabatanList = $db->findAll("SELECT DISTINCT nama FROM master_jabatan ORDER BY nama ASC");
         $statusKerjaList = $db->findAll("SELECT DISTINCT nama FROM master_status_kerja ORDER BY nama ASC");
         $jenisPegawaiList = $db->findAll("SELECT DISTINCT nama FROM master_jenis_pegawai ORDER BY nama ASC");
+        $golonganList = $db->findAll("SELECT nama, keterangan FROM master_golongan ORDER BY nama ASC");
 
         $pageTitle = 'Edit Data Pegawai';
         $breadcrumbs = [['label' => 'Kelola Pegawai', 'url' => url('kelola-pegawai')], ['label' => 'Edit Pegawai']];
@@ -1121,6 +1149,7 @@ class PegawaiController
                     $updateData['status_kerja'] = $st;
                 }
                 if (isset($_POST['jenis_pegawai'])) $updateData['jenis_pegawai'] = trim($_POST['jenis_pegawai']);
+                if (isset($_POST['golongan'])) $updateData['golongan'] = trim($_POST['golongan']);
                 if (isset($_POST['status_dapodik'])) $updateData['status_dapodik'] = trim($_POST['status_dapodik']);
                 if (isset($_POST['tanggal_masuk'])) {
                     $tglMasuk = !empty($_POST['tanggal_masuk']) ? $_POST['tanggal_masuk'] : null;
@@ -2711,6 +2740,7 @@ class PegawaiController
             'Jabatan',
             'Status Kerja',
             'Jenis Pegawai',
+            'Golongan',
             'Status Dapodik',
             'Tanggal Masuk Kerja',
             'Masa Kerja',
@@ -2761,6 +2791,7 @@ class PegawaiController
                 'jabatan' => $p['jabatan'] ?? '',
                 'status_kerja' => $p['status_kerja'] ?? ($p['status_pegawai'] ?? 'Tetap'),
                 'jenis_pegawai' => $p['jenis_pegawai'] ?? '',
+                'golongan' => $p['golongan'] ?? '',
                 'status_dapodik' => $p['status_dapodik'] ?? '',
                 'tanggal_masuk' => $tglMasuk,
                 'masa_kerja' => $masaKerja,

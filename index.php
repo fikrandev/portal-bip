@@ -1096,6 +1096,8 @@ $router->post('/pengaturan-sistem/master-pegawai/status-kerja/store', [SettingsC
 $router->post('/pengaturan-sistem/master-pegawai/status-kerja/delete/{id}', [SettingsController::class, 'deleteStatusKerja'], [Middleware::permissionRequired('settings.master.update')]);
 $router->post('/pengaturan-sistem/master-pegawai/jenis-pegawai/store', [SettingsController::class, 'storeJenisPegawai'], [Middleware::permissionRequired('settings.master.update')]);
 $router->post('/pengaturan-sistem/master-pegawai/jenis-pegawai/delete/{id}', [SettingsController::class, 'deleteJenisPegawai'], [Middleware::permissionRequired('settings.master.update')]);
+$router->post('/pengaturan-sistem/master-pegawai/golongan/store', [SettingsController::class, 'storeGolongan'], [Middleware::permissionRequired('settings.master.update')]);
+$router->post('/pengaturan-sistem/master-pegawai/golongan/delete/{id}', [SettingsController::class, 'deleteGolongan'], [Middleware::permissionRequired('settings.master.update')]);
 
 $router->get('/pengaturan-sistem/master-pembelajaran', [SettingsController::class, 'masterPembelajaran'], [Middleware::permissionRequired('settings.master.view')]);
 $router->post('/pengaturan-sistem/master-pembelajaran/store', [SettingsController::class, 'storeMataPelajaran'], [Middleware::permissionRequired('settings.master.update')]);

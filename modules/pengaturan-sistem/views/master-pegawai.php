@@ -196,4 +196,55 @@
         </div>
 
     </div>
+
+    <!-- Golongan Pegawai Section -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl border border-primary-100/60 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-6 py-5 border-b border-primary-50 bg-primary-50/30 flex justify-between items-center">
+                <div>
+                    <h2 class="text-lg font-bold text-primary-900">Golongan Pegawai</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">Referensi golongan / kepangkatan untuk data kepegawaian</p>
+                </div>
+                <div class="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center text-primary-600 font-bold text-xs">
+                    <?= count($golongan ?? []) ?>
+                </div>
+            </div>
+
+            <div class="p-6 border-b border-slate-100 bg-slate-50/40">
+                <form action="<?= url('pengaturan-sistem/master-pegawai/golongan/store') ?>" method="POST" class="flex flex-col sm:flex-row gap-2.5">
+                    <?= CSRF::field() ?>
+                    <input type="text" name="nama" placeholder="Nama Golongan (misal: I/a, III/b, Grade A)..." required class="flex-1 px-4 py-2 bg-white border border-slate-300 rounded-[10px] text-slate-900 focus:border-primary-500 transition-colors text-sm">
+                    <input type="text" name="keterangan" placeholder="Keterangan (opsional)..." class="sm:w-44 px-3 py-2 bg-white border border-slate-300 rounded-[10px] text-slate-900 focus:border-primary-500 transition-colors text-sm">
+                    <button type="submit" class="px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-[10px] transition-colors text-sm whitespace-nowrap shadow-sm">Tambah</button>
+                </form>
+            </div>
+
+            <div class="flex-1 overflow-y-auto max-h-[400px]">
+                <?php if (empty($golongan)): ?>
+                    <div class="p-8 text-center text-slate-400">
+                        <p class="text-sm">Belum ada data Golongan Pegawai.</p>
+                    </div>
+                <?php else: ?>
+                    <ul class="divide-y divide-slate-100">
+                        <?php foreach ($golongan as $gol): ?>
+                            <li class="flex items-center justify-between px-6 py-3 hover:bg-primary-50/30 transition-colors group">
+                                <div class="min-w-0 pr-2">
+                                    <span class="text-sm font-semibold text-slate-800"><?= e($gol['nama']) ?></span>
+                                    <?php if (!empty($gol['keterangan'])): ?>
+                                        <span class="ml-2 text-xs text-slate-500">— <?= e($gol['keterangan']) ?></span>
+                                    <?php endif; ?>
+                                </div>
+                                <form action="<?= url('pengaturan-sistem/master-pegawai/golongan/delete/' . $gol['id']) ?>" method="POST" class="inline" onsubmit="AppNotif.confirm(event, this, 'Konfirmasi Tindakan', 'Hapus Golongan ini?');">
+                                    <?= CSRF::field() ?>
+                                    <button type="submit" class="text-rose-400 hover:text-rose-600 p-1 opacity-0 group-hover:opacity-100 transition-opacity" title="Hapus">
+                                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
+                                    </button>
+                                </form>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
 </div>

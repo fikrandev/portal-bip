@@ -1,4 +1,4 @@
-﻿<?php 
+<?php 
 /** 
  * Create Pegawai Form - Modern Responsive Layout
  * Portal BIP - Bina Insan Palu
@@ -215,6 +215,25 @@
                             <option value="<?= e($jn) ?>" <?= old('jenis_pegawai') === $jn ? 'selected' : '' ?>><?= e($jn) ?></option>
                         <?php endforeach; ?>
                     </select>
+                </div>
+
+                <!-- Golongan -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Golongan</label>
+                    <select name="golongan" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-sm font-medium focus:bg-white focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20 transition-all">
+                        <option value="">-- Pilih Golongan --</option>
+                        <?php foreach (($golonganList ?? []) as $gol):
+                            $golNama = (string)($gol['nama'] ?? '');
+                            $golKet = trim((string)($gol['keterangan'] ?? ''));
+                        ?>
+                            <option value="<?= e($golNama) ?>" <?= old('golongan') === $golNama ? 'selected' : '' ?>>
+                                <?= e($golNama) ?><?= $golKet !== '' ? ' — ' . e($golKet) : '' ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <?php if (empty($golonganList)): ?>
+                        <p class="text-[11px] text-slate-400 mt-1">Tambahkan daftar golongan di <a href="<?= url('pengaturan-sistem/master-pegawai') ?>" class="text-primary-600 underline font-semibold" target="_blank">Referensi Pegawai</a>.</p>
+                    <?php endif; ?>
                 </div>
 
                 <!-- Status Dapodik -->
