@@ -43,6 +43,114 @@ class MobileSarprasAuthController
     }
 
     /**
+     * Pastikan tabel daftar akun yang dicentang untuk Akses Sarpras Mobile tersedia
+     */
+    public static function ensureAccessTable(): void
+    {
+        static $checkedAccess = false;
+        if ($checkedAccess) return;
+        try {
+            $db = Database::getInstance();
+            $db->query("CREATE TABLE IF NOT EXISTS `sarpras_mobile_access` (
+                `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `user_id` BIGINT UNSIGNED NOT NULL,
+                `granted_by` BIGINT UNSIGNED DEFAULT NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY `uniq_sarpras_mobile_user` (`user_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+            $checkedAccess = true;
+        } catch (Throwable $e) {
+            error_log('ensureAccessTable sarpras_mobile_access error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Cek apakah user memiliki izin Akses Sarpras Mobile
+     * (Super Admin otomatis diizinkan; akun lain wajib dicentang di Kelola Sarpras -> Akses Sarpras Mobile)
+     */
+    public static function canAccessMobileSarpras(?int $userId = null): bool
+    {
+        if ($userId === null) {
+            if (!Auth::check()) {
+                return false;
+            }
+            $userId = (int)Auth::id();
+        }
+        if ($userId <= 0) {
+            return false;
+        }
+
+        if (Auth::check() && (int)Auth::id() === $userId && Auth::isSuperAdmin()) {
+            return true;
+        }
+
+        self::ensureAccessTable();
+        try {
+            $db = Database::getInstance();
+            $row = $db->find(
+                "SELECT 1 FROM `sarpras_mobile_access` WHERE `user_id` = ? LIMIT 1",
+                [$userId]
+            );
+            return !empty($row);
+        } catch (Throwable $e) {
+            error_log('canAccessMobileSarpras error: ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Ambil seluruh user_id yang dicentang untuk Akses Sarpras Mobile
+     */
+    public static function getAllowedUserIds(): array
+    {
+        self::ensureAccessTable();
+        try {
+            $db = Database::getInstance();
+            $rows = $db->findAll("SELECT user_id FROM `sarpras_mobile_access` ORDER BY user_id ASC");
+            return array_values(array_map('intval', array_column($rows, 'user_id')));
+        } catch (Throwable $e) {
+            error_log('getAllowedUserIds error: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Simpan daftar user_id yang dicentang untuk Akses Sarpras Mobile
+     */
+    public static function saveAllowedUserIds(array $userIds, ?int $grantedBy = null): int
+    {
+        self::ensureAccessTable();
+        $cleanIds = [];
+        foreach ($userIds as $rawId) {
+            $id = (int)$rawId;
+            if ($id > 0) {
+                $cleanIds[$id] = $id;
+            }
+        }
+        $cleanIds = array_values($cleanIds);
+
+        $db = Database::getInstance();
+        $pdo = $db->getConnection();
+        $pdo->beginTransaction();
+        try {
+            $pdo->exec("DELETE FROM `sarpras_mobile_access`");
+            if (!empty($cleanIds)) {
+                $stmt = $pdo->prepare("INSERT INTO `sarpras_mobile_access` (`user_id`, `granted_by`) VALUES (?, ?)");
+                foreach ($cleanIds as $uid) {
+                    $stmt->execute([$uid, $grantedBy]);
+                }
+            }
+            $pdo->commit();
+            return count($cleanIds);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Coba auto-login dari cookie persistent remember token
      */
     public static function tryAutoLogin(): bool
@@ -78,7 +186,7 @@ class MobileSarprasAuthController
 
             $userId = (int)$record['user_id'];
             if (Auth::loginUsingId($userId)) {
-                if (!RBAC::hasPermission('sarpras.mobile')) {
+                if (!self::canAccessMobileSarpras($userId)) {
                     Auth::logout();
                     self::clearRememberCookie();
                     return false;
@@ -214,8 +322,8 @@ class MobileSarprasAuthController
             exit;
         }
 
-        if (!RBAC::hasPermission('sarpras.mobile')) {
-            Response::forbidden('Akun Anda belum memiliki izin akses ke Mobile Sarpras.');
+        if (!self::canAccessMobileSarpras((int)Auth::id())) {
+            Response::forbidden('Akun Anda belum dicentang untuk akses Sarpras Mobile. Hubungi admin Kelola Sarpras.');
         }
 
         // Jika user sudah login tapi belum memiliki cookie persistent, buatkan otomatis
@@ -275,9 +383,9 @@ class MobileSarprasAuthController
         $result = Auth::login($username, $password);
 
         if ($result['success']) {
-            if (!RBAC::hasPermission('sarpras.mobile')) {
+            if (!self::canAccessMobileSarpras((int)Auth::id())) {
                 Auth::logout();
-                $_SESSION['flash_error'] = 'Akun Anda tidak memiliki hak akses untuk Sarpras Mobile.';
+                $_SESSION['flash_error'] = 'Akun Anda belum diaktifkan untuk akses Sarpras Mobile di modul Kelola Sarpras.';
                 header('Location: ' . BASE_URL . '/mobile-sarpras/login');
                 exit;
             }
@@ -337,7 +445,7 @@ class MobileSarprasAuthController
 
             $userId = (int)$record['user_id'];
             if (Auth::loginUsingId($userId)) {
-                if (!RBAC::hasPermission('sarpras.mobile')) {
+                if (!self::canAccessMobileSarpras($userId)) {
                     Auth::logout();
                     echo json_encode(['success' => false, 'message' => 'Tidak memiliki hak akses Sarpras Mobile.']);
                     exit;

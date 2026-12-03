@@ -2328,6 +2328,8 @@ class PortalGuruController
             } catch (Throwable $e) {}
         }
         $teacher['no_rekening'] = $noRekening;
+        require_once MODULES_PATH . '/mobile-sarpras/controllers/MobileSarprasAuthController.php';
+        $canAccessSarprasMobile = MobileSarprasAuthController::canAccessMobileSarpras();
         self::releaseSessionLock();
 
         $isSupport = !empty($teacher['is_support']);
@@ -2335,7 +2337,8 @@ class PortalGuruController
             'pageTitle' => $isSupport ? 'Profil Pegawai & Pengaturan PWA' : 'Profil Guru & Pengaturan PWA',
             'activeTab' => 'profil',
             'profile' => $teacher,
-            'isSupport' => $isSupport
+            'isSupport' => $isSupport,
+            'canAccessSarprasMobile' => $canAccessSarprasMobile
         ]);
     }
 

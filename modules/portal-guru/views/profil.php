@@ -231,6 +231,7 @@
             <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
         </button>
 
+        <?php if (!empty($canAccessSarprasMobile)): ?>
         <a href="<?= url('mobile-sarpras') ?>" target="_blank" rel="noopener" class="flex items-center justify-between p-3.5 hover:bg-slate-50 rounded-2xl transition-all press-bounce">
             <div class="flex items-center gap-3">
                 <div class="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
@@ -243,6 +244,7 @@
             </div>
             <i data-lucide="external-link" class="w-4 h-4 text-slate-400"></i>
         </a>
+        <?php endif; ?>
 
         <a href="<?= url('dashboard') ?>" class="flex items-center justify-between p-3.5 hover:bg-slate-50 rounded-2xl transition-all press-bounce">
             <div class="flex items-center gap-3">

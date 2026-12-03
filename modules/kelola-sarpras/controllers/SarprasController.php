@@ -2419,5 +2419,137 @@ class SarprasController
             ]
         ]);
     }
+
+    // ── KELOLA AKSES SARPRAS MOBILE (CHECKLIST AKUN) ──────────────────
+    public static function aksesMobile(): void
+    {
+        if (!Auth::isSuperAdmin() && !RBAC::hasAnyPermission(['sarpras.dashboard', 'sarpras.referensi.view', 'sarpras.referensi.update'])) {
+            Response::forbidden('Anda tidak memiliki izin untuk mengelola Akses Sarpras Mobile.');
+            return;
+        }
+
+        require_once MODULES_PATH . '/mobile-sarpras/controllers/MobileSarprasAuthController.php';
+        MobileSarprasAuthController::ensureAccessTable();
+
+        $db = Database::getInstance();
+        $allowedIds = MobileSarprasAuthController::getAllowedUserIds();
+        $allowedMap = array_flip($allowedIds);
+
+        $users = $db->findAll("
+            SELECT
+                u.id,
+                u.username,
+                u.full_name,
+                u.email,
+                u.is_active,
+                u.pegawai_id,
+                GROUP_CONCAT(DISTINCT r.name ORDER BY r.id ASC SEPARATOR ', ') AS role_names,
+                GROUP_CONCAT(DISTINCT r.slug ORDER BY r.id ASC SEPARATOR ',') AS role_slugs,
+                COALESCE(NULLIF(TRIM(p.nama), ''), u.full_name, u.username) AS display_name,
+                COALESCE(
+                    (
+                        SELECT (mu.nama COLLATE utf8mb4_unicode_ci)
+                        FROM pegawai_penugasan pp
+                        INNER JOIN penugasan_grup pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                        INNER JOIN master_unit_tugas mu ON mu.id = pp.unit_tugas_id
+                        WHERE pp.pegawai_id = COALESCE(u.pegawai_id, p.id) AND pp.status = 'Aktif'
+                        ORDER BY pp.id DESC
+                        LIMIT 1
+                    ),
+                    NULLIF(TRIM(p.unit_tugas), ''),
+                    '-'
+                ) AS unit_tugas,
+                COALESCE(
+                    (
+                        SELECT (mj.nama COLLATE utf8mb4_unicode_ci)
+                        FROM pegawai_penugasan pp
+                        INNER JOIN penugasan_grup pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                        INNER JOIN master_jabatan mj ON mj.id = pp.jabatan_id
+                        WHERE pp.pegawai_id = COALESCE(u.pegawai_id, p.id) AND pp.status = 'Aktif'
+                        ORDER BY pp.id DESC
+                        LIMIT 1
+                    ),
+                    NULLIF(TRIM(p.jabatan), ''),
+                    '-'
+                ) AS jabatan,
+                p.foto
+            FROM users u
+            LEFT JOIN user_roles ur ON ur.user_id = u.id
+            LEFT JOIN roles r ON r.id = ur.role_id
+            LEFT JOIN pegawai p ON (u.pegawai_id IS NOT NULL AND p.id = u.pegawai_id) OR (u.pegawai_id IS NULL AND p.user_id = u.id)
+            WHERE u.is_active = 1
+            GROUP BY u.id
+            ORDER BY COALESCE(NULLIF(TRIM(p.nama), ''), u.full_name, u.username) ASC
+        ");
+
+        $unitList = [];
+        $superAdminCount = 0;
+        $checkedManualCount = 0;
+
+        foreach ($users as &$u) {
+            $uid = (int)$u['id'];
+            $slugs = array_filter(array_map('trim', explode(',', (string)($u['role_slugs'] ?? ''))));
+            $isSa = in_array('super_admin', $slugs, true);
+            $isChecked = isset($allowedMap[$uid]);
+            $u['is_super_admin'] = $isSa;
+            $u['is_checked'] = $isChecked;
+            $u['has_access'] = $isSa || $isChecked;
+
+            if ($isSa) {
+                $superAdminCount++;
+            } elseif ($isChecked) {
+                $checkedManualCount++;
+            }
+
+            $ut = trim((string)($u['unit_tugas'] ?? ''));
+            if ($ut !== '' && $ut !== '-') {
+                $unitList[$ut] = $ut;
+            }
+        }
+        unset($u);
+        ksort($unitList);
+
+        self::view('akses_mobile', [
+            'users'              => $users,
+            'unitList'           => array_values($unitList),
+            'totalUsers'         => count($users),
+            'superAdminCount'    => $superAdminCount,
+            'checkedManualCount' => $checkedManualCount,
+            'totalWithAccess'    => $superAdminCount + $checkedManualCount,
+        ], 'Akses Sarpras Mobile', [
+            ['label' => 'Kelola Sarpras', 'url' => url('kelola-sarpras')],
+            ['label' => 'Akses Sarpras Mobile'],
+        ]);
+    }
+
+    public static function saveAksesMobile(): void
+    {
+        if (!Auth::isSuperAdmin() && !RBAC::hasAnyPermission(['sarpras.dashboard', 'sarpras.referensi.view', 'sarpras.referensi.update'])) {
+            Response::forbidden('Anda tidak memiliki izin untuk mengubah Akses Sarpras Mobile.');
+            return;
+        }
+
+        if (!CSRF::validate()) {
+            $_SESSION['flash_error'] = 'Token keamanan tidak valid. Silakan muat ulang halaman.';
+            header('Location: ' . url('kelola-sarpras/akses-mobile'));
+            exit;
+        }
+
+        require_once MODULES_PATH . '/mobile-sarpras/controllers/MobileSarprasAuthController.php';
+
+        try {
+            $rawIds = $_POST['user_ids'] ?? [];
+            if (!is_array($rawIds)) {
+                $rawIds = [];
+            }
+            $savedCount = MobileSarprasAuthController::saveAllowedUserIds($rawIds, (int)Auth::id());
+            $_SESSION['flash_success'] = "Akses Sarpras Mobile berhasil disimpan ({$savedCount} akun dicentang aktif). Menu Buka Sarpras Mobile pada Portal Mobile otomatis menyesuaikan.";
+        } catch (Throwable $e) {
+            $_SESSION['flash_error'] = 'Gagal menyimpan Akses Sarpras Mobile: ' . $e->getMessage();
+        }
+
+        header('Location: ' . url('kelola-sarpras/akses-mobile'));
+        exit;
+    }
 }
 

@@ -1076,6 +1076,10 @@ $router->post('/kelola-sarpras/referensi/asal-anggaran/store', [SarprasControlle
 $router->post('/kelola-sarpras/referensi/asal-anggaran/delete/{id}', [SarprasController::class, 'asalAnggaranDelete'], [Middleware::permissionRequired('sarpras.referensi.delete')]);
 $router->post('/kelola-sarpras/referensi/laporan/store', [SarprasController::class, 'pengaturanLaporanStore'], [Middleware::permissionRequired('sarpras.referensi.update')]);
 
+// Kelola Akses Akun Sarpras Mobile (Checklist Akun)
+$router->get('/kelola-sarpras/akses-mobile', [SarprasController::class, 'aksesMobile'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-sarpras/akses-mobile/save', [SarprasController::class, 'saveAksesMobile'], [[Middleware::class, 'authRequired']]);
+
 // Pengaturan Sistem
 $router->get('/pengaturan-sistem', [SettingsController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->get('/pengaturan-sistem/identitas', [SettingsController::class, 'identitas'], [Middleware::permissionRequired('settings.identitas.view')]);
