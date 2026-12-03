@@ -516,25 +516,28 @@ class JurnalStaffModel
         $personalPid = (class_exists('Auth') && Auth::isPersonalScope()) ? Auth::personalPegawaiId() : null;
         $jsPegWhere = $personalPid !== null ? ' AND pegawai_id = ' . (int)$personalPid : '';
 
-        // 1. Total Staff Terdaftar (Aktif)
+        // 1. Total Staff Terdaftar (Aktif) & Staff Penugasan Unit Tugas Yayasan
+        $assignedYayasanIds = [];
         if ($personalPid !== null) {
             $totalStaff = $personalPid > 0 ? 1 : 0;
             $totalSupportStaff = $totalStaff;
+            if ($personalPid > 0) {
+                $assignedYayasanIds = [(int)$personalPid];
+            }
         } else {
             $totalStaff = (int)$pdo->query("
                 SELECT COUNT(*) FROM pegawai 
                 WHERE is_active = 1
             ")->fetchColumn();
 
-            // Total Staff Support System spesifik (berdasarkan jenis_pegawai atau master_jabatan kategori support_system)
-            $supportParams = [];
-            $supportCond = self::buildSupportStaffCondition($supportParams);
-            $stmtSup = $pdo->prepare("SELECT COUNT(*) FROM pegawai p WHERE p.is_active = 1 AND ({$supportCond})");
-            $stmtSup->execute($supportParams);
-            $totalSupportStaff = (int)$stmtSup->fetchColumn();
-            if ($totalSupportStaff === 0) {
-                $totalSupportStaff = $totalStaff;
+            $yayasanStaffRows = self::getStaffList();
+            foreach ($yayasanStaffRows as $ys) {
+                $ysId = (int)($ys['id'] ?? 0);
+                if ($ysId > 0) {
+                    $assignedYayasanIds[] = $ysId;
+                }
             }
+            $totalSupportStaff = count($assignedYayasanIds);
         }
 
         // 2. Jurnal Hari Ini
@@ -543,11 +546,21 @@ class JurnalStaffModel
             WHERE tanggal = '{$today}'{$jsPegWhere}
         ")->fetchColumn();
 
-        // 3. Staff yang Mengisi Jurnal Hari Ini
-        $staffIsiHariIni = (int)$pdo->query("
-            SELECT COUNT(DISTINCT pegawai_id) FROM jurnal_staff 
-            WHERE tanggal = '{$today}'{$jsPegWhere}
-        ")->fetchColumn();
+        // 3. Staff yang Mengisi Jurnal Hari Ini (berdasarkan staff penugasan Unit Tugas Yayasan)
+        if ($personalPid !== null) {
+            $staffIsiHariIni = (int)$pdo->query("
+                SELECT COUNT(DISTINCT pegawai_id) FROM jurnal_staff 
+                WHERE tanggal = '{$today}'{$jsPegWhere}
+            ")->fetchColumn();
+        } elseif (!empty($assignedYayasanIds)) {
+            $inIdsSql = implode(',', array_map('intval', $assignedYayasanIds));
+            $staffIsiHariIni = (int)$pdo->query("
+                SELECT COUNT(DISTINCT pegawai_id) FROM jurnal_staff 
+                WHERE tanggal = '{$today}' AND pegawai_id IN ({$inIdsSql})
+            ")->fetchColumn();
+        } else {
+            $staffIsiHariIni = 0;
+        }
 
         // 4. Staff yang Belum Mengisi Hari Ini
         $staffBelumIsiHariIni = max(0, $totalSupportStaff - $staffIsiHariIni);
@@ -1509,32 +1522,65 @@ class JurnalStaffModel
     public static function getStaffList(): array
     {
         $db = Database::getInstance();
-        if (class_exists('Auth') && Auth::isPersonalScope()) {
+        $isPersonal = (class_exists('Auth') && Auth::isPersonalScope());
+        $personalPid = $isPersonal ? (int)Auth::personalPegawaiId() : 0;
+
+        try {
+            $where = [
+                'pg.is_active = 1',
+                "pp.status = 'Aktif'",
+                'p.is_active = 1',
+                "UPPER(TRIM(mut.nama)) LIKE '%YAYASAN%'",
+            ];
+            $params = [];
+            if ($isPersonal) {
+                $where[] = 'p.id = ?';
+                $params[] = $personalPid;
+            }
+
+            $rows = $db->findAll("
+                SELECT p.id, p.nama, p.niy,
+                       COALESCE(NULLIF(TRIM(mj.nama), ''), NULLIF(TRIM(p.jabatan), ''), 'Staff Yayasan') AS jabatan,
+                       COALESCE(NULLIF(TRIM(mut.nama), ''), 'Yayasan') AS unit_tugas,
+                       p.jenis_pegawai, p.foto, pp.id AS penugasan_id
+                FROM pegawai_penugasan pp
+                INNER JOIN penugasan_grup pg ON pg.id = pp.grup_id
+                INNER JOIN master_unit_tugas mut ON mut.id = pp.unit_tugas_id
+                INNER JOIN pegawai p ON p.id = pp.pegawai_id
+                LEFT JOIN master_jabatan mj ON mj.id = pp.jabatan_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY p.nama ASC, pp.id DESC
+            ", $params);
+
+            $unique = [];
+            $seen = [];
+            foreach ($rows as $r) {
+                $pid = (int)($r['id'] ?? 0);
+                if ($pid <= 0 || isset($seen[$pid])) {
+                    continue;
+                }
+                $seen[$pid] = true;
+                unset($r['penugasan_id']);
+                $unique[] = $r;
+            }
+
+            if (!empty($unique) || !$isPersonal) {
+                return $unique;
+            }
+        } catch (Throwable $e) {
+            error_log('Error getStaffList (penugasan Yayasan): ' . $e->getMessage());
+        }
+
+        if ($isPersonal && $personalPid > 0) {
             return $db->findAll("
                 SELECT id, nama, niy, jabatan, unit_tugas, jenis_pegawai, foto
                 FROM pegawai
                 WHERE is_active = 1 AND id = ?
                 ORDER BY nama ASC
-            ", [Auth::personalPegawaiId()]);
-        }
-        $params = [];
-        $cond = self::buildSupportStaffCondition($params);
-        $rows = $db->findAll("
-            SELECT p.id, p.nama, p.niy, p.jabatan, p.unit_tugas, p.jenis_pegawai, p.foto
-            FROM pegawai p
-            WHERE p.is_active = 1 AND ({$cond})
-            ORDER BY p.nama ASC
-        ", $params);
-        if (!empty($rows)) {
-            return $rows;
+            ", [$personalPid]);
         }
 
-        return $db->findAll("
-            SELECT id, nama, niy, jabatan, unit_tugas, jenis_pegawai, foto
-            FROM pegawai
-            WHERE is_active = 1
-            ORDER BY nama ASC
-        ");
+        return [];
     }
 
     public static function getStaffById(int $id): ?array
@@ -1796,11 +1842,8 @@ class JurnalStaffModel
         }
         $sesiPerHariSabtu = !empty($activeJams) ? count($saturdayJamMapById) : min($sesiPerHari, 5);
 
-        // 2. Ambil daftar staff support system (lengkap dengan jabatan efektif & no_wa)
+        // 2. Ambil daftar staff dari Penugasan Pegawai aktif dengan Unit Tugas Yayasan
         $allSupportStaff = JurnalStaffReminderService::getTargetSupportStaff();
-        if (empty($allSupportStaff)) {
-            $allSupportStaff = self::getStaffList();
-        }
 
         // Filter daftar staff sesuai filter jabatan, pegawai_id, dan search
         $filteredStaff = [];

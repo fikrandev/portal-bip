@@ -802,6 +802,7 @@ if (!function_exists('resolveStaffMediaUrl')) {
                         <h3 class="text-base font-bold text-slate-800">Rekapitulasi &amp; Persentase Keterisian Jurnal Staff</h3>
                         <p class="text-xs text-slate-500">
                             Periode: <strong><?= date('d M Y', strtotime($filterStartDate)) ?></strong> s/d <strong><?= date('d M Y', strtotime($filterEndDate)) ?></strong>
+                            &bull; Menampilkan pegawai aktif pada <strong>Penugasan Pegawai (Unit Tugas Yayasan)</strong>
                             &bull; Otomatis mengecualikan Hari Minggu, Hari Libur Nasional/Sekolah, serta Cuti/Izin resmi
                         </p>
                     </div>
@@ -841,7 +842,7 @@ if (!function_exists('resolveStaffMediaUrl')) {
                             <?php if (empty($rekapStaffList)): ?>
                                 <tr>
                                     <td colspan="9" class="py-12 text-center text-slate-400">
-                                        Belum ada data staff yang sesuai dengan filter periode dan jabatan ini.
+                                        Belum ada pegawai aktif yang ditugaskan pada Penugasan Pegawai (Unit Tugas Yayasan) sesuai filter ini.
                                     </td>
                                 </tr>
                             <?php else: ?>
@@ -1010,7 +1011,7 @@ if (!function_exists('resolveStaffMediaUrl')) {
                             <?php if (empty($matrixRows)): ?>
                                 <tr>
                                     <td colspan="<?= count($matrixDates) + 5 ?>" class="py-10 text-center text-slate-400">
-                                        Tidak ada data staff untuk ditampilkan pada matrix.
+                                        Belum ada pegawai aktif pada Penugasan Pegawai (Unit Tugas Yayasan) untuk ditampilkan pada matrix.
                                     </td>
                                 </tr>
                             <?php else: ?>

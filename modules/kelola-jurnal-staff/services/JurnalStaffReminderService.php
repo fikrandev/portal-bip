@@ -552,66 +552,57 @@ class JurnalStaffReminderService
     }
 
     /**
-     * Ambil daftar pegawai aktif yang masuk kategori Support System (bukan Guru KBM)
-     * Mengikuti aturan deteksi yang konsisten dengan PortalGuruController::formatTeacherArray()
+     * Ambil daftar pegawai aktif yang sudah ditugaskan pada Penugasan Pegawai aktif
+     * dengan Unit Tugas Yayasan (digunakan untuk Rekap, Matrix, dan Pengingat WA Jurnal Staff).
      */
     public static function getTargetSupportStaff(): array
     {
         self::ensureTablesExist();
         $db = Database::getInstance();
 
-        $pegawaiRows = $db->findAll("
-            SELECT id, nama, niy, jabatan, unit_tugas, jenis_pegawai, no_wa, email, foto
-            FROM pegawai
-            WHERE is_active = 1
-            ORDER BY nama ASC
-        ");
-
-        // Peta penugasan aktif per pegawai (mengutamakan grup penugasan aktif)
-        $penugasanMap = [];
+        $assignedRows = [];
         try {
-            $penRows = $db->findAll("
-                SELECT pp.pegawai_id, mj.nama AS jabatan_nama, mj.kategori AS jabatan_kategori,
-                       COALESCE(pg.is_active, 0) AS grup_active, pp.id AS pp_id
+            $assignedRows = $db->findAll("
+                SELECT p.id, p.nama, p.niy,
+                       COALESCE(NULLIF(TRIM(mj.nama), ''), NULLIF(TRIM(p.jabatan), ''), 'Staff Yayasan') AS jabatan_efektif,
+                       COALESCE(NULLIF(TRIM(mut.nama), ''), 'Yayasan') AS unit_tugas_efektif,
+                       p.jenis_pegawai, p.no_wa, p.email, p.foto,
+                       pp.id AS penugasan_id
                 FROM pegawai_penugasan pp
-                INNER JOIN master_jabatan mj ON mj.id = pp.jabatan_id
-                LEFT JOIN penugasan_grup pg ON pg.id = pp.grup_id
-                WHERE pp.status = 'Aktif'
-                ORDER BY COALESCE(pg.is_active, 0) DESC, pp.id DESC
+                INNER JOIN penugasan_grup pg ON pg.id = pp.grup_id
+                INNER JOIN master_unit_tugas mut ON mut.id = pp.unit_tugas_id
+                INNER JOIN pegawai p ON p.id = pp.pegawai_id
+                LEFT JOIN master_jabatan mj ON mj.id = pp.jabatan_id
+                WHERE pg.is_active = 1
+                  AND pp.status = 'Aktif'
+                  AND p.is_active = 1
+                  AND UPPER(TRIM(mut.nama)) LIKE '%YAYASAN%'
+                ORDER BY p.nama ASC, pp.id DESC
             ");
-            foreach ($penRows as $pr) {
-                $pid = (int)$pr['pegawai_id'];
-                if ($pid > 0 && !isset($penugasanMap[$pid])) {
-                    $penugasanMap[$pid] = [
-                        'jabatan_nama'     => trim((string)($pr['jabatan_nama'] ?? '')),
-                        'jabatan_kategori' => strtolower(trim((string)($pr['jabatan_kategori'] ?? ''))),
-                    ];
-                }
-            }
-        } catch (\Throwable $e) {}
+        } catch (\Throwable $e) {
+            error_log('Error getTargetSupportStaff (penugasan Yayasan): ' . $e->getMessage());
+            return [];
+        }
 
-        // Daftar nama jabatan kategori support_system di master_jabatan
-        $supportJabNames = [];
-        try {
-            $jabs = JurnalStaffModel::getMasterJabatanList('support_system');
-            foreach ($jabs as $j) {
-                $jn = strtolower(trim((string)($j['nama'] ?? '')));
-                if ($jn !== '') {
-                    $supportJabNames[$jn] = true;
-                }
-            }
-        } catch (\Throwable $e) {}
+        if (empty($assignedRows)) {
+            return [];
+        }
 
         // Fallback nomor WA dari tabel users (jika pegawai.no_wa kosong)
+        $userPhonesByPegawaiId = [];
         $userPhonesByEmail = [];
         $userPhonesByName = [];
         try {
-            $userRows = $db->findAll("SELECT email, full_name, phone FROM users WHERE phone IS NOT NULL AND TRIM(phone) != ''");
+            $userRows = $db->findAll("SELECT pegawai_id, email, full_name, phone FROM users WHERE phone IS NOT NULL AND TRIM(phone) != ''");
             foreach ($userRows as $ur) {
                 $ph = trim((string)$ur['phone']);
                 if ($ph === '') continue;
+                $uPid = (int)($ur['pegawai_id'] ?? 0);
                 $em = strtolower(trim((string)($ur['email'] ?? '')));
                 $fn = strtolower(trim((string)($ur['full_name'] ?? '')));
+                if ($uPid > 0 && !isset($userPhonesByPegawaiId[$uPid])) {
+                    $userPhonesByPegawaiId[$uPid] = $ph;
+                }
                 if ($em !== '' && !isset($userPhonesByEmail[$em])) {
                     $userPhonesByEmail[$em] = $ph;
                 }
@@ -621,54 +612,25 @@ class JurnalStaffReminderService
             }
         } catch (\Throwable $e) {}
 
-        $supportKeywords = ['IT', 'Media', 'Sarpras', 'Tata Usaha', 'Tendik', 'Staff', 'Staf', 'Keamanan', 'Satpam', 'Kebersihan', 'Cleaning', 'Bisnis', 'Sosial', 'Keuangan', 'Admin', 'Operator'];
-
         $targets = [];
-        foreach ($pegawaiRows as $p) {
-            $pid = (int)$p['id'];
-            $role = trim((string)($p['jabatan'] ?? ''));
-            $penugasanKategori = '';
-
-            if (isset($penugasanMap[$pid])) {
-                if ($penugasanMap[$pid]['jabatan_nama'] !== '') {
-                    $role = $penugasanMap[$pid]['jabatan_nama'];
-                }
-                $penugasanKategori = $penugasanMap[$pid]['jabatan_kategori'];
-            }
-
-            $jenisPegawai = trim((string)($p['jenis_pegawai'] ?? ''));
-
-            $isSupport = false;
-            if ($penugasanKategori === 'support_system') {
-                $isSupport = true;
-            } elseif ($penugasanKategori === 'guru') {
-                $isSupport = false;
-            } elseif (strcasecmp($jenisPegawai, 'Support System') === 0 || stripos($jenisPegawai, 'support') !== false) {
-                $isSupport = true;
-            } elseif (strcasecmp($jenisPegawai, 'Guru') === 0 || stripos($jenisPegawai, 'guru') !== false) {
-                $isSupport = false;
-            } else {
-                if ($role !== '' && isset($supportJabNames[strtolower($role)])) {
-                    $isSupport = true;
-                } else {
-                    foreach ($supportKeywords as $kw) {
-                        if (stripos($role, $kw) !== false) {
-                            $isSupport = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (!$isSupport) {
+        $seenPegawaiIds = [];
+        foreach ($assignedRows as $p) {
+            $pid = (int)($p['id'] ?? 0);
+            if ($pid <= 0 || isset($seenPegawaiIds[$pid])) {
                 continue;
             }
+            $seenPegawaiIds[$pid] = true;
+
+            $role = trim((string)($p['jabatan_efektif'] ?? ''));
+            $unitTugas = trim((string)($p['unit_tugas_efektif'] ?? ''));
 
             $rawWa = trim((string)($p['no_wa'] ?? ''));
             if ($rawWa === '') {
                 $em = strtolower(trim((string)($p['email'] ?? '')));
                 $nm = strtolower(trim((string)($p['nama'] ?? '')));
-                if ($em !== '' && isset($userPhonesByEmail[$em])) {
+                if (isset($userPhonesByPegawaiId[$pid])) {
+                    $rawWa = $userPhonesByPegawaiId[$pid];
+                } elseif ($em !== '' && isset($userPhonesByEmail[$em])) {
                     $rawWa = $userPhonesByEmail[$em];
                 } elseif ($nm !== '' && isset($userPhonesByName[$nm])) {
                     $rawWa = $userPhonesByName[$nm];
@@ -681,8 +643,8 @@ class JurnalStaffReminderService
                 'id'              => $pid,
                 'nama'            => trim((string)$p['nama']),
                 'niy'             => $p['niy'] ?? '-',
-                'jabatan'         => $role ?: 'Staff Support System',
-                'unit_tugas'      => $p['unit_tugas'] ?? 'Yayasan',
+                'jabatan'         => $role !== '' ? $role : 'Staff Yayasan',
+                'unit_tugas'      => $unitTugas !== '' ? $unitTugas : 'Yayasan',
                 'no_wa_raw'       => $rawWa,
                 'no_wa_formatted' => $formattedWa,
                 'has_valid_wa'    => ($formattedWa !== '' && strlen($formattedWa) >= 9),
