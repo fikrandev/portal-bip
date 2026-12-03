@@ -19,7 +19,8 @@ const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason,
-    fetchLatestBaileysVersion
+    fetchLatestBaileysVersion,
+    makeCacheableSignalKeyStore
 } = require('@whiskeysockets/baileys');
 
 const app = express();
@@ -50,7 +51,19 @@ let isConnecting = false;
 let isLoggingOut = false;
 let reconnectTimer = null;
 let cachedBaileysVersion = null;
+let cachedBaileysVersionAt = 0;
 let lastConnectionError = null;
+let lastStatusChangeAt = Date.now();
+let lastOpenAt = 0;
+let lastActivityAt = Date.now();
+let connectingStartedAt = 0;
+let disconnectedSinceAt = 0;
+let watchdogIntervalHandle = null;
+let consecutiveSendTimeouts = 0;
+
+const VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
+const CONNECTING_STUCK_TIMEOUT_MS = 75 * 1000;   // Jika stuck di 'connecting' > 75 detik -> paksa reconnect
+const HARD_RESTART_DISCONNECTED_MS = 6 * 60 * 1000; // Jika punya auth & gagal konek > 6 menit -> exit(1) agar PM2 auto-restart bersih
 
 // Pastikan direktori auth ada
 if (!fs.existsSync(AUTH_DIR)) {
@@ -59,6 +72,87 @@ if (!fs.existsSync(AUTH_DIR)) {
 
 // Logger silent untuk pino agar tidak spam di console
 const logger = pino({ level: 'silent' });
+
+function setConnectionStatus(nextStatus) {
+    if (connectionStatus !== nextStatus) {
+        connectionStatus = nextStatus;
+        lastStatusChangeAt = Date.now();
+    }
+}
+
+function hasSavedAuthSession() {
+    try {
+        return fs.existsSync(path.join(AUTH_DIR, 'creds.json'));
+    } catch (e) {
+        return false;
+    }
+}
+
+function isSocketWsOpen(targetSock = sock) {
+    if (!targetSock) return false;
+    const ws = targetSock.ws;
+    if (!ws) return true; // beberapa versi Baileys membungkus ws berbeda
+    if (typeof ws.isOpen === 'boolean') return ws.isOpen;
+    if (typeof ws.readyState === 'number') return ws.readyState === 1;
+    if (ws.socket && typeof ws.socket.readyState === 'number') return ws.socket.readyState === 1;
+    return true;
+}
+
+function isSocketHealthy() {
+    return connectionStatus === 'connected' && Boolean(sock) && isSocketWsOpen(sock);
+}
+
+function waitForConnected(timeoutMs = 8000) {
+    return new Promise((resolve) => {
+        if (isSocketHealthy()) {
+            resolve(true);
+            return;
+        }
+        const start = Date.now();
+        const iv = setInterval(() => {
+            if (isSocketHealthy()) {
+                clearInterval(iv);
+                resolve(true);
+                return;
+            }
+            if (Date.now() - start >= timeoutMs || connectionStatus === 'qr_ready') {
+                clearInterval(iv);
+                resolve(false);
+            }
+        }, 350);
+    });
+}
+
+function cleanupSocket(targetSock) {
+    if (!targetSock) return;
+    try { targetSock.ev.removeAllListeners('connection.update'); } catch (e) {}
+    try { targetSock.ev.removeAllListeners('creds.update'); } catch (e) {}
+    try { targetSock.ev.removeAllListeners('messages.upsert'); } catch (e) {}
+    try {
+        if (targetSock.ws && typeof targetSock.ws.close === 'function') {
+            targetSock.ws.close();
+        }
+    } catch (e) {}
+    try { targetSock.end(new Error('Reconnecting socket')); } catch (e) {}
+}
+
+function forceReconnect(reason = 'manual', delayMs = 1000) {
+    if (isLoggingOut) return;
+    console.warn(`[WA Gateway eportal] Memicu reconnect paksa (alasan: ${reason})...`);
+    lastConnectionError = `Force reconnect: ${reason}`;
+    const oldSock = sock;
+    sock = null;
+    cleanupSocket(oldSock);
+    isConnecting = false;
+    connectingStartedAt = 0;
+    if (!disconnectedSinceAt) disconnectedSinceAt = Date.now();
+    setConnectionStatus('disconnected');
+    connectedPhone = null;
+    connectedName = null;
+    cachedBaileysVersion = null;
+    cachedBaileysVersionAt = 0;
+    scheduleReconnect(delayMs);
+}
 
 /**
  * Format nomor telepon ke format JID WhatsApp (e.g. 628123456789@s.whatsapp.net)
@@ -81,18 +175,20 @@ function formatToJid(number) {
 }
 
 function scheduleReconnect(delayMs = 1500) {
+    if (isLoggingOut) return;
     if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
     }
+    const safeDelay = Math.max(500, Number(delayMs) || 1500);
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         connectToWhatsApp();
-    }, delayMs);
+    }, safeDelay);
 }
 
-async function getBaileysVersionSafe() {
-    if (cachedBaileysVersion) {
+async function getBaileysVersionSafe(forceRefresh = false) {
+    if (!forceRefresh && cachedBaileysVersion && (Date.now() - cachedBaileysVersionAt < VERSION_CACHE_TTL_MS)) {
         return cachedBaileysVersion;
     }
     try {
@@ -102,23 +198,32 @@ async function getBaileysVersionSafe() {
         ]);
         if (res && res.version) {
             cachedBaileysVersion = res.version;
+            cachedBaileysVersionAt = Date.now();
             return res.version;
         }
     } catch (e) {
         console.warn('[WA Gateway eportal] fetchLatestBaileysVersion fallback:', e.message);
     }
-    return [2, 3000, 1023223821];
+    return cachedBaileysVersion || [2, 3000, 1023223821];
 }
 
 /**
  * Inisialisasi Koneksi WhatsApp Baileys
  */
 async function connectToWhatsApp() {
+    if (isLoggingOut) return;
     if (isConnecting) {
-        console.log('[WA Gateway eportal] Koneksi sedang diinisialisasi, melewati duplikat...');
-        return;
+        const stuckMs = Date.now() - connectingStartedAt;
+        if (connectingStartedAt > 0 && stuckMs > CONNECTING_STUCK_TIMEOUT_MS) {
+            console.warn(`[WA Gateway eportal] Deteksi isConnecting macet selama ${Math.round(stuckMs / 1000)}s, reset lock...`);
+            isConnecting = false;
+        } else {
+            console.log('[WA Gateway eportal] Koneksi sedang diinisialisasi, melewati duplikat...');
+            return;
+        }
     }
     isConnecting = true;
+    connectingStartedAt = Date.now();
 
     try {
         if (reconnectTimer) {
@@ -128,14 +233,13 @@ async function connectToWhatsApp() {
 
         // Bersihkan socket lama agar event dari socket lama tidak mengganggu socket baru
         if (sock) {
-            try { sock.ev.removeAllListeners('connection.update'); } catch (e) {}
-            try { sock.ev.removeAllListeners('creds.update'); } catch (e) {}
-            try { sock.end(); } catch (e) {}
+            const oldSock = sock;
             sock = null;
+            cleanupSocket(oldSock);
         }
 
         console.log('[WA Gateway eportal] Menginisialisasi session WhatsApp...');
-        connectionStatus = 'connecting';
+        setConnectionStatus('connecting');
         currentQrRaw = null;
         currentQrImage = null;
 
@@ -144,25 +248,56 @@ async function connectToWhatsApp() {
         }
 
         const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-        const version = await getBaileysVersionSafe();
+        const version = await getBaileysVersionSafe(reconnectAttempts >= 3);
+        const cachedKeys = typeof makeCacheableSignalKeyStore === 'function'
+            ? makeCacheableSignalKeyStore(state.keys, logger)
+            : state.keys;
 
         const currentSock = makeWASocket({
             version,
             logger,
             printQRInTerminal: true, // Tampilkan juga di console terminal jika dibuka manual
-            auth: state,
+            auth: {
+                creds: state.creds,
+                keys: cachedKeys
+            },
             browser: ['WA Gateway eportal', 'Chrome', '1.0.0'], // Nama perangkat tertaut di WhatsApp HP
             syncFullHistory: false,
+            markOnlineOnConnect: false,
             generateHighQualityLinkPreview: false,
-            connectTimeoutMs: 60000,
-            defaultQueryTimeoutMs: 60000
+            keepAliveIntervalMs: 25000, // Ping rutin setiap 25 detik agar koneksi tidak diam-diam diputus NAT/VPS
+            connectTimeoutMs: 45000,
+            defaultQueryTimeoutMs: 45000,
+            retryRequestDelayMs: 2000,
+            maxMsgRetryCount: 3
         });
         sock = currentSock;
 
+        // Tangkap event error langsung pada WebSocket agar tidak jadi uncaught / zombie socket
+        try {
+            if (currentSock.ws && typeof currentSock.ws.on === 'function') {
+                currentSock.ws.on('error', (wsErr) => {
+                    if (sock !== currentSock) return;
+                    console.error('[WA Gateway eportal] WebSocket error:', wsErr?.message || wsErr);
+                    lastConnectionError = `WS error: ${wsErr?.message || 'unknown'}`;
+                });
+            }
+        } catch (e) {}
+
         // Event: Update Kredensial
-        currentSock.ev.on('creds.update', () => {
+        currentSock.ev.on('creds.update', async () => {
             if (sock !== currentSock || isLoggingOut) return;
-            saveCreds();
+            try {
+                await saveCreds();
+            } catch (err) {
+                console.error('[WA Gateway eportal] Gagal menyimpan creds:', err.message);
+            }
+        });
+
+        // Event: Aktivitas masuk (tandai socket sehat/hidup)
+        currentSock.ev.on('messages.upsert', () => {
+            if (sock !== currentSock) return;
+            lastActivityAt = Date.now();
         });
 
         // Event: Update Status Koneksi & QR Code
@@ -171,9 +306,13 @@ async function connectToWhatsApp() {
             if (sock !== currentSock) return;
 
             const { connection, lastDisconnect, qr } = update;
+            lastActivityAt = Date.now();
 
             // Jika menerima QR Code baru
             if (qr) {
+                isConnecting = false;
+                connectingStartedAt = 0;
+                disconnectedSinceAt = 0;
                 currentQrRaw = qr;
                 try {
                     currentQrImage = await QRCode.toDataURL(qr, {
@@ -184,7 +323,7 @@ async function connectToWhatsApp() {
                             light: '#ffffff'
                         }
                     });
-                    connectionStatus = 'qr_ready';
+                    setConnectionStatus('qr_ready');
                     console.log('[WA Gateway eportal] QR Code baru siap di-scan.');
                 } catch (err) {
                     console.error('[WA Gateway eportal] Gagal generate gambar QR:', err.message);
@@ -193,35 +332,64 @@ async function connectToWhatsApp() {
 
             // Jika status koneksi berubah
             if (connection === 'close') {
+                isConnecting = false;
+                connectingStartedAt = 0;
                 if (isLoggingOut) return;
 
-                const statusCode = lastDisconnect?.error?.output?.statusCode;
-                const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-                lastConnectionError = `Disconnect code: ${statusCode || 'unknown'} (${lastDisconnect?.error?.message || 'closed'})`;
+                const statusCode = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode;
+                const errMsg = lastDisconnect?.error?.message || 'closed';
+                const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+                const isRestartRequired = statusCode === DisconnectReason.restartRequired || statusCode === 515;
+                const isReplaced = statusCode === DisconnectReason.connectionReplaced || statusCode === 440;
+                const shouldReconnect = !isLoggedOut;
+                lastConnectionError = `Disconnect code: ${statusCode || 'unknown'} (${errMsg})`;
                 
-                console.log(`[WA Gateway eportal] Koneksi ditutup. Alasan: ${statusCode}, Reconnect: ${shouldReconnect}`);
+                console.log(`[WA Gateway eportal] Koneksi ditutup. Alasan: ${statusCode || 'unknown'} (${errMsg}), Reconnect: ${shouldReconnect}`);
                 
-                connectionStatus = 'disconnected';
+                if (!disconnectedSinceAt) disconnectedSinceAt = Date.now();
+                setConnectionStatus('disconnected');
                 currentQrRaw = null;
                 currentQrImage = null;
                 connectedPhone = null;
                 connectedName = null;
 
+                // Bersihkan referensi socket mati
+                sock = null;
+                cleanupSocket(currentSock);
+
                 if (shouldReconnect) {
                     reconnectAttempts++;
-                    const delay = Math.min(reconnectAttempts * 2000, 10000);
-                    console.log(`[WA Gateway eportal] Mencoba menghubungkan kembali dalam ${delay / 1000} detik...`);
+                    // Segarkan versi WA Web jika terjadi kegagalan berulang atau kode 405
+                    if (statusCode === 405 || reconnectAttempts >= 3) {
+                        cachedBaileysVersion = null;
+                        cachedBaileysVersionAt = 0;
+                    }
+                    let delay;
+                    if (isRestartRequired) {
+                        delay = 800; // Baileys 515 (restartRequired) harus langsung reconnect cepat
+                    } else if (isReplaced) {
+                        delay = 15000; // Beri jeda jika sesi sempat digantikan
+                    } else {
+                        delay = Math.min(2000 * Math.pow(1.4, Math.min(reconnectAttempts - 1, 6)), 15000);
+                    }
+                    console.log(`[WA Gateway eportal] Mencoba menghubungkan kembali (percobaan #${reconnectAttempts}) dalam ${(delay / 1000).toFixed(1)} detik...`);
                     scheduleReconnect(delay);
                 } else {
-                    console.log('[WA Gateway eportal] Device ter-logout. Membersihkan auth...');
+                    console.log('[WA Gateway eportal] Device ter-logout (401). Membersihkan auth...');
                     clearAuthDir();
                     reconnectAttempts = 0;
                     scheduleReconnect(1500);
                 }
             } else if (connection === 'open') {
+                isConnecting = false;
+                connectingStartedAt = 0;
                 reconnectAttempts = 0;
+                consecutiveSendTimeouts = 0;
                 lastConnectionError = null;
-                connectionStatus = 'connected';
+                lastOpenAt = Date.now();
+                lastActivityAt = Date.now();
+                disconnectedSinceAt = 0;
+                setConnectionStatus('connected');
                 currentQrRaw = null;
                 currentQrImage = null;
 
@@ -242,12 +410,105 @@ async function connectToWhatsApp() {
 
     } catch (error) {
         console.error('[WA Gateway eportal] Gagal inisialisasi socket:', error);
-        connectionStatus = 'disconnected';
-        scheduleReconnect(5000);
+        lastConnectionError = `Init error: ${error?.message || String(error)}`;
+        if (!disconnectedSinceAt) disconnectedSinceAt = Date.now();
+        setConnectionStatus('disconnected');
+        reconnectAttempts++;
+        isConnecting = false;
+        connectingStartedAt = 0;
+        scheduleReconnect(Math.min(3000 * reconnectAttempts, 15000));
     } finally {
+        // Lepas lock inisialisasi (state tetap dilacak melalui connectionStatus & watchdog)
         isConnecting = false;
     }
 }
+
+/**
+ * Watchdog Koneksi Mandiri (berjalan setiap 30 detik):
+ * 1. Mendeteksi zombie socket (status 'connected' tapi WebSocket sebenarnya sudah putus/close)
+ * 2. Mendeteksi status 'connecting' atau 'disconnected' yang macet tanpa timer aktif
+ * 3. Melakukan ping aktif ringan setiap beberapa menit agar koneksi tetap hidup
+ * 4. Jika tetap gagal tersambung > 6 menit padahal creds tersimpan -> exit(1) agar PM2 auto-restart bersih
+ */
+function startConnectionWatchdog() {
+    if (watchdogIntervalHandle) {
+        clearInterval(watchdogIntervalHandle);
+    }
+
+    watchdogIntervalHandle = setInterval(async () => {
+        if (isLoggingOut) return;
+        const now = Date.now();
+
+        // 1. Cek zombie socket saat status masih mengklaim 'connected'
+        if (connectionStatus === 'connected') {
+            if (!sock || !isSocketWsOpen(sock)) {
+                console.warn('[WA Watchdog] Zombie socket terdeteksi (status connected tapi WS tertutup)! Memicu reconnect...');
+                forceReconnect('zombie_ws_closed', 1000);
+                return;
+            }
+
+            // Active keepalive presence ping ringan setiap >= 4 menit agar koneksi VPS tidak tidur
+            if (now - lastActivityAt >= 4 * 60 * 1000) {
+                try {
+                    await Promise.race([
+                        sock.sendPresenceUpdate('unavailable'),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('presence_timeout')), 12000))
+                    ]);
+                    lastActivityAt = Date.now();
+                } catch (e) {
+                    console.warn('[WA Watchdog] Keepalive ping gagal/timeout:', e.message);
+                    forceReconnect('keepalive_timeout', 1500);
+                }
+            }
+            return;
+        }
+
+        // 2. Cek macet di status 'connecting' terlalu lama (tidak kunjung open / qr_ready / close)
+        if (connectionStatus === 'connecting') {
+            const elapsed = now - lastStatusChangeAt;
+            if (elapsed > CONNECTING_STUCK_TIMEOUT_MS) {
+                console.warn(`[WA Watchdog] Koneksi macet di 'connecting' selama ${Math.round(elapsed / 1000)}s. Memaksa reconnect ulang...`);
+                forceReconnect('connecting_stuck', 1000);
+                return;
+            }
+        }
+
+        // 3. Cek status 'disconnected' tanpa reconnectTimer aktif
+        if (connectionStatus === 'disconnected' && !reconnectTimer && !isConnecting) {
+            console.warn('[WA Watchdog] Status disconnected tanpa jadwal reconnect. Memicu reconnect sekarang...');
+            scheduleReconnect(1000);
+            return;
+        }
+
+        // 4. Last-resort self-heal: jika punya session tersimpan tapi tetap gagal terhubung > 6 menit -> biarkan PM2 restart bersih
+        if (
+            hasSavedAuthSession() &&
+            connectionStatus !== 'qr_ready' &&
+            disconnectedSinceAt > 0 &&
+            (now - disconnectedSinceAt) > HARD_RESTART_DISCONNECTED_MS &&
+            reconnectAttempts >= 8
+        ) {
+            console.error('[WA Watchdog] Gagal pulih lebih dari 6 menit meski session tersimpan. Restart proses via PM2...');
+            process.exit(1);
+        }
+    }, 30000);
+}
+
+// Tangkap unhandled rejection / uncaught exception agar Baileys timeout tidak membuat proses macet diam-diam
+process.on('unhandledRejection', (reason) => {
+    const msg = reason && reason.message ? reason.message : String(reason);
+    console.error('[WA Gateway eportal] Unhandled Rejection:', msg);
+    if (/Connection Closed|Stream Errored|Timed Out|WebSocket/i.test(msg) && connectionStatus === 'connected' && !isSocketWsOpen(sock)) {
+        forceReconnect('unhandled_ws_rejection', 1500);
+    }
+});
+
+process.on('uncaughtException', (err) => {
+    console.error('[WA Gateway eportal] Uncaught Exception:', err?.stack || err);
+    if (err && /EADDRINUSE/i.test(String(err.code || err.message))) {
+        process.exit(1);
+    }
+});
 
 /**
  * Hapus berkas session auth saat logout
@@ -273,14 +534,20 @@ function clearAuthDir() {
  * Cek status server, apakah terhubung, sedang menunggu scan, atau disconnect
  */
 app.get('/api/status', (req, res) => {
+    const healthy = isSocketHealthy();
+    if (connectionStatus === 'connected' && !healthy) {
+        forceReconnect('status_check_zombie', 1000);
+    }
     res.json({
         success: true,
-        status: connectionStatus,
+        status: healthy ? 'connected' : connectionStatus,
         server_name: 'WA Gateway eportal',
-        connected: connectionStatus === 'connected',
+        connected: healthy,
         phone: connectedPhone,
         name: connectedName || 'WA Gateway eportal',
         has_qr: Boolean(currentQrImage),
+        reconnect_attempts: reconnectAttempts,
+        last_open_at: lastOpenAt ? new Date(lastOpenAt).toISOString() : null,
         last_error: lastConnectionError
     });
 });
@@ -342,11 +609,23 @@ app.post('/api/send', async (req, res) => {
             });
         }
 
-        if (connectionStatus !== 'connected' || !sock) {
+        // Jika socket sempat putus/sedang reconnect singkat, tunggu maksimal 8 detik agar kirim pesan tidak langsung gagal
+        if (!isSocketHealthy()) {
+            if (connectionStatus === 'connected' && !isSocketWsOpen(sock)) {
+                forceReconnect('send_zombie_ws', 500);
+            } else if (connectionStatus === 'disconnected' && hasSavedAuthSession() && !reconnectTimer && !isConnecting) {
+                scheduleReconnect(500);
+            }
+            if (hasSavedAuthSession() && connectionStatus !== 'qr_ready') {
+                await waitForConnected(8000);
+            }
+        }
+
+        if (!isSocketHealthy()) {
             return res.status(503).json({
                 success: false,
                 status: connectionStatus,
-                message: 'Server WA Gateway eportal belum terhubung. Silakan lakukan scan QR Code terlebih dahulu.'
+                message: 'Server WA Gateway eportal belum terhubung. Silakan tunggu reconnect otomatis atau scan QR Code.'
             });
         }
 
@@ -368,8 +647,13 @@ app.post('/api/send', async (req, res) => {
             targetJid = sock.user.id;
         }
 
-        // Kirim pesan
-        const sent = await sock.sendMessage(targetJid, { text: message });
+        // Kirim pesan dengan timeout 25 detik agar tidak menggantung selamanya saat socket mati diam-diam
+        const sent = await Promise.race([
+            sock.sendMessage(targetJid, { text: message }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (25s)')), 25000))
+        ]);
+        lastActivityAt = Date.now();
+        consecutiveSendTimeouts = 0;
         console.log(`[WA Gateway eportal] Pesan berhasil dikirim. Target: ${targetJid}, ID: ${sent?.key?.id}`);
 
         return res.json({
@@ -382,13 +666,39 @@ app.post('/api/send', async (req, res) => {
         });
 
     } catch (error) {
+        const errMsg = error?.message || 'Kesalahan internal server gateway.';
         console.error('[WA Gateway eportal] Gagal mengirim pesan:', error);
+
+        // Jika gagal karena koneksi socket putus/timeout, segera pulihkan koneksi otomatis!
+        if (/Connection Closed|Stream Errored|Timed Out|timed out|WebSocket|not open|ECONNRESET|ETIMEDOUT/i.test(errMsg)) {
+            consecutiveSendTimeouts++;
+            if (consecutiveSendTimeouts >= 1) {
+                forceReconnect(`send_failed:${errMsg.slice(0, 60)}`, 1000);
+            }
+        }
+
         return res.status(500).json({
             success: false,
-            message: 'Gagal mengirim pesan: ' + (error.message || 'Kesalahan internal server gateway.'),
-            error: error.message
+            message: 'Gagal mengirim pesan: ' + errMsg,
+            error: errMsg
         });
     }
+});
+
+/**
+ * POST /api/reconnect
+ * Soft-reconnect koneksi WA tanpa menghapus sesi auth (tidak perlu scan QR ulang)
+ */
+app.post('/api/reconnect', (req, res) => {
+    if (isLoggingOut) {
+        return res.status(409).json({ success: false, message: 'Sedang proses logout.' });
+    }
+    reconnectAttempts = 0;
+    forceReconnect('api_reconnect', 500);
+    return res.json({
+        success: true,
+        message: 'Proses reconnect WA Gateway eportal sedang dijalankan tanpa menghapus sesi.'
+    });
 });
 
 /**
@@ -406,19 +716,18 @@ app.post('/api/logout', async (req, res) => {
         const oldSock = sock;
         sock = null;
         if (oldSock) {
-            try { oldSock.ev.removeAllListeners('connection.update'); } catch (e) {}
-            try { oldSock.ev.removeAllListeners('creds.update'); } catch (e) {}
             try {
                 await Promise.race([
                     oldSock.logout(),
                     new Promise((resolve) => setTimeout(resolve, 3000))
                 ]);
             } catch (e) {}
-            try { oldSock.end(); } catch (e) {}
+            cleanupSocket(oldSock);
         }
         clearAuthDir();
         reconnectAttempts = 0;
-        connectionStatus = 'connecting';
+        disconnectedSinceAt = 0;
+        setConnectionStatus('connecting');
         currentQrRaw = null;
         currentQrImage = null;
         connectedPhone = null;
@@ -446,11 +755,14 @@ app.post('/api/logout', async (req, res) => {
  * Ping cek status hidup web server Node.js
  */
 app.get('/api/health', (req, res) => {
+    const healthy = isSocketHealthy();
     res.json({
         status: 'ok',
         server: 'WA Gateway eportal',
         uptime: process.uptime(),
-        connected: connectionStatus === 'connected'
+        connected: healthy,
+        wa_status: healthy ? 'connected' : connectionStatus,
+        reconnect_attempts: reconnectAttempts
     });
 });
 
@@ -728,7 +1040,7 @@ app.get('/api/scheduler-status', (req, res) => {
     res.json({
         success: true,
         wita_now: getWitaDateParts(),
-        wa_connected: connectionStatus === 'connected',
+        wa_connected: isSocketHealthy(),
         config_loaded: Boolean(cfg),
         enabled: cfg ? Boolean(cfg.enabled) : false,
         schedules: cfg ? (cfg.schedules || []) : [],
@@ -746,5 +1058,6 @@ app.listen(PORT, '0.0.0.0', () => {
     console.log(` URL : http://127.0.0.1:${PORT}`);
     console.log(`========================================================`);
     connectToWhatsApp();
+    startConnectionWatchdog();
     startReminderScheduler();
 });
