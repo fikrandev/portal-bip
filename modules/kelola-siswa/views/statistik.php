@@ -18,16 +18,16 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0 0 13.5 3v7.5Z" />
                     </svg>
                 </div>
-                <span>Dashboard & Statistik Kesiswaan</span>
+                <span>Dashboard</span>
             </h1>
             <p class="text-slate-500 text-sm mt-1">
-                Pusat monitoring demografi siswa, distribusi per jenjang, status Dapodik, rekapitulasi buku induk, dan prestasi siswa.
+                Pusat monitoring demografi siswa, distribusi per jenjang, rentang umur per unit, status Dapodik, dan prestasi siswa.
             </p>
         </div>
         <div class="flex items-center gap-2">
-            <a href="<?= url('kelola-siswa') ?>" class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition-all">
+            <a href="<?= url('kelola-siswa/data') ?>" class="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-semibold shadow-sm transition-all">
                 <svg class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg>
-                <span>Kelola Siswa</span>
+                <span>Data Siswa</span>
             </a>
             <a href="<?= url('kelola-siswa/create') ?>" class="inline-flex items-center gap-2 px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white rounded-xl text-xs font-semibold shadow-sm shadow-primary-500/20 transition-all">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
@@ -171,6 +171,109 @@
         </div>
     </div>
 
+    <!-- Rentang Umur Siswa per Unit (Per Tahun / Per 3 Bulan / Per Bulan) -->
+    <?php
+    $allowedAgeUnits = array_keys($visibleStatUnits);
+    $defaultAgeUnit = count($allowedAgeUnits) === 1 ? $allowedAgeUnits[0] : 'ALL';
+    ?>
+    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden" id="age-range-section">
+        <!-- Header & Mode Switcher -->
+        <div class="p-5 border-b border-slate-100 bg-slate-50/50 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                        <span class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />
+                            </svg>
+                        </span>
+                        <span>Distribusi Rentang Umur Siswa per Unit</span>
+                    </h3>
+                    <p class="text-xs text-slate-500 mt-1">
+                        Dihitung otomatis dari tanggal lahir siswa aktif per <strong><?= date('d M Y', strtotime($ageDistributionData['reference_date'] ?? date('Y-m-d'))) ?></strong>. Pilih tampilan per tahun, per 3 bulan, atau per bulan.
+                    </p>
+                </div>
+
+                <!-- Switcher: Per Tahun | Per 3 Bulan | Per Bulan -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex p-1 bg-slate-200/70 rounded-xl gap-1" role="group" aria-label="Mode rentang umur">
+                        <button type="button" data-age-mode="tahun"
+                                class="age-mode-btn px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer bg-white text-primary-700 shadow-xs">
+                            Per Tahun
+                        </button>
+                        <button type="button" data-age-mode="triwulan"
+                                class="age-mode-btn px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900">
+                            Per 3 Bulan
+                        </button>
+                        <button type="button" data-age-mode="bulan"
+                                class="age-mode-btn px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer text-slate-600 hover:text-slate-900">
+                            Per Bulan
+                        </button>
+                    </div>
+
+                    <!-- Filter Tahun Usia (khusus mode Per 3 Bulan & Per Bulan) -->
+                    <select id="age-year-filter" class="hidden px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl outline-none focus:border-primary-500">
+                        <option value="ALL">Semua Usia (Tahun)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Unit Tabs -->
+            <div class="flex flex-wrap items-center gap-2">
+                <?php if (count($allowedAgeUnits) > 1): ?>
+                    <button type="button" data-age-unit="ALL"
+                            class="age-unit-btn px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer bg-primary-600 text-white shadow-xs">
+                        Semua Unit
+                    </button>
+                <?php endif; ?>
+                <?php foreach ($visibleStatUnits as $jKey => $uCard): ?>
+                    <button type="button" data-age-unit="<?= e($jKey) ?>"
+                            class="age-unit-btn px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer <?= ($defaultAgeUnit === $jKey) ? 'bg-primary-600 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50' ?>">
+                        <?= e($uCard['title']) ?>
+                    </button>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <!-- Mini Summary Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 px-5 py-4 border-b border-slate-100 bg-white">
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Siswa Terdata Usia</p>
+                <p class="text-lg font-extrabold text-slate-900 mt-0.5" id="age-stat-total">0</p>
+            </div>
+            <div class="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-500">Rata-rata Umur</p>
+                <p class="text-lg font-extrabold text-indigo-800 mt-0.5" id="age-stat-avg">-</p>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Termuda</p>
+                <p class="text-lg font-extrabold text-emerald-800 mt-0.5" id="age-stat-min">-</p>
+            </div>
+            <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-100">
+                <p class="text-[10px] font-bold uppercase tracking-wider text-amber-600">Tertua</p>
+                <p class="text-lg font-extrabold text-amber-800 mt-0.5" id="age-stat-max">-</p>
+            </div>
+        </div>
+
+        <!-- Chart + Table -->
+        <div class="p-5 space-y-5">
+            <div class="h-72 w-full">
+                <canvas id="chartAgeRange"></canvas>
+            </div>
+
+            <div class="overflow-x-auto rounded-2xl border border-slate-200/80">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200/80 uppercase text-[11px]" id="age-table-head">
+                    </thead>
+                    <tbody class="divide-y divide-slate-100" id="age-table-body">
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="text-[11px] text-slate-400 hidden" id="age-missing-note"></p>
+        </div>
+    </div>
+
     <!-- Table Section: Rekapitulasi Rombel & Kelas -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex items-center justify-between">
@@ -276,5 +379,327 @@ document.addEventListener('DOMContentLoaded', function() {
             cutout: '70%'
         }
     });
+
+    // =========================================================================
+    // RENTANG UMUR SISWA PER UNIT (PER TAHUN / PER 3 BULAN / PER BULAN)
+    // =========================================================================
+    const agePayload = <?= json_encode($ageDistributionData ?? ['buckets' => [], 'missing' => []], JSON_UNESCAPED_UNICODE) ?>;
+    const allowedUnits = <?= json_encode(array_values($allowedAgeUnits)) ?>;
+    const unitMeta = {
+        PAUD: { label: 'PAUD / TK', color: '#10B981' },
+        SD:   { label: 'SD IT',     color: '#3B82F6' },
+        SMP:  { label: 'SMP IT',    color: '#6366F1' },
+        SMA:  { label: 'SMA IT',    color: '#A855F7' }
+    };
+
+    let currentAgeMode = 'tahun'; // 'tahun' | 'triwulan' | 'bulan'
+    let currentAgeUnit = <?= json_encode($defaultAgeUnit) ?>;
+    let currentYearFilter = 'ALL';
+    let ageChartInstance = null;
+
+    const yearSelectEl = document.getElementById('age-year-filter');
+
+    function formatMonths(totalMonths) {
+        const y = Math.floor(totalMonths / 12);
+        const m = totalMonths % 12;
+        if (m === 0) return y + ' Thn';
+        return y + ' Thn ' + m + ' Bln';
+    }
+
+    function getActiveUnitsList() {
+        return currentAgeUnit === 'ALL' ? allowedUnits : [currentAgeUnit];
+    }
+
+    function refreshYearFilterOptions() {
+        const units = getActiveUnitsList();
+        const yearSet = new Set();
+        units.forEach(u => {
+            const map = (agePayload.buckets && agePayload.buckets[u]) ? agePayload.buckets[u] : {};
+            Object.keys(map).forEach(mStr => {
+                const m = parseInt(mStr, 10);
+                if (!isNaN(m)) yearSet.add(Math.floor(m / 12));
+            });
+        });
+        const sortedYears = Array.from(yearSet).sort((a, b) => a - b);
+
+        if (currentAgeMode === 'tahun') {
+            yearSelectEl.classList.add('hidden');
+            currentYearFilter = 'ALL';
+            return;
+        }
+
+        yearSelectEl.classList.remove('hidden');
+        const prev = currentYearFilter;
+        yearSelectEl.innerHTML = '<option value="ALL">Semua Usia (Tahun)</option>';
+        sortedYears.forEach(y => {
+            const opt = document.createElement('option');
+            opt.value = String(y);
+            opt.textContent = 'Khusus Usia ' + y + ' Tahun';
+            yearSelectEl.appendChild(opt);
+        });
+        if (prev !== 'ALL' && sortedYears.includes(parseInt(prev, 10))) {
+            yearSelectEl.value = prev;
+        } else {
+            currentYearFilter = 'ALL';
+            yearSelectEl.value = 'ALL';
+        }
+    }
+
+    function buildAgeBuckets() {
+        const units = getActiveUnitsList();
+        const bucketMap = new Map();
+        let totalCount = 0;
+        let sumMonths = 0;
+        let minMonths = null;
+        let maxMonths = null;
+        let missingCount = 0;
+
+        units.forEach(u => {
+            missingCount += Number((agePayload.missing && agePayload.missing[u]) || 0);
+            const map = (agePayload.buckets && agePayload.buckets[u]) ? agePayload.buckets[u] : {};
+            Object.entries(map).forEach(([mStr, counts]) => {
+                const totalM = parseInt(mStr, 10);
+                if (isNaN(totalM)) return;
+                const yr = Math.floor(totalM / 12);
+                if (currentAgeMode !== 'tahun' && currentYearFilter !== 'ALL' && yr !== parseInt(currentYearFilter, 10)) {
+                    return;
+                }
+
+                const cntL = Number(counts.L || 0);
+                const cntP = Number(counts.P || 0);
+                const cnt = cntL + cntP;
+                if (cnt <= 0) return;
+
+                totalCount += cnt;
+                sumMonths += totalM * cnt;
+                if (minMonths === null || totalM < minMonths) minMonths = totalM;
+                if (maxMonths === null || totalM > maxMonths) maxMonths = totalM;
+
+                let key, label, sublabel = '';
+                if (currentAgeMode === 'tahun') {
+                    key = yr;
+                    label = yr + ' Tahun';
+                    sublabel = (yr * 12) + ' - ' + (yr * 12 + 11) + ' bln';
+                } else if (currentAgeMode === 'triwulan') {
+                    const q = Math.floor(totalM / 3);
+                    const qInYear = q % 4;
+                    const mStart = qInYear * 3;
+                    const mEnd = mStart + 2;
+                    key = q;
+                    label = yr + ' Thn (' + mStart + '-' + mEnd + ' Bln)';
+                    sublabel = (q * 3) + ' - ' + (q * 3 + 2) + ' bln';
+                } else {
+                    const rem = totalM % 12;
+                    key = totalM;
+                    label = yr + ' Thn ' + rem + ' Bln';
+                    sublabel = totalM + ' bln';
+                }
+
+                if (!bucketMap.has(key)) {
+                    bucketMap.set(key, {
+                        key,
+                        label,
+                        sublabel,
+                        L: 0,
+                        P: 0,
+                        total: 0,
+                        byUnit: { PAUD: 0, SD: 0, SMP: 0, SMA: 0 }
+                    });
+                }
+                const b = bucketMap.get(key);
+                b.L += cntL;
+                b.P += cntP;
+                b.total += cnt;
+                b.byUnit[u] = (b.byUnit[u] || 0) + cnt;
+            });
+        });
+
+        const sorted = Array.from(bucketMap.values()).sort((a, b) => a.key - b.key);
+        return {
+            rows: sorted,
+            totalCount,
+            avgMonths: totalCount > 0 ? Math.round(sumMonths / totalCount) : null,
+            minMonths,
+            maxMonths,
+            missingCount
+        };
+    }
+
+    function renderAgeDistribution() {
+        refreshYearFilterOptions();
+        const result = buildAgeBuckets();
+        const units = getActiveUnitsList();
+
+        // Update Summary Strip
+        document.getElementById('age-stat-total').textContent = result.totalCount.toLocaleString('id-ID') + ' Siswa';
+        document.getElementById('age-stat-avg').textContent = result.avgMonths !== null ? formatMonths(result.avgMonths) : '-';
+        document.getElementById('age-stat-min').textContent = result.minMonths !== null ? formatMonths(result.minMonths) : '-';
+        document.getElementById('age-stat-max').textContent = result.maxMonths !== null ? formatMonths(result.maxMonths) : '-';
+
+        const missingEl = document.getElementById('age-missing-note');
+        if (result.missingCount > 0) {
+            missingEl.textContent = '* Catatan: ' + result.missingCount.toLocaleString('id-ID') + ' siswa aktif belum memiliki tanggal lahir yang valid sehingga tidak masuk dalam perhitungan rentang umur.';
+            missingEl.classList.remove('hidden');
+        } else {
+            missingEl.classList.add('hidden');
+        }
+
+        // Render Chart.js
+        const ctxAge = document.getElementById('chartAgeRange').getContext('2d');
+        if (ageChartInstance) {
+            ageChartInstance.destroy();
+        }
+
+        const labels = result.rows.map(r => r.label);
+        let datasets = [];
+        if (currentAgeUnit === 'ALL' && units.length > 1) {
+            datasets = units.map(u => ({
+                label: unitMeta[u]?.label || u,
+                data: result.rows.map(r => r.byUnit[u] || 0),
+                backgroundColor: unitMeta[u]?.color || '#3B82F6',
+                borderRadius: 4
+            }));
+        } else {
+            datasets = [
+                {
+                    label: 'Laki-Laki',
+                    data: result.rows.map(r => r.L),
+                    backgroundColor: '#3B82F6',
+                    borderRadius: 4
+                },
+                {
+                    label: 'Perempuan',
+                    data: result.rows.map(r => r.P),
+                    backgroundColor: '#EC4899',
+                    borderRadius: 4
+                }
+            ];
+        }
+
+        ageChartInstance = new Chart(ctxAge, {
+            type: 'bar',
+            data: { labels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: { mode: 'index', intersect: false }
+                },
+                scales: {
+                    x: {
+                        stacked: true,
+                        grid: { display: false },
+                        ticks: { maxRotation: 45, minRotation: 0, font: { size: 10 } }
+                    },
+                    y: {
+                        stacked: true,
+                        beginAtZero: true,
+                        ticks: { precision: 0 },
+                        grid: { color: '#f1f5f9' }
+                    }
+                }
+            }
+        });
+
+        // Render Table
+        const thead = document.getElementById('age-table-head');
+        const tbody = document.getElementById('age-table-body');
+        const showUnitCols = (currentAgeUnit === 'ALL' && units.length > 1);
+
+        let headHtml = '<tr><th class="px-4 py-3">Rentang Umur</th>';
+        if (showUnitCols) {
+            units.forEach(u => {
+                headHtml += '<th class="px-3 py-3 text-center">' + (unitMeta[u]?.label || u) + '</th>';
+            });
+        }
+        headHtml += '<th class="px-3 py-3 text-center">L</th><th class="px-3 py-3 text-center">P</th><th class="px-3 py-3 text-center">Total</th><th class="px-4 py-3 text-right">Persentase</th></tr>';
+        thead.innerHTML = headHtml;
+
+        if (result.rows.length === 0) {
+            const colSpan = (showUnitCols ? units.length : 0) + 5;
+            tbody.innerHTML = '<tr><td colspan="' + colSpan + '" class="px-4 py-8 text-center text-slate-400">Belum ada data tanggal lahir siswa untuk filter ini.</td></tr>';
+            return;
+        }
+
+        let bodyHtml = '';
+        const unitTotals = { PAUD: 0, SD: 0, SMP: 0, SMA: 0 };
+        let sumL = 0, sumP = 0;
+
+        result.rows.forEach(r => {
+            sumL += r.L;
+            sumP += r.P;
+            const pct = result.totalCount > 0 ? ((r.total / result.totalCount) * 100).toFixed(1) : '0.0';
+            bodyHtml += '<tr class="hover:bg-slate-50/80 transition-colors">';
+            bodyHtml += '<td class="px-4 py-2.5 font-bold text-slate-800 whitespace-nowrap">' + r.label + ' <span class="text-[10px] font-normal text-slate-400 ml-1">(' + r.sublabel + ')</span></td>';
+            if (showUnitCols) {
+                units.forEach(u => {
+                    const v = r.byUnit[u] || 0;
+                    unitTotals[u] += v;
+                    bodyHtml += '<td class="px-3 py-2.5 text-center ' + (v > 0 ? 'font-semibold text-slate-700' : 'text-slate-300') + '">' + v.toLocaleString('id-ID') + '</td>';
+                });
+            }
+            bodyHtml += '<td class="px-3 py-2.5 text-center text-blue-600 font-medium">' + r.L.toLocaleString('id-ID') + '</td>';
+            bodyHtml += '<td class="px-3 py-2.5 text-center text-pink-600 font-medium">' + r.P.toLocaleString('id-ID') + '</td>';
+            bodyHtml += '<td class="px-3 py-2.5 text-center font-extrabold text-slate-900">' + r.total.toLocaleString('id-ID') + '</td>';
+            bodyHtml += '<td class="px-4 py-2.5 text-right"><div class="inline-flex items-center gap-2"><div class="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-primary-500 rounded-full" style="width:' + Math.min(100, parseFloat(pct)) + '%"></div></div><span class="font-bold text-slate-700 w-10 text-right">' + pct + '%</span></div></td>';
+            bodyHtml += '</tr>';
+        });
+
+        bodyHtml += '<tr class="bg-slate-50 font-extrabold text-slate-900 border-t border-slate-200">';
+        bodyHtml += '<td class="px-4 py-3">TOTAL KESELURUHAN</td>';
+        if (showUnitCols) {
+            units.forEach(u => {
+                bodyHtml += '<td class="px-3 py-3 text-center">' + (unitTotals[u] || 0).toLocaleString('id-ID') + '</td>';
+            });
+        }
+        bodyHtml += '<td class="px-3 py-3 text-center text-blue-700">' + sumL.toLocaleString('id-ID') + '</td>';
+        bodyHtml += '<td class="px-3 py-3 text-center text-pink-700">' + sumP.toLocaleString('id-ID') + '</td>';
+        bodyHtml += '<td class="px-3 py-3 text-center">' + result.totalCount.toLocaleString('id-ID') + '</td>';
+        bodyHtml += '<td class="px-4 py-3 text-right">100%</td>';
+        bodyHtml += '</tr>';
+
+        tbody.innerHTML = bodyHtml;
+    }
+
+    document.querySelectorAll('.age-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            currentAgeMode = btn.dataset.ageMode || 'tahun';
+            document.querySelectorAll('.age-mode-btn').forEach(b => {
+                const active = b === btn;
+                b.classList.toggle('bg-white', active);
+                b.classList.toggle('text-primary-700', active);
+                b.classList.toggle('shadow-xs', active);
+                b.classList.toggle('text-slate-600', !active);
+            });
+            renderAgeDistribution();
+        });
+    });
+
+    document.querySelectorAll('.age-unit-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            currentAgeUnit = btn.dataset.ageUnit || 'ALL';
+            document.querySelectorAll('.age-unit-btn').forEach(b => {
+                const active = b === btn;
+                b.classList.toggle('bg-primary-600', active);
+                b.classList.toggle('text-white', active);
+                b.classList.toggle('shadow-xs', active);
+                b.classList.toggle('bg-white', !active);
+                b.classList.toggle('text-slate-600', !active);
+                b.classList.toggle('border', !active);
+                b.classList.toggle('border-slate-200', !active);
+            });
+            renderAgeDistribution();
+        });
+    });
+
+    if (yearSelectEl) {
+        yearSelectEl.addEventListener('change', () => {
+            currentYearFilter = yearSelectEl.value || 'ALL';
+            renderAgeDistribution();
+        });
+    }
+
+    renderAgeDistribution();
 });
 </script>

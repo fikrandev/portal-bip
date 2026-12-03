@@ -6,6 +6,34 @@
 
 class SiswaController
 {
+    /**
+     * Halaman awal modul Kelola Siswa:
+     * Langsung memuat Dashboard jika tidak ada parameter filter Data Siswa.
+     */
+    public static function landing(): void
+    {
+        $hasDataFilter = isset($_GET['jenjang'])
+            || isset($_GET['kelas'])
+            || isset($_GET['search'])
+            || isset($_GET['page'])
+            || isset($_GET['ta'])
+            || isset($_GET['dapodik'])
+            || isset($_GET['status'])
+            || (($_GET['view'] ?? '') === 'data');
+
+        if ($hasDataFilter) {
+            self::index();
+            return;
+        }
+
+        if (RBAC::hasPermission('siswa.dashboard')) {
+            self::statistik();
+            return;
+        }
+
+        self::index();
+    }
+
     public static function index(): void
     {
         if (!RBAC::hasPermission('siswa.data.view')) {
@@ -18,8 +46,11 @@ class SiswaController
             ]);
         }
 
-        $pageTitle = 'Kelola Data Siswa';
-        $breadcrumbs = [['label' => 'Kelola Siswa']];
+        $pageTitle = 'Data Siswa';
+        $breadcrumbs = [
+            ['label' => 'Kelola Siswa', 'url' => url('kelola-siswa')],
+            ['label' => 'Data Siswa']
+        ];
         
         $db = Database::getInstance();
         
@@ -1124,14 +1155,14 @@ class SiswaController
     }
 
     // ==========================================
-    // 1. DASHBOARD & STATISTIK KESISWAAN
+    // 1. DASHBOARD KESISWAAN
     // ==========================================
     public static function statistik(): void
     {
-        $pageTitle = 'Dashboard & Statistik Kesiswaan';
+        $pageTitle = 'Dashboard';
         $breadcrumbs = [
             ['label' => 'Kelola Siswa', 'url' => url('kelola-siswa')],
-            ['label' => 'Dashboard Statistik']
+            ['label' => 'Dashboard']
         ];
 
         $db = Database::getInstance();
@@ -1189,6 +1220,92 @@ class SiswaController
             GROUP BY kelas, jenjang
             ORDER BY jenjang ASC, kelas ASC
         ", $rkParams);
+
+        // Distribusi Rentang Umur per Unit (Per Tahun / Per 3 Bulan / Per Bulan)
+        $ageParams = [];
+        $ageCond = Auth::jenjangSqlCondition('jenjang', $ageParams);
+        $ageRows = $db->findAll("
+            SELECT
+                jenjang,
+                jenis_kelamin,
+                COALESCE(NULLIF(tgl_lahir, '0000-00-00'), NULLIF(tanggal_lahir, '0000-00-00')) AS dob
+            FROM siswa
+            WHERE is_active = 1 AND ({$ageCond})
+        ", $ageParams);
+
+        $todayObj = new DateTime('today');
+        $ageBucketsByUnit = [
+            'PAUD' => [],
+            'SD'   => [],
+            'SMP'  => [],
+            'SMA'  => [],
+        ];
+        $ageMissingByUnit = [
+            'PAUD' => 0,
+            'SD'   => 0,
+            'SMP'  => 0,
+            'SMA'  => 0,
+        ];
+
+        foreach ($ageRows as $ar) {
+            $jRaw = strtoupper(trim((string)($ar['jenjang'] ?? '')));
+            if ($jRaw === 'TK' || strpos($jRaw, 'PAUD') !== false) {
+                $uKey = 'PAUD';
+            } elseif (strpos($jRaw, 'SMA') !== false) {
+                $uKey = 'SMA';
+            } elseif (strpos($jRaw, 'SMP') !== false) {
+                $uKey = 'SMP';
+            } elseif (strpos($jRaw, 'SD') !== false) {
+                $uKey = 'SD';
+            } else {
+                continue;
+            }
+
+            $dobStr = trim((string)($ar['dob'] ?? ''));
+            if ($dobStr === '' || $dobStr === '0000-00-00') {
+                $ageMissingByUnit[$uKey]++;
+                continue;
+            }
+
+            try {
+                $birthObj = new DateTime($dobStr);
+                if ($birthObj > $todayObj) {
+                    $ageMissingByUnit[$uKey]++;
+                    continue;
+                }
+                $diff = $birthObj->diff($todayObj);
+                $totalMonths = ($diff->y * 12) + $diff->m;
+                if ($totalMonths < 0 || $totalMonths > 360) {
+                    $ageMissingByUnit[$uKey]++;
+                    continue;
+                }
+            } catch (Throwable $e) {
+                $ageMissingByUnit[$uKey]++;
+                continue;
+            }
+
+            $jkRaw = strtoupper(trim((string)($ar['jenis_kelamin'] ?? '')));
+            $isFemale = ($jkRaw === 'P' || strpos($jkRaw, 'PEREMPUAN') !== false);
+            if (!isset($ageBucketsByUnit[$uKey][$totalMonths])) {
+                $ageBucketsByUnit[$uKey][$totalMonths] = ['L' => 0, 'P' => 0];
+            }
+            if ($isFemale) {
+                $ageBucketsByUnit[$uKey][$totalMonths]['P']++;
+            } else {
+                $ageBucketsByUnit[$uKey][$totalMonths]['L']++;
+            }
+        }
+
+        foreach ($ageBucketsByUnit as &$uMap) {
+            ksort($uMap);
+        }
+        unset($uMap);
+
+        $ageDistributionData = [
+            'reference_date' => $todayObj->format('Y-m-d'),
+            'buckets'        => $ageBucketsByUnit,
+            'missing'        => $ageMissingByUnit,
+        ];
 
         ob_start();
         include MODULES_PATH . '/kelola-siswa/views/statistik.php';

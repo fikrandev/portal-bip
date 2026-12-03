@@ -138,7 +138,7 @@
                 $urlParams['jenjang'] = $key;
             }
             $urlParams['page'] = 1;
-            $tabUrl = url('kelola-siswa' . (!empty($urlParams) ? '?' . http_build_query($urlParams) : ''));
+            $tabUrl = url('kelola-siswa/data' . (!empty($urlParams) ? '?' . http_build_query($urlParams) : ''));
             ?>
             <a href="<?= $tabUrl ?>" class="px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-2 <?= $isActiveTab ? 'border-primary-200 text-primary-800 bg-primary-50/60 rounded-t-xl' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300' ?>">
                 <span><?= $tab['icon'] ?></span>
@@ -152,7 +152,7 @@
 
     <!-- Filter & Search Controls -->
     <div class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs">
-        <form method="GET" action="<?= url('kelola-siswa') ?>" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <form method="GET" action="<?= url('kelola-siswa/data') ?>" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             <?php if (!empty($filterJenjang)): ?>
                 <input type="hidden" name="jenjang" value="<?= e($filterJenjang) ?>">
             <?php endif; ?>
@@ -203,7 +203,7 @@
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
                     <span>Filter</span>
                 </button>
-                <a href="<?= url('kelola-siswa' . (!empty($filterJenjang) ? '?jenjang=' . urlencode($filterJenjang) : '')) ?>" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition-colors" title="Reset Filter">
+                <a href="<?= url('kelola-siswa/data' . (!empty($filterJenjang) ? '?jenjang=' . urlencode($filterJenjang) : '')) ?>" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs transition-colors" title="Reset Filter">
                     ✕
                 </a>
             </div>
@@ -393,21 +393,21 @@
                     ?>
                     <?php if ($page > 1): ?>
                         <?php $queryParams['page'] = $page - 1; ?>
-                        <a href="<?= url('kelola-siswa?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold">
+                        <a href="<?= url('kelola-siswa/data?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold">
                             ← Prev
                         </a>
                     <?php endif; ?>
 
                     <?php for ($p = max(1, $page - 2); $p <= min($totalPages, $page + 2); $p++): ?>
                         <?php $queryParams['page'] = $p; ?>
-                        <a href="<?= url('kelola-siswa?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl font-bold <?= $p === $page ? 'bg-primary-600 text-white shadow-xs' : 'border border-slate-200 text-slate-600 hover:bg-slate-50' ?>">
+                        <a href="<?= url('kelola-siswa/data?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl font-bold <?= $p === $page ? 'bg-primary-600 text-white shadow-xs' : 'border border-slate-200 text-slate-600 hover:bg-slate-50' ?>">
                             <?= $p ?>
                         </a>
                     <?php endfor; ?>
 
                     <?php if ($page < $totalPages): ?>
                         <?php $queryParams['page'] = $page + 1; ?>
-                        <a href="<?= url('kelola-siswa?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold">
+                        <a href="<?= url('kelola-siswa/data?' . http_build_query($queryParams)) ?>" class="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold">
                             Next →
                         </a>
                     <?php endif; ?>

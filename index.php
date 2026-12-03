@@ -314,7 +314,8 @@ $router->post('/modules-manager/delete/{id}', [ModuleController::class, 'delete'
 
 // -- Kelola Siswa --
 $router->get('/kelola-siswa/statistik', [SiswaController::class, 'statistik'], [Middleware::permissionRequired('siswa.dashboard')]);
-$router->get('/kelola-siswa', [SiswaController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-siswa/data', [SiswaController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-siswa', [SiswaController::class, 'landing'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-siswa/create', [SiswaController::class, 'create'], [Middleware::permissionRequired('siswa.data.create')]);
 $router->post('/kelola-siswa/store', [SiswaController::class, 'store'], [Middleware::permissionRequired('siswa.data.create')]);
 $router->get('/kelola-siswa/detail/{id}', [SiswaController::class, 'detail'], [Middleware::permissionRequired('siswa.data.view')]);
