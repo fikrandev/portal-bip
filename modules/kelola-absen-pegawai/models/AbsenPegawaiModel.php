@@ -2257,6 +2257,7 @@ class AbsenPegawaiModel
 
         $whereSql = implode(' AND ', $where);
 
+        $todayWita = date('Y-m-d');
         $rows = self::db()->findAll("
             SELECT 
                 p.id, p.niy, p.nama, p.gelar, p.foto,
@@ -2291,11 +2292,11 @@ class AbsenPegawaiModel
             LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
             LEFT JOIN `absen_pegawai_lokasi` l ON l.pegawai_id = p.id
             LEFT JOIN `absen_pegawai_lokasi_unit` u ON u.unit_tugas = COALESCE(NULLIF(TRIM(p.unit_tugas), ''), (mu.nama COLLATE utf8mb4_unicode_ci), 'Yayasan')
-            LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = CURDATE()
+            LEFT JOIN `absen_pegawai_log` apl ON apl.pegawai_id = p.id AND apl.tanggal = ?
             WHERE {$whereSql}
             GROUP BY p.id
             ORDER BY p.nama ASC
-        ", $params);
+        ", array_merge([$todayWita], $params));
 
         $result = [];
         foreach ($rows as $r) {
@@ -2543,10 +2544,11 @@ class AbsenPegawaiModel
             ];
         }
 
-        // Cek apakah sudah pernah check-in hari ini
+        // Cek apakah sudah pernah check-in hari ini (gunakan tanggal WITA PHP agar selalu konsisten)
+        $todayDate = date('Y-m-d');
         $existing = self::db()->find(
-            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = CURDATE() LIMIT 1",
-            [$pegawaiId]
+            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = ? ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') DESC, id DESC LIMIT 1",
+            [$pegawaiId, $todayDate]
         );
 
         if ($existing && !empty($existing['jam_masuk'])) {
@@ -2585,7 +2587,7 @@ class AbsenPegawaiModel
                     `pegawai_id`, `tanggal`, `jam_masuk`, `status`, `nama_kantor_absen`,
                     `lat_masuk`, `lng_masuk`, `jarak_masuk_meter`, `radius_saat_absen`, `keterangan`
                 ) VALUES (
-                    ?, CURDATE(), ?, ?, ?,
+                    ?, ?, ?, ?, ?,
                     ?, ?, ?, ?, ?
                 ) ON DUPLICATE KEY UPDATE
                     `jam_masuk` = VALUES(`jam_masuk`),
@@ -2598,6 +2600,7 @@ class AbsenPegawaiModel
                     `updated_at` = NOW()
             ", [
                 $pegawaiId,
+                $todayDate,
                 $currentTime,
                 $status,
                 $namaKantor,
@@ -2611,13 +2614,16 @@ class AbsenPegawaiModel
             // Sinkronkan ke tabel absensi_pegawai jika ada
             try {
                 $uid = (int)self::db()->findColumn("SELECT user_id FROM `pegawai` WHERE `id` = ? LIMIT 1", [$pegawaiId]);
+                if ($uid <= 0) {
+                    $uid = (int)self::db()->findColumn("SELECT id FROM `users` WHERE `pegawai_id` = ? LIMIT 1", [$pegawaiId]);
+                }
                 if ($uid > 0) {
                     self::db()->query("
                         INSERT INTO `absensi_pegawai` (
                             `user_id`, `tanggal`, `jam_masuk`, `status_kehadiran`,
                             `latitude_masuk`, `longitude_masuk`, `jarak_masuk_meter`, `keterangan`
                         ) VALUES (
-                            ?, CURDATE(), ?, ?,
+                            ?, ?, ?, ?,
                             ?, ?, ?, ?
                         ) ON DUPLICATE KEY UPDATE
                             `jam_masuk` = VALUES(`jam_masuk`),
@@ -2628,6 +2634,7 @@ class AbsenPegawaiModel
                             `keterangan` = VALUES(`keterangan`)
                     ", [
                         $uid,
+                        $todayDate,
                         $currentTime,
                         strtolower($status),
                         $lat,
@@ -2667,9 +2674,10 @@ class AbsenPegawaiModel
             return ['success' => false, 'message' => 'Identitas pegawai tidak valid.'];
         }
 
+        $todayDate = date('Y-m-d');
         $log = self::db()->find(
-            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = CURDATE() LIMIT 1",
-            [$pegawaiId]
+            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = ? ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') DESC, id DESC LIMIT 1",
+            [$pegawaiId, $todayDate]
         );
 
         if (!$log || empty($log['jam_masuk'])) {
@@ -2732,18 +2740,22 @@ class AbsenPegawaiModel
                     `lng_pulang` = ?,
                     `jarak_pulang_meter` = ?,
                     `updated_at` = NOW()
-                WHERE `pegawai_id` = ? AND `tanggal` = CURDATE()
+                WHERE `pegawai_id` = ? AND `tanggal` = ?
             ", [
                 $currentTime,
                 $lat,
                 $lng,
                 $jarak,
-                $pegawaiId
+                $pegawaiId,
+                $todayDate
             ]);
 
             // Sinkronkan ke tabel absensi_pegawai jika ada
             try {
                 $uid = (int)self::db()->findColumn("SELECT user_id FROM `pegawai` WHERE `id` = ? LIMIT 1", [$pegawaiId]);
+                if ($uid <= 0) {
+                    $uid = (int)self::db()->findColumn("SELECT id FROM `users` WHERE `pegawai_id` = ? LIMIT 1", [$pegawaiId]);
+                }
                 if ($uid > 0) {
                     self::db()->query("
                         UPDATE `absensi_pegawai`
@@ -2752,8 +2764,8 @@ class AbsenPegawaiModel
                             `longitude_pulang` = ?,
                             `jarak_pulang_meter` = ?,
                             `updated_at` = NOW()
-                        WHERE `user_id` = ? AND `tanggal` = CURDATE()
-                    ", [$currentTime, $lat, $lng, (int)round($jarak), $uid]);
+                        WHERE `user_id` = ? AND `tanggal` = ?
+                    ", [$currentTime, $lat, $lng, (int)round($jarak), $uid, $todayDate]);
                 }
             } catch (Throwable $e) {}
 
@@ -2788,9 +2800,10 @@ class AbsenPegawaiModel
             ];
         }
 
+        $todayDate = date('Y-m-d');
         $log = self::db()->find(
-            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = CURDATE() LIMIT 1",
-            [$pegawaiId]
+            "SELECT * FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = ? ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') DESC, id DESC LIMIT 1",
+            [$pegawaiId, $todayDate]
         );
 
         if (!$log || empty($log['jam_masuk'])) {

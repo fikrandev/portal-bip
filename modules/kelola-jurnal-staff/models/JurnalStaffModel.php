@@ -140,7 +140,7 @@ class JurnalStaffModel
             ];
         }
 
-        // 2. Cek catatan absensi harian (absen_pegawai_log)
+        // 2. Cek catatan absensi harian (absen_pegawai_log, dengan fallback absensi_pegawai)
         $log = $preloadedAbsenLog;
         if ($log === null) {
             try {
@@ -149,8 +149,31 @@ class JurnalStaffModel
                     SELECT status, jam_masuk, jam_pulang
                     FROM `absen_pegawai_log`
                     WHERE pegawai_id = ? AND tanggal = ?
+                    ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') DESC, id DESC
                     LIMIT 1
                 ", [$pegawaiId, $date]) ?: [];
+
+                // Fallback: cek tabel absensi_pegawai via users.id jika absen_pegawai_log kosong
+                if (empty($log)) {
+                    try {
+                        $linkedUid = (int)($db->find("SELECT id FROM `users` WHERE pegawai_id = ? LIMIT 1", [$pegawaiId])['id'] ?? 0);
+                        if ($linkedUid <= 0) {
+                            $linkedUid = (int)($db->find("SELECT user_id FROM `pegawai` WHERE id = ? LIMIT 1", [$pegawaiId])['user_id'] ?? 0);
+                        }
+                        if ($linkedUid > 0) {
+                            $altLog = $db->find("
+                                SELECT status_kehadiran AS status, jam_masuk, jam_pulang
+                                FROM `absensi_pegawai`
+                                WHERE user_id = ? AND tanggal = ?
+                                ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') DESC, id DESC
+                                LIMIT 1
+                            ", [$linkedUid, $date]);
+                            if (!empty($altLog)) {
+                                $log = $altLog;
+                            }
+                        }
+                    } catch (Throwable $eAlt) {}
+                }
             } catch (Throwable $e) {
                 $log = [];
             }
@@ -189,7 +212,13 @@ class JurnalStaffModel
         }
 
         $jamMasukRaw = trim((string)($log['jam_masuk'] ?? ''));
-        if ($jamMasukRaw === '') {
+        if ($jamMasukRaw === '00:00:00' || $jamMasukRaw === '00:00') {
+            $jamMasukRaw = '';
+        }
+
+        $isExplicitPresentStatus = in_array($statusLower, ['hadir', 'hadir tepat waktu', 'tepat waktu', 'terlambat', 'wfa', 'wfh'], true);
+
+        if ($jamMasukRaw === '' && !$isExplicitPresentStatus) {
             $isToday = ($date === $today);
             return [
                 'can_fill'     => false,
@@ -204,10 +233,14 @@ class JurnalStaffModel
             ];
         }
 
-        $jmTs = strtotime($jamMasukRaw);
-        $jamMasukNorm = $jmTs !== false ? date('H:i:s', $jmTs) : $jamMasukRaw;
-        $jamMasukHi   = substr($jamMasukNorm, 0, 5);
-        $isLate       = ($statusLower === 'terlambat');
+        $jamMasukNorm = null;
+        $jamMasukHi   = null;
+        if ($jamMasukRaw !== '') {
+            $jmTs = strtotime($jamMasukRaw);
+            $jamMasukNorm = $jmTs !== false ? date('H:i:s', $jmTs) : $jamMasukRaw;
+            $jamMasukHi   = substr($jamMasukNorm, 0, 5);
+        }
+        $isLate = ($statusLower === 'terlambat');
 
         return [
             'can_fill'     => true,
@@ -217,8 +250,8 @@ class JurnalStaffModel
             'jam_masuk_hi' => $jamMasukHi,
             'is_late'      => $isLate,
             'message'      => $isLate
-                ? "Absen masuk tercatat pukul {$jamMasukHi} WITA (Terlambat). Slot jam yang telah berakhir sebelum kedatangan otomatis bernilai 0 dan terkunci."
-                : "Absen masuk tercatat pukul {$jamMasukHi} WITA.",
+                ? ("Absen masuk tercatat" . ($jamMasukHi ? " pukul {$jamMasukHi} WITA" : '') . " (Terlambat). Slot jam yang telah berakhir sebelum kedatangan otomatis bernilai 0 dan terkunci.")
+                : ($jamMasukHi ? "Absen masuk tercatat pukul {$jamMasukHi} WITA." : "Kehadiran tercatat ({$statusRaw})."),
         ];
     }
 
@@ -272,6 +305,7 @@ class JurnalStaffModel
                 $sql .= " AND pegawai_id = ?";
                 $params[] = $pegawaiId;
             }
+            $sql .= " ORDER BY (jam_masuk IS NOT NULL AND jam_masuk != '' AND jam_masuk != '00:00:00') ASC, id ASC";
             $rows = $db->findAll($sql, $params);
             foreach ($rows as $r) {
                 $map[(int)$r['pegawai_id']][(string)$r['tanggal']] = $r;

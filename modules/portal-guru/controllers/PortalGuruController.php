@@ -99,8 +99,14 @@ class PortalGuruController
 
         $pegawai = null;
 
+        // 0. Prioritaskan relasi eksplisit users.pegawai_id agar 100% konsisten dengan Data Pegawai, Absen & Jurnal
+        if (!empty($user['pegawai_id'])) {
+            $pegawai = $db->find("SELECT * FROM pegawai WHERE id = ? LIMIT 1", [(int)$user['pegawai_id']]);
+        }
+
         // Fast primary-key lookup when pegawai_id is cached in session for this user
         if (
+            !$pegawai &&
             !empty($_SESSION['portal_guru_pegawai_id']) &&
             (int) ($_SESSION['portal_guru_cache_uid'] ?? 0) === $uid
         ) {
@@ -1608,10 +1614,10 @@ class PortalGuruController
      */
     public static function simpanJurnalStaff(): void
     {
+        $teacher = self::getLoggedInTeacher();
         self::releaseSessionLock();
         header('Content-Type: application/json; charset=utf-8');
 
-        $teacher = self::getLoggedInTeacher();
         $pegawaiId = (int) ($teacher['pegawai_id'] ?: $teacher['user_id'] ?: 0);
         if ($pegawaiId <= 0) {
             echo json_encode(['success' => false, 'message' => 'Identitas pegawai tidak ditemukan.']);

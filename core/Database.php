@@ -23,6 +23,20 @@ class Database
 
         try {
             $this->pdo = new PDO($dsn, DB_USER, DB_PASS, DB_OPTIONS);
+            // Sinkronkan timezone sesi MySQL dengan APP_TIMEZONE (Asia/Makassar / WITA +08:00)
+            // agar CURDATE() & NOW() selalu konsisten dengan PHP date('Y-m-d') khususnya pukul 00:00–08:00 WITA
+            try {
+                $tzOffset = (new DateTimeZone(defined('APP_TIMEZONE') ? APP_TIMEZONE : 'Asia/Makassar'))
+                    ->getOffset(new DateTime('now', new DateTimeZone('UTC')));
+                $sign = $tzOffset >= 0 ? '+' : '-';
+                $absSec = abs($tzOffset);
+                $tzStr = sprintf('%s%02d:%02d', $sign, intdiv($absSec, 3600), intdiv($absSec % 3600, 60));
+                $this->pdo->exec("SET time_zone = '{$tzStr}'");
+            } catch (Throwable $tzEx) {
+                try {
+                    $this->pdo->exec("SET time_zone = '+08:00'");
+                } catch (Throwable $tzEx2) {}
+            }
         } catch (PDOException $e) {
             error_log('Database Connection Error: ' . $e->getMessage());
             $errorMsg = htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8');
