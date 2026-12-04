@@ -421,9 +421,11 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                                 <span class="text-[10px] font-normal text-sky-700">(<?= (int)($d['jurnal_guru_pic'] ?? 0) ?> Kls &bull; <?= (int)$d['jurnal_guru_jp'] ?> JP)</span>
                                             </div>
                                         <?php else: ?>
+                                            <?php $jsPctFmt = rtrim(rtrim(number_format((float)($d['jurnal_staff_persen'] ?? 0), 1, ',', '.'), '0'), ','); ?>
                                             <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-900 font-bold">
                                                 <span>Jurnal Support:</span>
-                                                <span><?= (int)$d['jurnal_staff_sesi'] ?> Sesi (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)</span>
+                                                <span><?= $jsPctFmt ?>%</span>
+                                                <span class="text-[10px] font-normal text-violet-700">(<?= (int)$d['jurnal_staff_sesi'] ?> Sesi &bull; <?= (int)$d['jurnal_staff_selesai'] ?> sls)</span>
                                             </div>
                                         <?php endif; ?>
                                     </td>
@@ -1263,11 +1265,13 @@ function openDetailGajiModal(d) {
     document.getElementById('mdg_sub').textContent = `${d.unit_tugas || '-'} • ${d.jabatan || '-'} • ${isGuru ? 'GURU (Jurnal Guru / PIC)' : 'SUPPORT SYSTEM (Jurnal Support System)'}`;
 
     const statsBar = document.getElementById('mdg_stats_bar');
+    const jsPctVal = parseFloat(d.jurnal_staff_persen || 0);
+    const jsPctLabel = Number.isInteger(jsPctVal) ? String(jsPctVal) : jsPctVal.toFixed(1).replace('.', ',');
     statsBar.innerHTML = `
         <div><span class="text-slate-400">Hadir:</span> <strong>${d.hadir}/${d.hari_kerja} HK</strong></div>
         <div><span class="text-slate-400">Telat/Alpa:</span> <strong class="text-amber-700">${d.terlambat}</strong> / <strong class="text-rose-700">${d.alpa}</strong></div>
         <div><span class="text-slate-400">Izin/Sakit/Cuti:</span> <strong>${parseInt(d.izin||0)+parseInt(d.sakit||0)+parseInt(d.cuti||0)}</strong></div>
-        <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Support:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi} PIC (${d.jurnal_guru_pic || 0} Kls • ${d.jurnal_guru_jp} JP)` : `${d.jurnal_staff_sesi} sesi`}</strong></div>
+        <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Support:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi} PIC (${d.jurnal_guru_pic || 0} Kls • ${d.jurnal_guru_jp} JP)` : `${jsPctLabel}% (${d.jurnal_staff_sesi} sesi)`}</strong></div>
     `;
 
     const wrap = document.getElementById('mdg_items_wrap');
@@ -1294,10 +1298,12 @@ function addDetailItemRow(it = {}) {
     const row = document.createElement('div');
     row.className = 'grid grid-cols-12 gap-2 items-center p-2 rounded-xl bg-slate-50 border border-slate-200 mdg-item-row';
     const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+    const basis = String(it.basis_hitung || 'tetap');
+    const isPct = (basis === 'persen_jurnal_staff');
     row.innerHTML = `
         <input type="hidden" name="items[${idx}][jenis_gaji_id]" value="${esc(it.jenis_gaji_id || 0)}">
         <input type="hidden" name="items[${idx}][kode]" value="${esc(it.kode || 'CUSTOM')}">
-        <input type="hidden" name="items[${idx}][basis_hitung]" value="${esc(it.basis_hitung || 'tetap')}">
+        <input type="hidden" name="items[${idx}][basis_hitung]" value="${esc(basis)}" class="mdg-basis">
         <div class="col-span-4">
             <input type="text" name="items[${idx}][nama]" value="${esc(it.nama || '')}" placeholder="Nama Komponen" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold">
         </div>
@@ -1308,7 +1314,10 @@ function addDetailItemRow(it = {}) {
             </select>
         </div>
         <div class="col-span-2">
-            <input type="number" step="1" name="items[${idx}][qty]" value="${esc(it.qty ?? 1)}" oninput="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-qty">
+            <div class="relative">
+                <input type="number" step="${isPct ? '0.1' : '1'}" name="items[${idx}][qty]" value="${esc(it.qty ?? 1)}" oninput="recalcModalDetailTotal()" class="w-full px-2 ${isPct ? 'pr-6' : ''} py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-qty">
+                ${isPct ? '<span class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-extrabold text-violet-700 pointer-events-none">%</span>' : ''}
+            </div>
         </div>
         <div class="col-span-3">
             <input type="number" step="1" name="items[${idx}][tarif]" value="${Math.round(parseFloat(it.tarif || 0))}" oninput="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-tarif">
@@ -1323,9 +1332,11 @@ function recalcModalDetailTotal() {
     let net = 0;
     document.querySelectorAll('#mdg_items_wrap .mdg-item-row').forEach(r => {
         const kat = r.querySelector('.mdg-kat').value;
+        const basisEl = r.querySelector('.mdg-basis');
+        const basis = basisEl ? basisEl.value : 'tetap';
         const qty = parseFloat(r.querySelector('.mdg-qty').value || 0);
         const tarif = parseFloat(r.querySelector('.mdg-tarif').value || 0);
-        const sub = qty * tarif;
+        const sub = (basis === 'persen_jurnal_staff') ? (tarif * (qty / 100)) : (qty * tarif);
         net += (kat === 'potongan' ? -sub : sub);
     });
     net += parseFloat(document.getElementById('mdg_penyesuaian').value || 0);

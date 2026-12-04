@@ -93,7 +93,8 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
         <?php if ($isGuru): ?>
             <div class="stat-box" style="background:#eff6ff;border-color:#bfdbfe;"><div class="n" style="color:#1d4ed8;"><?= (int)$detail['jurnal_guru_sesi'] ?>x</div><div class="l">Jurnal PIC (<?= (int)($detail['jurnal_guru_pic'] ?? 0) ?> Kls / <?= (int)$detail['jurnal_guru_jp'] ?> JP)</div></div>
         <?php else: ?>
-            <div class="stat-box" style="background:#f5f3ff;border-color:#ddd6fe;"><div class="n" style="color:#6d28d9;"><?= (int)$detail['jurnal_staff_sesi'] ?> Sesi</div><div class="l">Jurnal Support (<?= (int)$detail['jurnal_staff_selesai'] ?> Sls)</div></div>
+            <?php $jsPctSlip = rtrim(rtrim(number_format((float)($detail['jurnal_staff_persen'] ?? 0), 1, ',', '.'), '0'), ','); ?>
+            <div class="stat-box" style="background:#f5f3ff;border-color:#ddd6fe;"><div class="n" style="color:#6d28d9;"><?= $jsPctSlip ?>%</div><div class="l">Jurnal Support (<?= (int)$detail['jurnal_staff_sesi'] ?> Sesi)</div></div>
         <?php endif; ?>
     </div>
 
@@ -105,9 +106,15 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
                 <?php if (empty($pendapatan)): ?>
                     <tr><td colspan="3" style="color:#94a3b8;">Tidak ada komponen pendapatan</td></tr>
                 <?php else: foreach ($pendapatan as $it): ?>
+                    <?php
+                        $isPctItem = (($it['basis_hitung'] ?? '') === 'persen_jurnal_staff');
+                        $qtyDisp = $isPctItem
+                            ? (rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%')
+                            : number_format((float)$it['qty'], 0, ',', '.');
+                    ?>
                     <tr>
                         <td><strong><?= e($it['nama']) ?></strong></td>
-                        <td class="num"><?= number_format((float)$it['qty'], 0, ',', '.') ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
+                        <td class="num"><?= $qtyDisp ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
                         <td class="num">Rp <?= number_format((float)$it['subtotal'], 0, ',', '.') ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
@@ -132,9 +139,15 @@ $isGuru = ($detail['kategori_pegawai'] ?? 'guru') === 'guru';
                 <?php if (empty($potongan) && (float)$detail['penyesuaian_lain'] >= 0): ?>
                     <tr><td colspan="3" style="color:#94a3b8;">Tidak ada potongan</td></tr>
                 <?php else: foreach ($potongan as $it): ?>
+                    <?php
+                        $isPctItem = (($it['basis_hitung'] ?? '') === 'persen_jurnal_staff');
+                        $qtyDisp = $isPctItem
+                            ? (rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%')
+                            : number_format((float)$it['qty'], 0, ',', '.');
+                    ?>
                     <tr>
                         <td><strong><?= e($it['nama']) ?></strong></td>
-                        <td class="num"><?= number_format((float)$it['qty'], 0, ',', '.') ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
+                        <td class="num"><?= $qtyDisp ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
                         <td class="num">Rp <?= number_format((float)$it['subtotal'], 0, ',', '.') ?></td>
                     </tr>
                 <?php endforeach; endif; ?>

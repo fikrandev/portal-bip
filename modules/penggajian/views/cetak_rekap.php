@@ -83,7 +83,8 @@ foreach ($detailList as $d) {
                     <?php if ($isGuru): ?>
                         Jurnal Guru: <strong><?= (int)$d['jurnal_guru_sesi'] ?> PIC</strong> (<?= (int)($d['jurnal_guru_pic'] ?? 0) ?> Kls &bull; <?= (int)$d['jurnal_guru_jp'] ?> JP)
                     <?php else: ?>
-                        Jurnal Support: <strong><?= (int)$d['jurnal_staff_sesi'] ?> sesi</strong> (<?= (int)$d['jurnal_staff_selesai'] ?> selesai)
+                        <?php $jsPctCetak = rtrim(rtrim(number_format((float)($d['jurnal_staff_persen'] ?? 0), 1, ',', '.'), '0'), ','); ?>
+                        Jurnal Support: <strong><?= $jsPctCetak ?>%</strong> (<?= (int)$d['jurnal_staff_sesi'] ?> sesi &bull; <?= (int)$d['jurnal_staff_selesai'] ?> sls)
                     <?php endif; ?>
                 </td>
                 <td class="num">Rp <?= number_format((float)$d['total_pendapatan'] + max(0, (float)$d['penyesuaian_lain']), 0, ',', '.') ?></td>

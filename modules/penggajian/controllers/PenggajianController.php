@@ -409,7 +409,7 @@ class PenggajianController
         $headers = [
             'No', 'Nama Pegawai', 'NIY', 'Bank', 'No. Rekening BSI', 'Jabatan', 'Unit', 'Jenis Pegawai',
             'Hari Kerja', 'Hadir', 'Tepat Waktu', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Alpa',
-            'Jurnal Guru (Sesi PIC)', 'Jurnal Guru (Kelas/Mapel PIC)', 'Jurnal Guru (JP)', 'Jurnal Support System (Sesi)', 'Jurnal Support System (Selesai)',
+            'Jurnal Guru (Sesi PIC)', 'Jurnal Guru (Kelas/Mapel PIC)', 'Jurnal Guru (JP)', 'Jurnal Support System (Sesi)', 'Jurnal Support System (Selesai)', 'Jurnal Support System (%)',
             'Total Pendapatan', 'Total Potongan', 'Penyesuaian', 'Gaji Bersih', 'Status Bayar'
         ];
         $exportRows = [];
@@ -436,6 +436,7 @@ class PenggajianController
                 (int)$r['jurnal_guru_jp'],
                 (int)$r['jurnal_staff_sesi'],
                 (int)$r['jurnal_staff_selesai'],
+                round((float)($r['jurnal_staff_persen'] ?? 0), 1),
                 (float)$r['total_pendapatan'],
                 (float)$r['total_potongan'],
                 (float)$r['penyesuaian_lain'],

@@ -22,15 +22,16 @@ class PenggajianModel
     public static function basisOptions(): array
     {
         return [
-            'tetap'             => 'Tetap / Bulanan (1x)',
-            'per_hadir'         => 'Per Hari Hadir (Absen Kehadiran)',
-            'per_hadir_tepat'   => 'Per Hari Hadir Tepat Waktu',
-            'per_terlambat'     => 'Per Kejadian Terlambat (Absen)',
-            'per_alpa'          => 'Per Hari Alpa (Absen)',
-            'per_sesi_guru'     => 'Per Jumlah Jurnal PIC / Sesi (Jurnal Guru)',
-            'per_pic_guru'      => 'Per Jumlah Kelas/Mapel PIC (Penugasan Guru)',
-            'per_jp_guru'       => 'Per JP (Jurnal Guru)',
-            'per_sesi_staff'    => 'Per Sesi / Aktivitas (Jurnal Support System)',
+            'tetap'               => 'Tetap / Bulanan (1x)',
+            'per_hadir'           => 'Per Hari Hadir (Absen Kehadiran)',
+            'per_hadir_tepat'     => 'Per Hari Hadir Tepat Waktu',
+            'per_terlambat'       => 'Per Kejadian Terlambat (Absen)',
+            'per_alpa'            => 'Per Hari Alpa (Absen)',
+            'per_sesi_guru'       => 'Per Jumlah Jurnal PIC / Sesi (Jurnal Guru)',
+            'per_pic_guru'        => 'Per Jumlah Kelas/Mapel PIC (Penugasan Guru)',
+            'per_jp_guru'         => 'Per JP (Jurnal Guru)',
+            'per_sesi_staff'      => 'Per Sesi / Aktivitas (Jurnal Support System)',
+            'persen_jurnal_staff' => 'Persentase Ketuntasan Jurnal (Jurnal Support System %)',
         ];
     }
 
@@ -49,7 +50,7 @@ class PenggajianModel
                 `kode` VARCHAR(40) NOT NULL,
                 `nama` VARCHAR(150) NOT NULL,
                 `kategori` ENUM('pendapatan','potongan') NOT NULL DEFAULT 'pendapatan',
-                `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff') NOT NULL DEFAULT 'tetap',
+                `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff','persen_jurnal_staff') NOT NULL DEFAULT 'tetap',
                 `nominal_default` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
                 `target_kategori` ENUM('semua','guru','staff') NOT NULL DEFAULT 'semua',
                 `is_default_aktif` TINYINT(1) NOT NULL DEFAULT 1,
@@ -147,6 +148,7 @@ class PenggajianModel
                 `jurnal_guru_jp` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_staff_sesi` INT(11) NOT NULL DEFAULT 0,
                 `jurnal_staff_selesai` INT(11) NOT NULL DEFAULT 0,
+                `jurnal_staff_persen` DECIMAL(5,1) NOT NULL DEFAULT 0.0,
                 `rincian_json` LONGTEXT DEFAULT NULL,
                 `total_pendapatan` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
                 `total_potongan` DECIMAL(15,2) NOT NULL DEFAULT 0.00,
@@ -164,15 +166,19 @@ class PenggajianModel
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
-        // Migrasi kolom tambahan idempoten (jurnal_guru_pic & enum per_pic_guru)
+        // Migrasi kolom tambahan idempoten (jurnal_guru_pic, jurnal_staff_persen & enum basis_hitung)
         try {
             $chkPic = $pdo->query("SHOW COLUMNS FROM `penggajian_detail` LIKE 'jurnal_guru_pic'")->fetchAll();
             if (empty($chkPic)) {
                 $pdo->exec("ALTER TABLE `penggajian_detail` ADD COLUMN `jurnal_guru_pic` INT(11) NOT NULL DEFAULT 0 AFTER `jurnal_guru_sesi`");
             }
+            $chkPersen = $pdo->query("SHOW COLUMNS FROM `penggajian_detail` LIKE 'jurnal_staff_persen'")->fetchAll();
+            if (empty($chkPersen)) {
+                $pdo->exec("ALTER TABLE `penggajian_detail` ADD COLUMN `jurnal_staff_persen` DECIMAL(5,1) NOT NULL DEFAULT 0.0 AFTER `jurnal_staff_selesai`");
+            }
             $colBasis = $pdo->query("SHOW COLUMNS FROM `penggajian_jenis` LIKE 'basis_hitung'")->fetch(PDO::FETCH_ASSOC);
-            if ($colBasis && stripos((string)($colBasis['Type'] ?? ''), 'per_pic_guru') === false) {
-                $pdo->exec("ALTER TABLE `penggajian_jenis` MODIFY COLUMN `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff') NOT NULL DEFAULT 'tetap'");
+            if ($colBasis && (stripos((string)($colBasis['Type'] ?? ''), 'per_pic_guru') === false || stripos((string)($colBasis['Type'] ?? ''), 'persen_jurnal_staff') === false)) {
+                $pdo->exec("ALTER TABLE `penggajian_jenis` MODIFY COLUMN `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff','persen_jurnal_staff') NOT NULL DEFAULT 'tetap'");
             }
         } catch (Throwable $e) {}
 
@@ -1356,17 +1362,19 @@ class PenggajianModel
             }
 
             $basis = $j['basis_hitung'];
+            $isPercentBasis = ($basis === 'persen_jurnal_staff');
             $qty = match ($basis) {
-                'tetap'           => 1,
-                'per_hadir'       => (int)($stats['hadir'] ?? 0),
-                'per_hadir_tepat' => (int)($stats['hadir_tepat_waktu'] ?? 0),
-                'per_terlambat'   => (int)($stats['terlambat'] ?? 0),
-                'per_alpa'        => (int)($stats['alpa'] ?? 0),
-                'per_jp_guru'     => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_jp'] ?? 0) : 0,
-                'per_sesi_guru'   => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_sesi'] ?? 0) : 0,
-                'per_pic_guru'    => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_pic'] ?? 0) : 0,
-                'per_sesi_staff'  => ($kategoriPegawai === 'staff') ? (int)($stats['jurnal_staff_sesi'] ?? 0) : 0,
-                default           => 1,
+                'tetap'               => 1,
+                'per_hadir'           => (int)($stats['hadir'] ?? 0),
+                'per_hadir_tepat'     => (int)($stats['hadir_tepat_waktu'] ?? 0),
+                'per_terlambat'       => (int)($stats['terlambat'] ?? 0),
+                'per_alpa'            => (int)($stats['alpa'] ?? 0),
+                'per_jp_guru'         => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_jp'] ?? 0) : 0,
+                'per_sesi_guru'       => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_sesi'] ?? 0) : 0,
+                'per_pic_guru'        => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_pic'] ?? 0) : 0,
+                'per_sesi_staff'      => ($kategoriPegawai === 'staff') ? (int)($stats['jurnal_staff_sesi'] ?? 0) : 0,
+                'persen_jurnal_staff' => ($kategoriPegawai === 'staff') ? round(min(100.0, max(0.0, (float)($stats['jurnal_staff_persen'] ?? 0))), 1) : 0.0,
+                default               => 1,
             };
 
             // Jika mengikuti tarif jabatan melekat (bukan custom override), tampilkan rincian per jabatan agar jelas di slip gaji!
@@ -1377,7 +1385,9 @@ class PenggajianModel
             if (!empty($matchedJabs)) {
                 foreach ($matchedJabs as $mj) {
                     $jabTarif = (float)$mj['nominal'];
-                    $subtotal = round($qty * $jabTarif, 2);
+                    $subtotal = $isPercentBasis
+                        ? round($jabTarif * ($qty / 100.0), 2)
+                        : round($qty * $jabTarif, 2);
                     if ($j['kategori'] === 'potongan') {
                         $totPotongan += $subtotal;
                     } else {
@@ -1397,7 +1407,9 @@ class PenggajianModel
                 }
             } else {
                 $tarif = $hasCustom ? (float)$savedMap[$jid]['nominal'] : $defRule['nominal'];
-                $subtotal = round($qty * $tarif, 2);
+                $subtotal = $isPercentBasis
+                    ? round($tarif * ($qty / 100.0), 2)
+                    : round($qty * $tarif, 2);
                 if ($j['kategori'] === 'potongan') {
                     $totPotongan += $subtotal;
                 } else {
@@ -1498,8 +1510,9 @@ class PenggajianModel
             }
         } catch (Throwable $e) {}
 
-        // 3. Tarik Data Jurnal Support System / Staff (jurnal_staff)
+        // 3. Tarik Data Jurnal Support System / Staff (jurnal_staff) & Persentase Ketuntasan
         $jurnalStaffById = [];
+        $jurnalStaffPersenById = [];
         try {
             $jsRows = self::db()->findAll("
                 SELECT pegawai_id,
@@ -1516,6 +1529,25 @@ class PenggajianModel
                         'sesi'    => (int)($js['total_sesi'] ?? 0),
                         'selesai' => (int)($js['total_selesai'] ?? 0),
                     ];
+                }
+            }
+        } catch (Throwable $e) {}
+
+        try {
+            $jsModelPath = MODULES_PATH . '/kelola-jurnal-staff/models/JurnalStaffModel.php';
+            if (is_file($jsModelPath)) {
+                require_once $jsModelPath;
+                if (class_exists('JurnalStaffModel') && method_exists('JurnalStaffModel', 'getRekapAndMatrixData')) {
+                    $rekapJs = JurnalStaffModel::getRekapAndMatrixData([
+                        'start_date' => $startDate,
+                        'end_date'   => $endDate,
+                    ]);
+                    foreach (($rekapJs['rekap_staff_list'] ?? []) as $rs) {
+                        $pid = (int)($rs['pegawai_id'] ?? 0);
+                        if ($pid > 0) {
+                            $jurnalStaffPersenById[$pid] = round(min(100.0, max(0.0, (float)($rs['persentase'] ?? 0))), 1);
+                        }
+                    }
                 }
             }
         } catch (Throwable $e) {}
@@ -1541,10 +1573,10 @@ class PenggajianModel
             INSERT INTO `penggajian_detail` (
                 `grup_id`, `pegawai_id`, `nama_pegawai`, `niy`, `jabatan`, `unit_tugas`, `kategori_pegawai`,
                 `hari_kerja`, `hadir`, `hadir_tepat_waktu`, `terlambat`, `izin`, `sakit`, `cuti`, `tugas_luar`, `alpa`,
-                `jurnal_guru_sesi`, `jurnal_guru_pic`, `jurnal_guru_jp`, `jurnal_staff_sesi`, `jurnal_staff_selesai`,
+                `jurnal_guru_sesi`, `jurnal_guru_pic`, `jurnal_guru_jp`, `jurnal_staff_sesi`, `jurnal_staff_selesai`, `jurnal_staff_persen`,
                 `rincian_json`, `total_pendapatan`, `total_potongan`, `penyesuaian_lain`, `gaji_bersih`,
                 `catatan`, `status_bayar`, `paid_at`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 `nama_pegawai` = VALUES(`nama_pegawai`),
                 `niy` = VALUES(`niy`),
@@ -1565,6 +1597,7 @@ class PenggajianModel
                 `jurnal_guru_jp` = VALUES(`jurnal_guru_jp`),
                 `jurnal_staff_sesi` = VALUES(`jurnal_staff_sesi`),
                 `jurnal_staff_selesai` = VALUES(`jurnal_staff_selesai`),
+                `jurnal_staff_persen` = VALUES(`jurnal_staff_persen`),
                 `rincian_json` = VALUES(`rincian_json`),
                 `total_pendapatan` = VALUES(`total_pendapatan`),
                 `total_potongan` = VALUES(`total_potongan`),
@@ -1594,6 +1627,7 @@ class PenggajianModel
             $jgJp   = ($kat === 'guru') ? (int)$jg['jp'] : 0;
             $jsSesi = ($kat === 'staff') ? (int)$js['sesi'] : 0;
             $jsSelesai = ($kat === 'staff') ? (int)$js['selesai'] : 0;
+            $jsPersen = ($kat === 'staff') ? round((float)($jurnalStaffPersenById[$pid] ?? 0.0), 1) : 0.0;
 
             $stats = [
                 'hari_kerja'           => (int)($ab['jumlah_hari_kerja'] ?? 0),
@@ -1610,6 +1644,7 @@ class PenggajianModel
                 'jurnal_guru_jp'       => $jgJp,
                 'jurnal_staff_sesi'    => $jsSesi,
                 'jurnal_staff_selesai' => $jsSelesai,
+                'jurnal_staff_persen'  => $jsPersen,
             ];
 
             $ex = $existingMap[$pid] ?? null;
@@ -1642,6 +1677,7 @@ class PenggajianModel
                 $jgJp,
                 $jsSesi,
                 $jsSelesai,
+                $jsPersen,
                 json_encode($calc['rincian'], JSON_UNESCAPED_UNICODE),
                 $calc['total_pendapatan'],
                 $calc['total_potongan'],
@@ -1801,9 +1837,12 @@ class PenggajianModel
                 $nama = trim((string)($it['nama'] ?? ''));
                 if ($nama === '') continue;
                 $kat = (($it['kategori'] ?? 'pendapatan') === 'potongan') ? 'potongan' : 'pendapatan';
+                $basisHitung = trim((string)($it['basis_hitung'] ?? 'tetap'));
                 $qty = max(0, (float)($it['qty'] ?? 1));
                 $tarif = self::parseRupiahInput($it['tarif'] ?? 0);
-                $sub = round($qty * $tarif, 2);
+                $sub = ($basisHitung === 'persen_jurnal_staff')
+                    ? round($tarif * ($qty / 100.0), 2)
+                    : round($qty * $tarif, 2);
                 if ($kat === 'potongan') $totPot += $sub;
                 else $totPend += $sub;
 
@@ -1812,7 +1851,7 @@ class PenggajianModel
                     'kode'          => trim((string)($it['kode'] ?? 'CUSTOM')),
                     'nama'          => $nama,
                     'kategori'      => $kat,
-                    'basis_hitung'  => trim((string)($it['basis_hitung'] ?? 'tetap')),
+                    'basis_hitung'  => $basisHitung,
                     'qty'           => $qty,
                     'tarif'         => $tarif,
                     'subtotal'      => $sub,
