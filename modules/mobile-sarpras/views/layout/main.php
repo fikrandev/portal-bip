@@ -13,6 +13,10 @@ unset(
 );
 
 $isSarprasPjax = !empty($_SERVER['HTTP_X_PORTAL_PJAX']);
+$sarprasPjaxCurrentUri = (string)($_SERVER['REQUEST_URI'] ?? '');
+if ($sarprasPjaxCurrentUri !== '' && !headers_sent()) {
+    header('X-Portal-Pjax-Url: ' . $sarprasPjaxCurrentUri);
+}
 if ($isSarprasPjax):
 ?>
 <!DOCTYPE html>
@@ -20,6 +24,9 @@ if ($isSarprasPjax):
 <head>
     <meta charset="UTF-8">
     <title><?= e($pageTitle ?? 'Sarpras Mobile') ?></title>
+    <?php if ($sarprasPjaxCurrentUri !== ''): ?>
+    <meta name="pjax-url" content="<?= e($sarprasPjaxCurrentUri) ?>">
+    <?php endif; ?>
 </head>
 <body>
     <div id="sarpras-flash-data" class="hidden"

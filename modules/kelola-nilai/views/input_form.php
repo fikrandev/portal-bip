@@ -487,6 +487,7 @@ async function flushAutoSave(isRetry = false) {
 
         const res = await fetch(AUTOSAVE_URL, {
             method: 'POST',
+            silentBtn: true,
             headers: {
                 'Content-Type': 'application/json',
                 'X-Requested-With': 'XMLHttpRequest',

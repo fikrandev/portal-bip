@@ -72,19 +72,106 @@
         document.head.appendChild(st);
     }
 
+    // Pastikan animasi spinner tombol selalu bekerja bahkan sebelum/tanpa Tailwind CDN compile
+    function ensureButtonLoaderStyle() {
+        if (document.getElementById('portal-btn-loader-style')) return;
+        var st = document.createElement('style');
+        st.id = 'portal-btn-loader-style';
+        st.textContent =
+            '@keyframes portalBtnSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }' +
+            '.portal-btn-spinner { width: 1rem; height: 1rem; flex-shrink: 0; display: inline-block; animation: portalBtnSpin 0.75s linear infinite; }';
+        document.head.appendChild(st);
+    }
+
     // Track tombol terakhir yang diklik agar AJAX / modal konfirmasi bisa menampilkan loading pada tombol pemicu
     window.__lastActionBtn = null;
+    window.__lastActionBtnAt = 0;
     document.addEventListener('click', function(e) {
         var btn = e.target && e.target.closest
             ? e.target.closest('button, input[type="submit"], input[type="button"], a[role="button"], [data-loading-btn]')
             : null;
         if (btn && !btn.closest('.swal2-container')) {
             window.__lastActionBtn = btn;
+            window.__lastActionBtnAt = Date.now();
         }
     }, true);
 
+    function isConnectedNonSwal(el) {
+        return !!(el && document.body.contains(el) && (!el.closest || !el.closest('.swal2-container')));
+    }
+
+    function escapeCssId(id) {
+        if (window.CSS && typeof window.CSS.escape === 'function') {
+            return window.CSS.escape(id);
+        }
+        return String(id).replace(/([^\w-])/g, '\\$1');
+    }
+
     // Universal Button Loading Helper (Simpan / Update / Hapus)
     var ButtonLoader = {
+        clearLastActionBtn: function() {
+            window.__lastActionBtn = null;
+            window.__lastActionBtnAt = 0;
+        },
+
+        resolveFormButton: function(form, submitter) {
+            if (isConnectedNonSwal(submitter)) {
+                return submitter;
+            }
+            if (form && isConnectedNonSwal(form._pjaxTriggerBtn)) {
+                return form._pjaxTriggerBtn;
+            }
+
+            var lastBtn = window.__lastActionBtn;
+            var lastAge = Date.now() - (window.__lastActionBtnAt || 0);
+            if (form && isConnectedNonSwal(lastBtn)) {
+                var belongsToForm = form.contains(lastBtn)
+                    || lastBtn.form === form
+                    || (form.id && lastBtn.getAttribute('form') === form.id);
+                if (belongsToForm) {
+                    return lastBtn;
+                }
+                // Tombol toolbar eksternal (misal: onclick="document.getElementById('formX').submit()" atau setAllHadir())
+                if (lastAge >= 0 && lastAge <= 600) {
+                    var onclickStr = String(lastBtn.getAttribute('onclick') || '');
+                    if (onclickStr.indexOf('.submit(') !== -1
+                        || (form.id && onclickStr.indexOf(form.id) !== -1)
+                        || lastBtn.hasAttribute('data-submit-form')) {
+                        return lastBtn;
+                    }
+                }
+            }
+
+            if (form && form.id) {
+                try {
+                    var escId = escapeCssId(form.id);
+                    var extSubmit = document.querySelector(
+                        'button[type="submit"][form="' + escId + '"], ' +
+                        'input[type="submit"][form="' + escId + '"], ' +
+                        'button[form="' + escId + '"]:not([type="button"]):not([type="reset"])'
+                    );
+                    if (isConnectedNonSwal(extSubmit)) {
+                        return extSubmit;
+                    }
+                } catch (e) {}
+            }
+
+            if (form && typeof form.querySelector === 'function') {
+                var innerSubmit = form.querySelector(
+                    'button[type="submit"], input[type="submit"], button:not([type="button"]):not([type="reset"])'
+                );
+                if (isConnectedNonSwal(innerSubmit)) {
+                    return innerSubmit;
+                }
+                var taggedBtn = form.querySelector('[data-loading-btn]');
+                if (isConnectedNonSwal(taggedBtn)) {
+                    return taggedBtn;
+                }
+            }
+
+            return null;
+        },
+
         guessText: function(btn, actionUrl) {
             if (btn && btn.getAttribute('data-loading-text')) {
                 return btn.getAttribute('data-loading-text');
@@ -117,6 +204,13 @@
             if (!btn || !document.body.contains(btn)) return btn;
             if (btn.getAttribute('data-btn-loading') === '1') return btn;
 
+            // Jangan timpa tombol yang sudah diberi spinner manual oleh script view
+            if (btn.disabled && btn.tagName !== 'INPUT' && /animate-spin|portal-btn-spinner/.test(btn.innerHTML || '')) {
+                return btn;
+            }
+
+            ensureButtonLoaderStyle();
+
             var label = customText || this.guessText(btn, actionUrl);
             btn.setAttribute('data-btn-loading', '1');
 
@@ -128,20 +222,31 @@
                 return btn;
             }
 
+            var rawText = String(btn.textContent || '').trim();
+            var isCompactIconOnly = (rawText === '' && btn.offsetWidth > 0 && btn.offsetWidth <= 48);
+
             btn.setAttribute('data-original-html', btn.innerHTML);
-            if (btn.offsetWidth > 0) {
+            if (!isCompactIconOnly && btn.offsetWidth > 0) {
                 btn.style.minWidth = Math.max(btn.offsetWidth, 80) + 'px';
             }
             btn.disabled = true;
             btn.classList.add('opacity-80', 'cursor-not-allowed');
-            btn.innerHTML =
-                '<span class="inline-flex items-center justify-center gap-1.5">' +
-                    '<svg class="animate-spin h-4 w-4 text-current shrink-0 inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">' +
-                        '<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>' +
-                        '<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>' +
-                    '</svg>' +
-                    '<span>' + cleanHtmlText(label) + '</span>' +
-                '</span>';
+
+            var spinnerSvg =
+                '<svg class="portal-btn-spinner animate-spin h-4 w-4 text-current shrink-0 inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">' +
+                    '<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>' +
+                    '<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>' +
+                '</svg>';
+
+            if (isCompactIconOnly) {
+                btn.innerHTML = '<span class="inline-flex items-center justify-center">' + spinnerSvg + '</span>';
+            } else {
+                btn.innerHTML =
+                    '<span class="inline-flex items-center justify-center gap-1.5">' +
+                        spinnerSvg +
+                        '<span>' + cleanHtmlText(label) + '</span>' +
+                    '</span>';
+            }
             return btn;
         },
 
@@ -285,10 +390,12 @@
             title = cleanHtmlText(title);
             message = cleanHtmlText(message);
 
-            var triggerBtn = (eventObj && eventObj.target && eventObj.target.closest ? eventObj.target.closest('button, input[type="submit"], a') : null)
-                || (eventObj && eventObj.currentTarget && eventObj.currentTarget.nodeName !== 'FORM' ? eventObj.currentTarget : null)
-                || window.__lastActionBtn
-                || (formElement ? formElement.querySelector('button[type="submit"], input[type="submit"], button') : null);
+            var submitterBtn = (eventObj && eventObj.submitter) ? eventObj.submitter : null;
+            var triggerBtn = formElement
+                ? ButtonLoader.resolveFormButton(formElement, submitterBtn)
+                : ((eventObj && eventObj.target && eventObj.target.closest ? eventObj.target.closest('button, input[type="submit"], a') : null)
+                    || (eventObj && eventObj.currentTarget && eventObj.currentTarget.nodeName !== 'FORM' ? eventObj.currentTarget : null)
+                    || (isConnectedNonSwal(window.__lastActionBtn) ? window.__lastActionBtn : null));
 
             if (!confirmText) {
                 confirmText = type === 'danger' ? 'Ya, Hapus Data' : 'Ya, Lanjutkan';
@@ -431,16 +538,9 @@
         },
 
         onSubmit: function(form, event) {
-            var btn = form.querySelector('.btn-submit-import');
+            var btn = form ? form.querySelector('.btn-submit-import') : null;
             if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = `
-                    <svg class="animate-spin -ml-1 mr-2 h-4 w-4 text-white inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Memproses Import...
-                `;
+                ButtonLoader.start(btn, 'Memproses Import...', form.getAttribute('action') || '');
             }
         }
     };

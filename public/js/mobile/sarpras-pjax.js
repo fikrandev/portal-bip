@@ -216,10 +216,35 @@
             if (String(k).toLowerCase() === 'x-requested-with') return;
             return origSet.call(this, k, v);
         };
-        xhr.addEventListener('loadend', function() {
-            try { xhr._finalResponseUrl = xhr.responseURL || ''; } catch (e) {}
-        });
         return xhr;
+    }
+
+    function resolveFinalResponseUrl(xhrObj, nativeXhr, htmlText, fallbackUrl) {
+        var candidates = [];
+        try {
+            if (xhrObj && typeof xhrObj.getResponseHeader === 'function') {
+                var headerUrl = xhrObj.getResponseHeader('X-Portal-Pjax-Url');
+                if (headerUrl) candidates.push(headerUrl);
+            }
+        } catch (e) {}
+        try {
+            if (nativeXhr && nativeXhr.responseURL) {
+                candidates.push(nativeXhr.responseURL);
+            }
+        } catch (e) {}
+        if (htmlText && typeof htmlText === 'string') {
+            var metaMatch = htmlText.match(/<meta\s+name=["']pjax-url["']\s+content=["']([^"']+)["']/i);
+            if (metaMatch && metaMatch[1]) candidates.push(metaMatch[1]);
+        }
+        for (var i = 0; i < candidates.length; i++) {
+            var raw = String(candidates[i] || '').trim();
+            if (!raw) continue;
+            try {
+                var abs = new URL(raw, window.location.origin);
+                if (abs.origin === window.location.origin) return abs.toString();
+            } catch (e) {}
+        }
+        return fallbackUrl || window.location.href;
     }
 
     var loadingTimer = null;
@@ -244,6 +269,46 @@
     };
     window.SarprasLoading = SarprasLoading;
 
+    function ensureSarprasBtnStyle() {
+        if (document.getElementById('sarpras-btn-loader-style')) return;
+        var st = document.createElement('style');
+        st.id = 'sarpras-btn-loader-style';
+        st.textContent =
+            '@keyframes sarprasBtnSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }' +
+            '.sarpras-btn-spinner { width: 1rem; height: 1rem; flex-shrink: 0; display: inline-block; animation: sarprasBtnSpin 0.75s linear infinite; }';
+        document.head.appendChild(st);
+    }
+
+    var lastSarprasBtn = null;
+    var lastSarprasBtnAt = 0;
+    document.addEventListener('click', function(e) {
+        var btn = e.target && e.target.closest ? e.target.closest('button, input[type="submit"], input[type="button"], [data-loading-btn]') : null;
+        if (btn) {
+            lastSarprasBtn = btn;
+            lastSarprasBtnAt = Date.now();
+        }
+    }, true);
+
+    function resolveSarprasFormButton(form, submitter) {
+        if (submitter && document.body.contains(submitter)) return submitter;
+        if (form && lastSarprasBtn && document.body.contains(lastSarprasBtn)) {
+            if (form.contains(lastSarprasBtn) || lastSarprasBtn.form === form || (form.id && lastSarprasBtn.getAttribute('form') === form.id)) {
+                return lastSarprasBtn;
+            }
+            if ((Date.now() - lastSarprasBtnAt) <= 600 && String(lastSarprasBtn.getAttribute('onclick') || '').indexOf('.submit(') !== -1) {
+                return lastSarprasBtn;
+            }
+        }
+        if (form && form.id) {
+            try {
+                var esc = (window.CSS && typeof window.CSS.escape === 'function') ? window.CSS.escape(form.id) : String(form.id).replace(/([^\w-])/g, '\\$1');
+                var ext = document.querySelector('button[type="submit"][form="' + esc + '"], input[type="submit"][form="' + esc + '"]');
+                if (ext && document.body.contains(ext)) return ext;
+            } catch (e) {}
+        }
+        return form ? form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"]):not([type="reset"])') : null;
+    }
+
     function guessBtnLoadingText(btn, actionUrl) {
         if (btn && btn.getAttribute('data-loading-text')) return btn.getAttribute('data-loading-text');
         var raw = ((btn && (btn.tagName === 'INPUT' ? btn.value : btn.textContent)) || '') + ' ' + (actionUrl || '');
@@ -255,6 +320,8 @@
 
     function startBtnLoading(btn, actionUrl) {
         if (!btn || !document.body.contains(btn) || btn.getAttribute('data-btn-loading') === '1') return;
+        if (btn.disabled && btn.tagName !== 'INPUT' && /animate-spin|sarpras-btn-spinner/.test(btn.innerHTML || '')) return;
+        ensureSarprasBtnStyle();
         var label = guessBtnLoadingText(btn, actionUrl);
         btn.setAttribute('data-btn-loading', '1');
         if (btn.tagName === 'INPUT') {
@@ -268,7 +335,7 @@
         btn.classList.add('opacity-80', 'cursor-not-allowed');
         btn.innerHTML =
             '<span class="inline-flex items-center justify-center gap-1.5">' +
-                '<svg class="animate-spin h-4 w-4 text-current shrink-0 inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">' +
+                '<svg class="sarpras-btn-spinner animate-spin h-4 w-4 text-current shrink-0 inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">' +
                     '<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>' +
                     '<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>' +
                 '</svg>' +
@@ -363,12 +430,16 @@
         if (inFlight.has(norm)) return inFlight.get(norm);
 
         var dfd = $.Deferred();
+        var nativeXhrRef = null;
         var jqXHR = $.ajax({
             url: targetUrl,
             type: 'GET',
             dataType: 'text',
             global: false,
-            xhr: createCleanXhr,
+            xhr: function() {
+                nativeXhrRef = createCleanXhr();
+                return nativeXhrRef;
+            },
             headers: {
                 'X-Portal-Pjax': '1',
                 'Accept': 'text/html,application/xhtml+xml'
@@ -377,7 +448,7 @@
 
         jqXHR.done(function(htmlText, _status, xhrObj) {
             inFlight.delete(norm);
-            var finalUrl = xhrObj._finalResponseUrl || targetUrl;
+            var finalUrl = resolveFinalResponseUrl(xhrObj, nativeXhrRef, htmlText, targetUrl);
             if (finalUrl.indexOf('/login') !== -1) {
                 dfd.reject({ fallbackUrl: finalUrl });
                 return;
@@ -474,11 +545,15 @@
             return navigate(targetObj.toString(), { loadingText: 'Memuat data filter...' });
         }
 
-        // POST (Simpan / Update / Hapus): loading tampil di tombol tanpa center modal
+        // POST (Simpan / Update / Hapus): loading tampil di tombol tanpa center modal & tanpa progress bar atas
         pageCache.clear();
         SarprasLoading.hide();
-        var activeBtn = submitter || form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"])');
-        if (activeBtn) startBtnLoading(activeBtn, resolvedAction);
+        var activeBtn = resolveSarprasFormButton(form, submitter);
+        var hasBtnLoading = false;
+        if (activeBtn) {
+            startBtnLoading(activeBtn, resolvedAction);
+            hasBtnLoading = true;
+        }
 
         var formData;
         try {
@@ -488,7 +563,10 @@
             if (submitter && submitter.name) formData.append(submitter.name, submitter.value || '');
         }
 
-        startProgressBar();
+        if (!hasBtnLoading) {
+            startProgressBar();
+        }
+        var nativePostXhr = null;
         $.ajax({
             url: resolvedAction,
             type: 'POST',
@@ -497,17 +575,24 @@
             contentType: false,
             dataType: 'text',
             global: false,
-            xhr: createCleanXhr,
+            xhr: function() {
+                nativePostXhr = createCleanXhr();
+                return nativePostXhr;
+            },
             headers: {
                 'X-Portal-Pjax': '1',
                 'Accept': 'text/html,application/xhtml+xml'
             }
         }).done(function(htmlText, _status, xhrObj) {
             finishProgressBar();
-            var finalUrl = xhrObj._finalResponseUrl || resolvedAction;
+            var finalUrl = resolveFinalResponseUrl(xhrObj, nativePostXhr, htmlText, resolvedAction);
             var parsed = parseHtmlDocument(htmlText, finalUrl);
             if (parsed) {
-                window.history.pushState({ sarprasUrl: finalUrl }, parsed.title || '', finalUrl);
+                var isSamePost = normalizeUrl(finalUrl) === normalizeUrl(resolvedAction);
+                var looksLikePostAction = /\/(store|update|delete|destroy|save)(\/|\?|$)/i.test(finalUrl);
+                if (!isSamePost || !looksLikePostAction) {
+                    window.history.pushState({ sarprasUrl: finalUrl }, parsed.title || '', finalUrl);
+                }
                 hydrateParsed(parsed, { scrollToTop: true });
                 return;
             }

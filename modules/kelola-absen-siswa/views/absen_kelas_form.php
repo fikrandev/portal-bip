@@ -290,6 +290,7 @@ function autosaveStudent(siswaId, status, catatan) {
 
     fetch('<?= url('kelola-absen-siswa/kelas/autosave') ?>', {
         method: 'POST',
+        silentBtn: true,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     })

@@ -637,8 +637,13 @@
 
         // Reset scroll lock / non-loading modals
         document.body.style.overflow = '';
-        if (window.ButtonLoader && typeof window.ButtonLoader.stopAll === 'function') {
-            window.ButtonLoader.stopAll();
+        if (window.ButtonLoader) {
+            if (typeof window.ButtonLoader.stopAll === 'function') {
+                window.ButtonLoader.stopAll();
+            }
+            if (typeof window.ButtonLoader.clearLastActionBtn === 'function') {
+                window.ButtonLoader.clearLastActionBtn();
+            }
         }
         if (window.Swal && typeof window.Swal.isVisible === 'function' && window.Swal.isVisible()) {
             try { window.Swal.close(); } catch (e) {}
@@ -998,16 +1003,22 @@
             }
         }
 
-        var activeBtn = submitter
-            || form._pjaxTriggerBtn
-            || window.__lastActionBtn
-            || form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"])');
+        var activeBtn = (window.ButtonLoader && typeof window.ButtonLoader.resolveFormButton === 'function')
+            ? window.ButtonLoader.resolveFormButton(form, submitter)
+            : (submitter
+                || form._pjaxTriggerBtn
+                || form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"]):not([type="reset"])'));
         form._pjaxTriggerBtn = null;
+        var hasBtnLoading = false;
         if (activeBtn && window.ButtonLoader) {
-            window.ButtonLoader.start(activeBtn, null, resolvedAction);
+            window.ButtonLoader.start(activeBtn, form.getAttribute('data-loading-text') || null, resolvedAction);
+            hasBtnLoading = true;
         }
 
-        startProgressBar();
+        // Pada aksi POST Simpan/Update/Hapus, prioritaskan loading langsung di tombol (bukan progress bar atas)
+        if (!hasBtnLoading) {
+            startProgressBar();
+        }
 
         var nativePostXhr = null;
 

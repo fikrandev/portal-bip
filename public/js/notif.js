@@ -142,9 +142,10 @@ const AppNotif = {
 
         // Fallback jika ModalHelper belum terdefinisi
         if (e && e.preventDefault) e.preventDefault();
-        const triggerBtn = (e && e.target && e.target.closest ? e.target.closest('button, input[type="submit"], a') : null)
-            || window.__lastActionBtn
-            || (formElement ? formElement.querySelector('button[type="submit"], input[type="submit"], button') : null);
+        const triggerBtn = (formElement && window.ButtonLoader && typeof window.ButtonLoader.resolveFormButton === 'function')
+            ? window.ButtonLoader.resolveFormButton(formElement, e && e.submitter ? e.submitter : null)
+            : ((e && e.target && e.target.closest ? e.target.closest('button, input[type="submit"], a') : null)
+                || (formElement ? formElement.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"]):not([type="reset"])') : null));
 
         this.modalMixin.fire({
             title: title,

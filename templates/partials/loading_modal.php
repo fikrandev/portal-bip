@@ -274,9 +274,8 @@
         if (form.getAttribute('target') === '_blank') return;
         // Lewati form yang ditandai data-no-loading
         if (form.hasAttribute('data-no-loading') || form.closest('[data-no-loading]')) return;
-        // Lewati form yang memiliki konfirmasi modal sendiri
-        var onsubmitAttr = (form.getAttribute('onsubmit') || '').toLowerCase();
-        if (onsubmitAttr.includes('confirm') || form.hasAttribute('data-confirm')) return;
+        // Lewati form yang ditandai data-confirm (validasi/konfirmasi kustom asinkron)
+        if (form.hasAttribute('data-confirm')) return;
 
         var action = form.getAttribute('action') || window.location.href;
         var method = String(form.getAttribute('method') || 'GET').toUpperCase();
@@ -294,19 +293,18 @@
 
         // Semua POST non-download (Simpan / Update / Hapus): loading tampil di tombol, bukan modal tengah
         if (method === 'POST') {
-            var submitBtn = e.submitter
-                || form._pjaxTriggerBtn
-                || window.__lastActionBtn
-                || form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"])');
-            setTimeout(function() {
-                if (e.defaultPrevented) {
-                    if (submitBtn && window.ButtonLoader) window.ButtonLoader.stop(submitBtn);
-                    return;
-                }
-                if (submitBtn && window.ButtonLoader) {
-                    window.ButtonLoader.start(submitBtn, text, action);
-                }
-            }, 20);
+            // Jika ditangani PortalRouter (PJAX), PortalRouter.submitForm sudah menangani ButtonLoader
+            if (window.PortalRouter && typeof window.PortalRouter.isEligibleForm === 'function' && window.PortalRouter.isEligibleForm(form)) {
+                return;
+            }
+            var submitBtn = (window.ButtonLoader && typeof window.ButtonLoader.resolveFormButton === 'function')
+                ? window.ButtonLoader.resolveFormButton(form, e.submitter)
+                : (e.submitter
+                    || form._pjaxTriggerBtn
+                    || form.querySelector('button[type="submit"], input[type="submit"], button:not([type="button"]):not([type="reset"])'));
+            if (submitBtn && window.ButtonLoader) {
+                window.ButtonLoader.start(submitBtn, text, action);
+            }
             return;
         }
 
@@ -402,6 +400,14 @@
     });
 
     // 9. jQuery AJAX & Fetch Hook: GET tampilkan LoadingModal, POST/PUT/DELETE tampilkan loading di tombol
+    function getRecentActiveActionBtn() {
+        var btn = window.__lastActionBtn;
+        var age = Date.now() - (window.__lastActionBtnAt || 0);
+        if (!btn || !document.body.contains(btn)) return null;
+        if (age < 0 || age > 15000) return null;
+        return btn;
+    }
+
     if (window.jQuery) {
         $(document).ajaxSend(function(_e, xhr, settings) {
             if (window.__silentAjax) return;
@@ -412,7 +418,7 @@
 
             var reqType = String((settings && settings.type) || 'GET').toUpperCase();
             if (reqType !== 'GET') {
-                xhr._loadingBtn = window.__lastActionBtn;
+                xhr._loadingBtn = getRecentActiveActionBtn();
                 if (xhr._loadingBtn && window.ButtonLoader) {
                     window.ButtonLoader.start(xhr._loadingBtn, null, urlStr);
                 }
@@ -437,7 +443,7 @@
             var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
             var urlStr = typeof input === 'string' ? input : ((input && input.url) || '');
             var isMutation = method !== 'GET' && method !== 'HEAD';
-            var activeBtn = (isMutation && !window.__silentAjax && !(init && init.silentBtn)) ? window.__lastActionBtn : null;
+            var activeBtn = (isMutation && !window.__silentAjax && !(init && init.silentBtn)) ? getRecentActiveActionBtn() : null;
 
             if (activeBtn && window.ButtonLoader) {
                 window.ButtonLoader.start(activeBtn, null, urlStr);
