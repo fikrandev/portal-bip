@@ -1653,6 +1653,8 @@ class AbsenPegawaiModel
         usort($listTidakAbsen, fn($a, $b) => strcmp($b['tanggal'], $a['tanggal']));
 
         $persenKehadiran = $totalHariKerja > 0 ? round(($totalHadir / $totalHariKerja) * 100, 1) : 0;
+        $persenKedisiplinan = $totalHadir > 0 ? round(($totalTepatWaktu / $totalHadir) * 100, 1) : 0;
+        $persenKedisiplinan = min(100, max(0, $persenKedisiplinan));
 
         return [
             'summary' => [
@@ -1664,6 +1666,7 @@ class AbsenPegawaiModel
                 'total_menit_terlambat' => $totalMenitTerlambat,
                 'tidak_absen'           => $totalTidakAbsen,
                 'persen_kehadiran'      => $persenKehadiran,
+                'persen_kedisiplinan'   => $persenKedisiplinan,
             ],
             'list_terlambat'   => $listTerlambat,
             'list_tidak_absen' => $listTidakAbsen,

@@ -78,24 +78,51 @@ $pEnd = $endDate ?? date('Y-m-d');
     </div>
 
     <!-- 2. Hero KPI Cards: Ringkasan Presensi -->
+    <?php
+        $totalHadirHero = (int)($summary['total_hadir'] ?? 0);
+        $totalKerjaHero = (int)($summary['total_hari_kerja'] ?? 0);
+        $tepatWaktuHero = (int)($summary['hadir_tepat_waktu'] ?? 0);
+        $persenKehadiranHero = $summary['persen_kehadiran'] ?? 0;
+        $persenKedisiplinanHero = isset($summary['persen_kedisiplinan'])
+            ? $summary['persen_kedisiplinan']
+            : ($totalHadirHero > 0 ? round(($tepatWaktuHero / $totalHadirHero) * 100, 1) : 0);
+    ?>
     <div class="bg-gradient-to-br from-primary-600 to-indigo-700 rounded-3xl p-4 text-white shadow-lg shadow-primary-600/20 space-y-3 relative overflow-hidden">
-        <div class="relative z-10 flex items-center justify-between">
-            <div>
-                <span class="text-[10px] font-semibold text-primary-200 uppercase tracking-wider">Persentase Kehadiran</span>
-                <div class="text-3xl font-black tracking-tight mt-0.5">
-                    <?= $summary['persen_kehadiran'] ?? 0 ?>%
+        <div class="relative z-10 grid grid-cols-2 gap-2.5">
+            <!-- Persentase Kehadiran -->
+            <div class="bg-white/10 backdrop-blur-xs rounded-2xl p-3 border border-white/15">
+                <div class="flex items-center justify-between gap-1">
+                    <span class="text-[9.5px] font-semibold text-primary-100 uppercase tracking-wider leading-tight">Persentase Kehadiran</span>
+                    <span class="text-sm leading-none shrink-0">📊</span>
                 </div>
-                <p class="text-[11px] text-primary-100 mt-0.5">
-                    Total <strong><?= (int)($summary['total_hadir'] ?? 0) ?></strong> hadir dari <strong><?= (int)($summary['total_hari_kerja'] ?? 0) ?></strong> hari kerja
-                    <?php if (!empty($summary['total_libur'])): ?>
-                        &bull; (<?= (int)$summary['total_libur'] ?> hari libur dikecualikan)
-                    <?php endif; ?>
+                <div class="text-2xl sm:text-3xl font-black tracking-tight mt-1">
+                    <?= $persenKehadiranHero ?>%
+                </div>
+                <p class="text-[10px] text-primary-100/90 mt-1 leading-snug">
+                    <strong><?= $totalHadirHero ?></strong> dari <strong><?= $totalKerjaHero ?></strong> hari kerja
                 </p>
             </div>
-            <div class="w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 flex items-center justify-center text-2xl shadow-inner">
-                📊
+
+            <!-- Persentase Kedisiplinan Tepat Waktu -->
+            <div class="bg-emerald-400/15 backdrop-blur-xs rounded-2xl p-3 border border-emerald-300/30">
+                <div class="flex items-center justify-between gap-1">
+                    <span class="text-[9.5px] font-semibold text-emerald-100 uppercase tracking-wider leading-tight">Kedisiplinan Tepat Waktu</span>
+                    <span class="text-sm leading-none shrink-0">⏱️</span>
+                </div>
+                <div class="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
+                    <?= $persenKedisiplinanHero ?>%
+                </div>
+                <p class="text-[10px] text-emerald-100/95 mt-1 leading-snug">
+                    <strong><?= $tepatWaktuHero ?></strong> tepat waktu dari <strong><?= $totalHadirHero ?></strong> hadir
+                </p>
             </div>
         </div>
+
+        <?php if (!empty($summary['total_libur'])): ?>
+        <div class="relative z-10 text-[10px] text-primary-100/90 px-1 -mt-1">
+            &bull; <?= (int)$summary['total_libur'] ?> hari libur dikecualikan dari perhitungan hari kerja
+        </div>
+        <?php endif; ?>
 
         <!-- 4 Grid Stats -->
         <div class="grid grid-cols-4 gap-2 pt-1 border-t border-white/15 text-center relative z-10">
