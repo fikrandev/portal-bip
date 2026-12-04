@@ -411,48 +411,67 @@ class CutiModel
             return;
         }
 
+        $findJabatan = function (array $keywords, string $fallbackNama): array {
+            foreach ($keywords as $kw) {
+                try {
+                    $row = self::db()->find(
+                        "SELECT id, nama FROM `master_jabatan` WHERE LOWER(nama) LIKE ? ORDER BY id ASC LIMIT 1",
+                        ['%' . strtolower($kw) . '%']
+                    );
+                    if ($row && !empty($row['id'])) {
+                        return ['id' => (int)$row['id'], 'nama' => (string)$row['nama']];
+                    }
+                } catch (Throwable $e) {}
+            }
+            return ['id' => null, 'nama' => $fallbackNama];
+        };
+
+        $jabKepsek = $findJabatan(['kepala sekolah', 'kepsek'], 'Kepala Sekolah');
+        $jabHrd    = $findJabatan(['hrd', 'sdm', 'kepegawaian'], 'HRD');
+        $jabSekretaris = $findJabatan(['sekretaris yayasan', 'sekertaris yayasan', 'sekretaris'], 'Sekretaris Yayasan');
+
         $defaults = [
-            // Alur Approval untuk Pegawai Guru (Default)
+            // Alur Approval untuk Pegawai Guru (Default: Guru -> Kepala Sekolah, dapat dikustomisasi)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Guru',
                 'step_order' => 1,
-                'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Kepala Sekolah / Unit',
-                'approver_role' => 'Kepala Sekolah',
-                'approver_jabatan_id' => 4,
-                'keterangan' => 'Verifikasi ketersediaan guru pengganti di kelas dan kelengkapan dokumen pendukung.'
-            ],
-            [
-                'unit' => 'Semua',
-                'jenis_pegawai' => 'Guru',
-                'step_order' => 2,
                 'tipe_step' => 'Approval',
-                'step_nama' => 'Approval Yayasan / Pimpinan',
-                'approver_role' => 'Ketua Yayasan',
-                'approver_jabatan_id' => null,
-                'keterangan' => 'Persetujuan akhir penerbitan izin cuti resmi dan pengurangan saldo cuti tahunan.'
+                'step_nama' => 'Approval ' . $jabKepsek['nama'],
+                'approver_role' => $jabKepsek['nama'],
+                'approver_jabatan_id' => $jabKepsek['id'],
+                'keterangan' => 'Persetujuan cuti guru oleh Kepala Sekolah unit terkait (ketersediaan guru pengganti & dokumen pendukung).'
             ],
-            // Alur Approval untuk Pegawai Support System / Staff (Default)
+            // Alur Approval untuk Pegawai Support System / Staff (Default 3 Tahap: Mengetahui Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'step_order' => 1,
-                'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Atasan Langsung (Kepala Divisi / Manajer)',
+                'tipe_step' => 'Mengetahui',
+                'step_nama' => 'Mengetahui Atasan Langsung',
                 'approver_role' => 'Atasan Langsung',
                 'approver_jabatan_id' => null,
-                'keterangan' => 'Otomatis diarahkan ke Atasan Langsung sesuai SK Penugasan pegawai (jika belum diatur pada SK, fallback ke HRD / Kepala Divisi).'
+                'keterangan' => 'For Info (Mengetahui saja) — otomatis mengirim pemberitahuan ke Atasan Langsung yang diatur pada Penugasan Pegawai tanpa menghambat verifikasi.'
             ],
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'step_order' => 2,
+                'tipe_step' => 'Verifikasi',
+                'step_nama' => 'Verifikasi ' . $jabHrd['nama'],
+                'approver_role' => $jabHrd['nama'],
+                'approver_jabatan_id' => $jabHrd['id'],
+                'keterangan' => 'Pemeriksaan kelengkapan pengajuan cuti dan saldo kuota cuti pegawai oleh HRD.'
+            ],
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Support System',
+                'step_order' => 3,
                 'tipe_step' => 'Approval',
-                'step_nama' => 'Approval HRD Yayasan',
-                'approver_role' => 'HRD',
-                'approver_jabatan_id' => null,
-                'keterangan' => 'Persetujuan final pengajuan cuti dan pemotongan saldo kuota cuti tahunan.'
+                'step_nama' => 'Approval ' . $jabSekretaris['nama'],
+                'approver_role' => $jabSekretaris['nama'],
+                'approver_jabatan_id' => $jabSekretaris['id'],
+                'keterangan' => 'Persetujuan akhir penerbitan izin cuti resmi dan pemotongan saldo kuota cuti tahunan.'
             ]
         ];
 
@@ -578,13 +597,28 @@ class CutiModel
         }
 
         $totalSteps = count($steps);
-        $firstStep = null;
+        $hasActionableStep = false;
+        foreach ($steps as $stCheck) {
+            $tCheck = !empty($stCheck['tipe_step']) ? trim((string)$stCheck['tipe_step']) : 'Verifikasi';
+            if ($tCheck !== 'Mengetahui') {
+                $hasActionableStep = true;
+                break;
+            }
+        }
+
+        $firstActionableStep = null;
+        $infoStepsToNotify = [];
+        $seenActionableYet = false;
+
         foreach ($steps as $idx => $st) {
             $order = (int)($st['step_order'] ?? ($idx + 1));
             $nama = $st['step_nama'];
             $role = $st['approver_role'] ?? null;
             $appJabId = !empty($st['approver_jabatan_id']) ? (int)$st['approver_jabatan_id'] : null;
             $appPegId = !empty($st['approver_pegawai_id']) ? (int)$st['approver_pegawai_id'] : null;
+            $tipeStep = !empty($st['tipe_step']) ? trim((string)$st['tipe_step']) : (($order === $totalSteps) ? 'Approval' : 'Verifikasi');
+            $isInfoStep = ($tipeStep === 'Mengetahui');
+            $missingAtasanForInfo = false;
 
             // Resolusi otomatis "Atasan Langsung" dari SK Penugasan pegawai (pegawai_penugasan.atasan_pegawai_id)
             if ($appPegId === null && self::isAtasanLangsungRole($role)) {
@@ -592,6 +626,11 @@ class CutiModel
                     $appPegId = $atasanPegawaiId;
                     $appJabId = null;
                     $role = 'Atasan Langsung' . ($atasanNama !== '' ? (' (' . $atasanNama . ')') : '');
+                } elseif ($isInfoStep) {
+                    $appPegId = null;
+                    $appJabId = null;
+                    $role = 'Atasan Langsung (Belum diatur di Penugasan)';
+                    $missingAtasanForInfo = true;
                 } else {
                     // Fallback aman jika pegawai belum diset Atasan Langsung pada SK Penugasan
                     $appPegId = null;
@@ -621,9 +660,24 @@ class CutiModel
                     $approvedAt = $overrideInfo['approved_at'] ?? date('Y-m-d H:i:s');
                     $catatan = $overrideInfo['catatan_approval'] ?? 'Ditolak';
                 }
+            } elseif ($isInfoStep && !$seenActionableYet && $hasActionableStep) {
+                // Tahap Mengetahui (For Info) di awal alur: otomatis kirim info tanpa memblokir tahap berikutnya
+                if ($missingAtasanForInfo) {
+                    $stepStatus = 'Dilewati';
+                    $approvedByName = 'Sistem';
+                    $approvedAt = date('Y-m-d H:i:s');
+                    $catatan = 'Atasan langsung belum diatur pada Penugasan Pegawai.';
+                } else {
+                    $stepStatus = 'Disetujui';
+                    $approvedByName = 'Info Terkirim' . ($atasanNama !== '' && self::isAtasanLangsungRole($role) ? (' → ' . $atasanNama) : '');
+                    $approvedAt = date('Y-m-d H:i:s');
+                    $catatan = 'Terkirim sebagai informasi (Mengetahui / For Info)';
+                }
             }
 
-            $tipeStep = !empty($st['tipe_step']) ? trim((string)$st['tipe_step']) : (($order === $totalSteps) ? 'Approval' : 'Verifikasi');
+            if (!$isInfoStep) {
+                $seenActionableYet = true;
+            }
 
             try {
                 self::db()->query("
@@ -648,21 +702,30 @@ class CutiModel
                 }
             }
 
-            if ($firstStep === null) {
-                $firstStep = [
-                    'step_order'          => $order,
-                    'tipe_step'           => $tipeStep,
-                    'step_nama'           => $nama,
-                    'approver_role'       => $role,
-                    'approver_jabatan_id' => $appJabId,
-                    'approver_pegawai_id' => $appPegId,
-                    'status'              => $stepStatus,
-                ];
+            $stepPayload = [
+                'step_order'          => $order,
+                'tipe_step'           => $tipeStep,
+                'step_nama'           => $nama,
+                'approver_role'       => $role,
+                'approver_jabatan_id' => $appJabId,
+                'approver_pegawai_id' => $appPegId,
+                'status'              => $stepStatus,
+            ];
+
+            if ($isInfoStep && $stepStatus === 'Disetujui' && !$missingAtasanForInfo && $initialStatus === 'Pending') {
+                $infoStepsToNotify[] = $stepPayload;
+            } elseif ($firstActionableStep === null && $stepStatus === 'Pending') {
+                $firstActionableStep = $stepPayload;
             }
         }
 
-        if ($sendNotification && $initialStatus === 'Pending' && $firstStep !== null) {
-            self::notifyApproversForStep($pengajuanId, $firstStep);
+        if ($sendNotification && $initialStatus === 'Pending') {
+            foreach ($infoStepsToNotify as $infoStep) {
+                self::notifyApproversForStep($pengajuanId, $infoStep);
+            }
+            if ($firstActionableStep !== null) {
+                self::notifyApproversForStep($pengajuanId, $firstActionableStep);
+            }
         }
     }
 
@@ -800,12 +863,19 @@ class CutiModel
         $unit = trim((string)($data['unit'] ?? 'Semua')) ?: 'Semua';
         $jenisPegawai = trim((string)($data['jenis_pegawai'] ?? 'Semua')) ?: 'Semua';
         $stepOrder = max(1, (int)($data['step_order'] ?? 1));
-        $tipeStep = (!empty($data['tipe_step']) && in_array($data['tipe_step'], ['Verifikasi', 'Approval'], true)) ? $data['tipe_step'] : 'Verifikasi';
+        $tipeStep = (!empty($data['tipe_step']) && in_array($data['tipe_step'], ['Mengetahui', 'Verifikasi', 'Approval'], true)) ? $data['tipe_step'] : 'Verifikasi';
         $stepNama = trim((string)($data['step_nama'] ?? ''));
+        $approverMode = trim((string)($data['approver_mode'] ?? ''));
         $approverRole = trim((string)($data['approver_role'] ?? '')) ?: null;
-        $approverJabatanId = !empty($data['approver_jabatan_id']) ? (int)$data['approver_jabatan_id'] : null;
-        $approverPegawaiId = !empty($data['approver_pegawai_id']) ? (int)$data['approver_pegawai_id'] : null;
-        if (self::isAtasanLangsungRole($approverRole)) {
+        $rawJabId = $data['approver_jabatan_id'] ?? '';
+        $isAtasanSelected = ($jenisPegawai === 'Support System') && (
+            $approverMode === 'atasan_langsung'
+            || $rawJabId === '__ATASAN__'
+            || self::isAtasanLangsungRole($approverRole)
+        );
+        $approverJabatanId = (!$isAtasanSelected && !empty($rawJabId)) ? (int)$rawJabId : null;
+        $approverPegawaiId = (!$isAtasanSelected && !empty($data['approver_pegawai_id'])) ? (int)$data['approver_pegawai_id'] : null;
+        if ($isAtasanSelected) {
             $approverRole = 'Atasan Langsung';
             $approverJabatanId = null;
             $approverPegawaiId = null;
@@ -1926,22 +1996,40 @@ class CutiModel
                 WHERE `pengajuan_id` = ? AND `step_order` = ?
             ", [$approverId, $approverName, $catatan ?: 'Disetujui', $pengajuanId, $stepOrder]);
 
-            // Cek apakah masih ada step Pending berikutnya
-            $remaining = (int)(self::db()->find("
-                SELECT COUNT(*) as c 
-                FROM `cuti_pengajuan_step` 
+            // Proses otomatis tahap Mengetahui (For Info) yang berada tepat setelah tahap ini
+            $nextStep = self::db()->find("
+                SELECT * FROM `cuti_pengajuan_step`
                 WHERE `pengajuan_id` = ? AND `status` = 'Pending'
-            ", [$pengajuanId])['c'] ?? 0);
+                ORDER BY `step_order` ASC LIMIT 1
+            ", [$pengajuanId]);
 
-            if ($remaining > 0) {
-                // Masih ada tahapan selanjutnya
+            while ($nextStep && ($nextStep['tipe_step'] ?? '') === 'Mengetahui') {
+                $missingAtasan = empty($nextStep['approver_pegawai_id']) && self::isAtasanLangsungRole($nextStep['approver_role'] ?? '');
+                if ($missingAtasan) {
+                    self::db()->query("
+                        UPDATE `cuti_pengajuan_step`
+                        SET `status` = 'Dilewati', `approved_by_name` = 'Sistem', `approved_at` = NOW(),
+                            `catatan` = 'Atasan langsung belum diatur pada Penugasan Pegawai.'
+                        WHERE `id` = ?
+                    ", [(int)$nextStep['id']]);
+                } else {
+                    self::db()->query("
+                        UPDATE `cuti_pengajuan_step`
+                        SET `status` = 'Disetujui', `approved_by_name` = 'Info Terkirim', `approved_at` = NOW(),
+                            `catatan` = 'Terkirim sebagai informasi (Mengetahui / For Info)'
+                        WHERE `id` = ?
+                    ", [(int)$nextStep['id']]);
+                    self::notifyApproversForStep($pengajuanId, $nextStep);
+                }
                 $nextStep = self::db()->find("
-                    SELECT * FROM `cuti_pengajuan_step` 
+                    SELECT * FROM `cuti_pengajuan_step`
                     WHERE `pengajuan_id` = ? AND `status` = 'Pending'
                     ORDER BY `step_order` ASC LIMIT 1
                 ", [$pengajuanId]);
-                $nextNama = $nextStep ? $nextStep['step_nama'] : 'berikutnya';
+            }
 
+            if ($nextStep) {
+                $nextNama = $nextStep['step_nama'] ?? 'berikutnya';
                 self::db()->query("
                     UPDATE `cuti_pengajuan`
                     SET `catatan_approval` = ?
@@ -1949,9 +2037,7 @@ class CutiModel
                 ", ["Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextNama}.", $pengajuanId]);
 
                 // Kirim notifikasi ke approver tahap berikutnya
-                if ($nextStep) {
-                    self::notifyApproversForStep($pengajuanId, $nextStep);
-                }
+                self::notifyApproversForStep($pengajuanId, $nextStep);
             } else {
                 // Semua tahapan dalam hierarki telah selesai disetujui!
                 self::approvePengajuan(
@@ -2280,6 +2366,7 @@ class CutiModel
 
             $stepOrder = (int)($step['step_order'] ?? 1);
             $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
             $tglDisp   = self::formatTanggalCutiDisplay($cuti);
             $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 110, '...');
 
@@ -2287,12 +2374,16 @@ class CutiModel
                 $targets['user_ids'],
                 $targets['pegawai_ids'],
                 [
-                    'judul'           => "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
-                    'pesan'           => "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'        => 'kelola-cuti?tab=approve',
-                    'link_label'      => 'Proses Approval Cuti',
-                    'prioritas'       => 'warning',
-                    'topic'           => 'cuti_pegawai_approval',
+                    'judul'           => $isInfoOnly
+                        ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
+                        : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
+                    'pesan'           => $isInfoOnly
+                        ? "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                        : "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                    'link_url'        => $isInfoOnly ? 'kelola-cuti?tab=pengajuan' : 'kelola-cuti?tab=approve',
+                    'link_label'      => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
+                    'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                    'topic'           => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
                     'created_by'      => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name' => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
                 ]

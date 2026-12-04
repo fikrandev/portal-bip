@@ -255,69 +255,72 @@ class IzinPegawaiModel
             return;
         }
 
-        // Cari ID master_jabatan yang cocok secara dinamis (jika ada di DB)
-        $findJabatanId = function (array $keywords): ?int {
+        // Cari ID & nama master_jabatan yang cocok secara dinamis (jika ada di DB)
+        $findJabatan = function (array $keywords, string $fallbackNama): array {
             foreach ($keywords as $kw) {
                 try {
-                    $row = self::db()->find("SELECT id FROM `master_jabatan` WHERE LOWER(nama) LIKE ? ORDER BY id ASC LIMIT 1", ['%' . strtolower($kw) . '%']);
+                    $row = self::db()->find(
+                        "SELECT id, nama FROM `master_jabatan` WHERE LOWER(nama) LIKE ? ORDER BY id ASC LIMIT 1",
+                        ['%' . strtolower($kw) . '%']
+                    );
                     if ($row && !empty($row['id'])) {
-                        return (int)$row['id'];
+                        return ['id' => (int)$row['id'], 'nama' => (string)$row['nama']];
                     }
                 } catch (Throwable $e) {}
             }
-            return null;
+            return ['id' => null, 'nama' => $fallbackNama];
         };
 
-        $jabKepsek = $findJabatanId(['kepala sekolah', 'kepsek']);
-        $jabKadiv  = $findJabatanId(['kepala divisi', 'manajer', 'koordinator']);
-        $jabHrd    = $findJabatanId(['hrd', 'sdm', 'kepegawaian', 'ketua yayasan']);
+        $jabKepsek = $findJabatan(['kepala sekolah', 'kepsek'], 'Kepala Sekolah');
+        $jabHrd    = $findJabatan(['hrd', 'sdm', 'kepegawaian'], 'HRD');
+        $jabSekretaris = $findJabatan(['sekretaris yayasan', 'sekertaris yayasan', 'sekretaris'], 'Sekretaris Yayasan');
 
         $defaults = [
-            // Alur Guru (berlaku untuk Guru PAUD, SD, SMP, SMA kecuali di-override per jenjang)
+            // Alur Guru (Default: Guru -> Kepala Sekolah, dapat dikustomisasi)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Guru',
                 'jenis_izin' => 'Semua',
                 'step_order' => 1,
-                'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Kepala Sekolah Unit',
-                'approver_role' => 'Kepala Sekolah',
-                'approver_jabatan_id' => $jabKepsek,
-                'keterangan' => 'Verifikasi alasan izin, guru pengganti, dan jadwal mengajar di unit jenjang (PAUD/SD/SMP/SMA).'
-            ],
-            [
-                'unit' => 'Semua',
-                'jenis_pegawai' => 'Guru',
-                'jenis_izin' => 'Semua',
-                'step_order' => 2,
                 'tipe_step' => 'Approval',
-                'step_nama' => 'Approval HRD / Pimpinan Yayasan',
-                'approver_role' => 'HRD',
-                'approver_jabatan_id' => $jabHrd,
-                'keterangan' => 'Pengesahan akhir izin pegawai agar otomatis tercatat pada rekap presensi.'
+                'step_nama' => 'Approval ' . $jabKepsek['nama'],
+                'approver_role' => $jabKepsek['nama'],
+                'approver_jabatan_id' => $jabKepsek['id'],
+                'keterangan' => 'Persetujuan izin guru oleh Kepala Sekolah unit jenjang (PAUD/SD/SMP/SMA).'
             ],
-            // Alur Support System / Staff
+            // Alur Support System / Staff (Default 3 Tahap: Mengetahui Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'jenis_izin' => 'Semua',
                 'step_order' => 1,
-                'tipe_step' => 'Verifikasi',
-                'step_nama' => 'Verifikasi Atasan Langsung (Kepala Divisi / Manajer)',
+                'tipe_step' => 'Mengetahui',
+                'step_nama' => 'Mengetahui Atasan Langsung',
                 'approver_role' => 'Atasan Langsung',
                 'approver_jabatan_id' => null,
-                'keterangan' => 'Otomatis diarahkan ke Atasan Langsung sesuai SK Penugasan pegawai (jika belum diatur pada SK, fallback ke HRD / Kepala Divisi).'
+                'keterangan' => 'For Info (Mengetahui saja) — otomatis mengirim pemberitahuan ke Atasan Langsung yang diatur pada Penugasan Pegawai tanpa menghambat verifikasi.'
             ],
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'jenis_izin' => 'Semua',
                 'step_order' => 2,
+                'tipe_step' => 'Verifikasi',
+                'step_nama' => 'Verifikasi ' . $jabHrd['nama'],
+                'approver_role' => $jabHrd['nama'],
+                'approver_jabatan_id' => $jabHrd['id'],
+                'keterangan' => 'Verifikasi kelengkapan pengajuan izin pegawai Support System oleh HRD.'
+            ],
+            [
+                'unit' => 'Semua',
+                'jenis_pegawai' => 'Support System',
+                'jenis_izin' => 'Semua',
+                'step_order' => 3,
                 'tipe_step' => 'Approval',
-                'step_nama' => 'Approval HRD Yayasan',
-                'approver_role' => 'HRD',
-                'approver_jabatan_id' => $jabHrd,
-                'keterangan' => 'Persetujuan akhir izin Support System / Staff dan sinkronisasi rekap absensi.'
+                'step_nama' => 'Approval ' . $jabSekretaris['nama'],
+                'approver_role' => $jabSekretaris['nama'],
+                'approver_jabatan_id' => $jabSekretaris['id'],
+                'keterangan' => 'Persetujuan akhir izin Support System / Staff dan sinkronisasi rekap presensi.'
             ],
         ];
 
@@ -569,11 +572,26 @@ class IzinPegawaiModel
         }
 
         $totalSteps = count($steps);
+        $hasActionableStep = false;
+        foreach ($steps as $stCheck) {
+            $tCheck = !empty($stCheck['tipe_step']) ? trim((string)$stCheck['tipe_step']) : 'Verifikasi';
+            if ($tCheck !== 'Mengetahui') {
+                $hasActionableStep = true;
+                break;
+            }
+        }
+
         $createdSteps = [];
+        $infoStepsToNotify = [];
+        $firstActionableStep = null;
+        $seenActionableYet = false;
 
         foreach ($steps as $idx => $st) {
             $order = $idx + 1;
             $tipeStep = !empty($st['tipe_step']) ? trim((string)$st['tipe_step']) : (($order === $totalSteps) ? 'Approval' : 'Verifikasi');
+            $isInfoStep = ($tipeStep === 'Mengetahui');
+            $missingAtasanForInfo = false;
+
             $nama = $st['step_nama'];
             $role = $st['approver_role'] ?? null;
             $appJabId = !empty($st['approver_jabatan_id']) ? (int)$st['approver_jabatan_id'] : null;
@@ -586,6 +604,11 @@ class IzinPegawaiModel
                     $appPegId = $skAtasanId;
                     $appJabId = null;
                     $role = 'Atasan Langsung' . (!empty($sk['atasan_nama']) ? (' (' . $sk['atasan_nama'] . ')') : '');
+                } elseif ($isInfoStep) {
+                    $appPegId = null;
+                    $appJabId = null;
+                    $role = 'Atasan Langsung (Belum diatur di Penugasan)';
+                    $missingAtasanForInfo = true;
                 } else {
                     // Fallback aman agar alur tidak macet jika pegawai belum diset Atasan Langsung di SK
                     $appPegId = null;
@@ -612,6 +635,23 @@ class IzinPegawaiModel
                 $approvedByName = $overrideInfo['disetujui_oleh'] ?? 'Penyetuju';
                 $approvedAt = $overrideInfo['disetujui_pada'] ?? date('Y-m-d H:i:s');
                 $catatan = $overrideInfo['catatan_pimpinan'] ?? 'Ditolak';
+            } elseif ($isInfoStep && !$seenActionableYet && $hasActionableStep) {
+                // Tahap Mengetahui (For Info) di awal alur: otomatis kirim info tanpa memblokir tahap berikutnya
+                if ($missingAtasanForInfo) {
+                    $stepStatus = 'Dilewati';
+                    $approvedByName = 'Sistem';
+                    $approvedAt = date('Y-m-d H:i:s');
+                    $catatan = 'Atasan langsung belum diatur pada Penugasan Pegawai.';
+                } else {
+                    $stepStatus = 'Disetujui';
+                    $approvedByName = 'Info Terkirim' . (!empty($sk['atasan_nama']) && self::isAtasanLangsungRole($role) ? (' → ' . $sk['atasan_nama']) : '');
+                    $approvedAt = date('Y-m-d H:i:s');
+                    $catatan = 'Terkirim sebagai informasi (Mengetahui / For Info)';
+                }
+            }
+
+            if (!$isInfoStep) {
+                $seenActionableYet = true;
             }
 
             self::db()->query("
@@ -621,7 +661,7 @@ class IzinPegawaiModel
             ", [$izinId, $order, $tipeStep, $nama, $role, $appJabId, $appPegId, $stepStatus, $approvedById, $approvedByName, $approvedAt, $catatan]);
 
             $stepId = (int)self::db()->lastInsertId();
-            $createdSteps[] = [
+            $stepItem = [
                 'id'                  => $stepId,
                 'izin_id'             => $izinId,
                 'step_order'          => $order,
@@ -632,10 +672,22 @@ class IzinPegawaiModel
                 'approver_pegawai_id' => $appPegId,
                 'status'              => $stepStatus,
             ];
+            $createdSteps[] = $stepItem;
+
+            if ($isInfoStep && $stepStatus === 'Disetujui' && !$missingAtasanForInfo && $initialStatus === 'Menunggu Persetujuan') {
+                $infoStepsToNotify[] = $stepItem;
+            } elseif ($firstActionableStep === null && $stepStatus === 'Pending') {
+                $firstActionableStep = $stepItem;
+            }
         }
 
-        if ($sendNotification && $initialStatus === 'Menunggu Persetujuan' && !empty($createdSteps)) {
-            self::notifyApproversForStep($izinId, $createdSteps[0]);
+        if ($sendNotification && $initialStatus === 'Menunggu Persetujuan') {
+            foreach ($infoStepsToNotify as $infoStep) {
+                self::notifyApproversForStep($izinId, $infoStep);
+            }
+            if ($firstActionableStep !== null) {
+                self::notifyApproversForStep($izinId, $firstActionableStep);
+            }
         }
 
         return $createdSteps;
@@ -847,18 +899,23 @@ class IzinPegawaiModel
 
             $stepOrder = (int)($step['step_order'] ?? 1);
             $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
             $alasanSingkat = mb_strimwidth(trim((string)($izin['alasan'] ?? '')), 0, 110, '...');
 
             PusatNotifikasiModel::sendPersonalNotification(
                 $targets['user_ids'],
                 $targets['pegawai_ids'],
                 [
-                    'judul'           => "Perlu Approval Izin (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
-                    'pesan'           => "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'        => 'kelola-izin-guru?tab=approve&highlight=' . $izinId,
-                    'link_label'      => 'Proses Approval Izin',
-                    'prioritas'       => 'warning',
-                    'topic'           => 'izin_pegawai_approval',
+                    'judul'           => $isInfoOnly
+                        ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
+                        : "Perlu Approval Izin (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                    'pesan'           => $isInfoOnly
+                        ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                        : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                    'link_url'        => ($isInfoOnly ? 'kelola-izin-guru?tab=pengajuan&highlight=' : 'kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                    'link_label'      => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
+                    'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                    'topic'           => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
                     'created_by'      => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
                 ]
@@ -1117,12 +1174,37 @@ class IzinPegawaiModel
             WHERE `izin_id` = ? AND `step_order` = ?
         ", [$approverId, $approverName, $catatan ?: 'Disetujui', $izinId, $stepOrder]);
 
-        // Cek apakah masih ada tahapan Pending berikutnya
+        // Cek tahapan Pending berikutnya (proses otomatis jika ada tahap Mengetahui / For Info di tengah atau akhir)
         $nextStep = self::db()->find("
             SELECT * FROM `izin_pengajuan_step`
             WHERE `izin_id` = ? AND `status` = 'Pending'
             ORDER BY `step_order` ASC LIMIT 1
         ", [$izinId]);
+
+        while ($nextStep && ($nextStep['tipe_step'] ?? '') === 'Mengetahui') {
+            $missingAtasan = empty($nextStep['approver_pegawai_id']) && self::isAtasanLangsungRole($nextStep['approver_role'] ?? '');
+            if ($missingAtasan) {
+                self::db()->query("
+                    UPDATE `izin_pengajuan_step`
+                    SET `status` = 'Dilewati', `approved_by_name` = 'Sistem', `approved_at` = NOW(),
+                        `catatan` = 'Atasan langsung belum diatur pada Penugasan Pegawai.'
+                    WHERE `id` = ?
+                ", [(int)$nextStep['id']]);
+            } else {
+                self::db()->query("
+                    UPDATE `izin_pengajuan_step`
+                    SET `status` = 'Disetujui', `approved_by_name` = 'Info Terkirim', `approved_at` = NOW(),
+                        `catatan` = 'Terkirim sebagai informasi (Mengetahui / For Info)'
+                    WHERE `id` = ?
+                ", [(int)$nextStep['id']]);
+                self::notifyApproversForStep($izinId, $nextStep);
+            }
+            $nextStep = self::db()->find("
+                SELECT * FROM `izin_pengajuan_step`
+                WHERE `izin_id` = ? AND `status` = 'Pending'
+                ORDER BY `step_order` ASC LIMIT 1
+            ", [$izinId]);
+        }
 
         if ($nextStep) {
             $progressNote = "Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextStep['step_nama']}.";
@@ -1587,15 +1669,22 @@ class IzinPegawaiModel
             $jenisIzin = 'Semua';
         }
         $stepOrder = max(1, (int)($data['step_order'] ?? 1));
-        $tipeStep = in_array($data['tipe_step'] ?? '', ['Verifikasi', 'Approval'], true) ? $data['tipe_step'] : 'Verifikasi';
+        $tipeStep = in_array($data['tipe_step'] ?? '', ['Mengetahui', 'Verifikasi', 'Approval'], true) ? $data['tipe_step'] : 'Verifikasi';
         $stepNama = trim((string)($data['step_nama'] ?? ''));
+        $approverMode = trim((string)($data['approver_mode'] ?? ''));
         $approverRole = trim((string)($data['approver_role'] ?? '')) ?: null;
         $rawJabId = $data['approver_jabatan_id'] ?? '';
-        $isAtasanPreset = ($rawJabId === '__ATASAN__');
+        $isAtasanPreset = ($jenisPegawai === 'Support System') && (
+            $approverMode === 'atasan_langsung'
+            || $rawJabId === '__ATASAN__'
+            || self::isAtasanLangsungRole($approverRole)
+        );
         $approverJabatanId = (!$isAtasanPreset && !empty($rawJabId)) ? (int)$rawJabId : null;
         $approverPegawaiId = (!$isAtasanPreset && !empty($data['approver_pegawai_id'])) ? (int)$data['approver_pegawai_id'] : null;
         if ($isAtasanPreset) {
             $approverRole = 'Atasan Langsung';
+            $approverJabatanId = null;
+            $approverPegawaiId = null;
         }
         $keterangan = trim((string)($data['keterangan'] ?? '')) ?: null;
         $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;

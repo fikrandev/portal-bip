@@ -1175,7 +1175,7 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
                     <span>+ Tambah Tahapan Approval</span>
                 </button>
-                <form method="POST" action="<?= url('kelola-cuti/hierarki/reset') ?>" onsubmit="return confirm('Apakah Anda yakin ingin me-reset hierarki approval ke template standar 2-tahap?');" class="inline">
+                <form method="POST" action="<?= url('kelola-cuti/hierarki/reset') ?>" onsubmit="return confirm('Apakah Anda yakin ingin me-reset hierarki approval cuti ke template standar (Guru: Approval Kepsek | Support System: Mengetahui Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)?');" class="inline">
                     <?= CSRF::field() ?>
                     <button type="submit" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-rose-500/20 border border-white/20 text-indigo-200 hover:text-rose-200 font-semibold text-xs transition-all cursor-pointer">
                         <span>↺ Reset Default</span>
@@ -1319,9 +1319,18 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                         <span class="px-2.5 py-0.5 rounded-lg bg-sky-600 text-white font-black text-[10px] tracking-wide uppercase">
                                             Level <?= (int)$st['step_order'] ?>
                                         </span>
-                                        <?php $isTipeApp = ($st['tipe_step'] ?? '') === 'Approval'; ?>
-                                        <span class="px-2.5 py-0.5 rounded-lg font-extrabold text-[10px] <?= $isTipeApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-sky-100 text-sky-800 border border-sky-200' ?>">
-                                            <?= $isTipeApp ? '✍️ Approval' : '🔍 Verifikasi' ?>
+                                        <?php
+                                            $tipeSt = (string)($st['tipe_step'] ?? 'Verifikasi');
+                                            $isTipeInfo = ($tipeSt === 'Mengetahui');
+                                            $isTipeApp  = ($tipeSt === 'Approval');
+                                            $badgeTipeCls = $isTipeInfo
+                                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                                : ($isTipeApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-sky-100 text-sky-800 border border-sky-200');
+                                            $badgeTipeLbl = $isTipeInfo ? '👁️ Mengetahui (For Info)' : ($isTipeApp ? '✍️ Approval' : '🔍 Verifikasi');
+                                            $isAtasanStep = CutiModel::isAtasanLangsungRole($st['approver_role'] ?? '');
+                                        ?>
+                                        <span class="px-2.5 py-0.5 rounded-lg font-extrabold text-[10px] <?= $badgeTipeCls ?>">
+                                            <?= $badgeTipeLbl ?>
                                         </span>
                                         <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px]">
                                             Unit: <?= e($st['unit'] ?: 'Semua (Global)') ?>
@@ -1336,17 +1345,19 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
 
                                 <div class="flex items-start gap-3.5">
                                     <div class="w-11 h-11 rounded-2xl bg-sky-50 text-sky-600 border border-sky-200 flex items-center justify-center text-xl font-bold shrink-0">
-                                        <?= ((int)$st['step_order'] === 1) ? '🏫' : '🏛️' ?>
+                                        <?= $isTipeInfo ? '👁️' : (((int)$st['step_order'] === 1) ? '🏫' : '🏛️') ?>
                                     </div>
                                     <div class="flex-1 min-w-0">
                                         <h4 class="text-xs sm:text-sm font-extrabold text-slate-900 leading-tight">
                                             <?= e($st['step_nama']) ?>
                                         </h4>
                                         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                                            <span class="text-[10.5px] text-slate-500 font-medium">Jabatan Penyetuju:</span>
+                                            <span class="text-[10.5px] text-slate-500 font-medium"><?= $isTipeInfo ? 'Penerima Info:' : 'Jabatan Penyetuju:' ?></span>
                                             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-50 text-sky-900 border border-sky-200 text-xs font-extrabold">
-                                                <span>🏷️</span> <?= e($st['approver_role'] ?: 'Kepala Sekolah') ?>
-                                                <?php if (!empty($st['approver_jabatan_id']) || !empty($st['master_jabatan_nama'])): ?>
+                                                <span><?= $isAtasanStep ? '⚡' : '🏷️' ?></span> <?= e($st['approver_role'] ?: 'Kepala Sekolah') ?>
+                                                <?php if ($isAtasanStep): ?>
+                                                    <span class="text-[9.5px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md">Dari Penugasan Pegawai</span>
+                                                <?php elseif (!empty($st['approver_jabatan_id']) || !empty($st['master_jabatan_nama'])): ?>
                                                     <span class="text-[9.5px] font-bold text-sky-600 bg-sky-100 px-1.5 py-0.2 rounded-md">Dari Pengaturan</span>
                                                 <?php endif; ?>
                                             </span>
@@ -1479,9 +1490,18 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                         <span class="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white font-black text-[10px] tracking-wide uppercase">
                                             Level <?= (int)$st['step_order'] ?>
                                         </span>
-                                        <?php $isTipeApp = ($st['tipe_step'] ?? '') === 'Approval'; ?>
-                                        <span class="px-2.5 py-0.5 rounded-lg font-extrabold text-[10px] <?= $isTipeApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200' ?>">
-                                            <?= $isTipeApp ? '✍️ Approval' : '🔍 Verifikasi' ?>
+                                        <?php
+                                            $tipeSt = (string)($st['tipe_step'] ?? 'Verifikasi');
+                                            $isTipeInfo = ($tipeSt === 'Mengetahui');
+                                            $isTipeApp  = ($tipeSt === 'Approval');
+                                            $badgeTipeCls = $isTipeInfo
+                                                ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                                : ($isTipeApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200');
+                                            $badgeTipeLbl = $isTipeInfo ? '👁️ Mengetahui (For Info)' : ($isTipeApp ? '✍️ Approval' : '🔍 Verifikasi');
+                                            $isAtasanStep = CutiModel::isAtasanLangsungRole($st['approver_role'] ?? '');
+                                        ?>
+                                        <span class="px-2.5 py-0.5 rounded-lg font-extrabold text-[10px] <?= $badgeTipeCls ?>">
+                                            <?= $badgeTipeLbl ?>
                                         </span>
                                         <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold text-[10px]">
                                             Unit: <?= e($st['unit'] ?: 'Semua (Global)') ?>
@@ -1495,18 +1515,20 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                 </div>
 
                                 <div class="flex items-start gap-3.5">
-                                    <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center text-xl font-bold shrink-0">
-                                        <?= ((int)$st['step_order'] === 1) ? '💼' : '👑' ?>
+                                    <div class="w-11 h-11 rounded-2xl <?= $isTipeInfo ? 'bg-amber-50 text-amber-600 border-amber-200' : 'bg-emerald-50 text-emerald-600 border-emerald-200' ?> border flex items-center justify-center text-xl font-bold shrink-0">
+                                        <?= $isTipeInfo ? '👁️' : (((int)$st['step_order'] === 1) ? '💼' : '👑') ?>
                                     </div>
                                     <div class="flex-1 min-w-0">
                                         <h4 class="text-xs sm:text-sm font-extrabold text-slate-900 leading-tight">
                                             <?= e($st['step_nama']) ?>
                                         </h4>
                                         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                                            <span class="text-[10.5px] text-slate-500 font-medium">Jabatan Penyetuju:</span>
-                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-extrabold">
-                                                <span>🏷️</span> <?= e($st['approver_role'] ?: 'Manajer Divisi') ?>
-                                                <?php if (!empty($st['approver_jabatan_id']) || !empty($st['master_jabatan_nama'])): ?>
+                                            <span class="text-[10.5px] text-slate-500 font-medium"><?= $isTipeInfo ? 'Penerima Info:' : 'Jabatan Penyetuju:' ?></span>
+                                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl <?= $isAtasanStep ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-emerald-50 text-emerald-900 border-emerald-200' ?> border text-xs font-extrabold">
+                                                <span><?= $isAtasanStep ? '⚡' : '🏷️' ?></span> <?= e($st['approver_role'] ?: 'Manajer Divisi') ?>
+                                                <?php if ($isAtasanStep): ?>
+                                                    <span class="text-[9.5px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded-md">Dari Penugasan Pegawai</span>
+                                                <?php elseif (!empty($st['approver_jabatan_id']) || !empty($st['master_jabatan_nama'])): ?>
                                                     <span class="text-[9.5px] font-bold text-emerald-600 bg-emerald-100 px-1.5 py-0.2 rounded-md">Dari Pengaturan</span>
                                                 <?php endif; ?>
                                             </span>
@@ -1664,9 +1686,16 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                     </td>
                                     <td class="py-3.5 px-4 font-bold text-slate-900">
                                         <div class="font-extrabold text-slate-900"><?= e($h['step_nama']) ?></div>
-                                        <?php $isTipeApp = ($h['tipe_step'] ?? '') === 'Approval'; ?>
-                                        <span class="inline-flex items-center gap-1 mt-0.5 px-2 py-0.2 rounded-md font-extrabold text-[9.5px] <?= $isTipeApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-sky-100 text-sky-800 border border-sky-200' ?>">
-                                            <?= $isTipeApp ? '✍️ Approval' : '🔍 Verifikasi' ?>
+                                        <?php
+                                            $tipeH = (string)($h['tipe_step'] ?? 'Verifikasi');
+                                            $isHInfo = ($tipeH === 'Mengetahui');
+                                            $isHApp  = ($tipeH === 'Approval');
+                                            $hBadgeCls = $isHInfo ? 'bg-amber-100 text-amber-800 border border-amber-200' : ($isHApp ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-sky-100 text-sky-800 border border-sky-200');
+                                            $hBadgeLbl = $isHInfo ? '👁️ Mengetahui (For Info)' : ($isHApp ? '✍️ Approval' : '🔍 Verifikasi');
+                                            $isHAtasan = CutiModel::isAtasanLangsungRole($h['approver_role'] ?? '');
+                                        ?>
+                                        <span class="inline-flex items-center gap-1 mt-0.5 px-2 py-0.2 rounded-md font-extrabold text-[9.5px] <?= $hBadgeCls ?>">
+                                            <?= $hBadgeLbl ?>
                                         </span>
                                     </td>
                                     <td class="py-3.5 px-4">
@@ -1680,10 +1709,12 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                         </span>
                                     </td>
                                     <td class="py-3.5 px-4">
-                                        <div class="inline-flex items-center gap-1 font-bold text-slate-900">
-                                            <span>🏷️</span>
+                                        <div class="inline-flex flex-wrap items-center gap-1 font-bold text-slate-900">
+                                            <span><?= $isHAtasan ? '⚡' : '🏷️' ?></span>
                                             <span><?= e($h['approver_role'] ?: 'Admin') ?></span>
-                                            <?php if (!empty($h['approver_jabatan_id']) || !empty($h['master_jabatan_nama'])): ?>
+                                            <?php if ($isHAtasan): ?>
+                                                <span class="text-[9px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">Dari Penugasan Pegawai</span>
+                                            <?php elseif (!empty($h['approver_jabatan_id']) || !empty($h['master_jabatan_nama'])): ?>
                                                 <span class="text-[9px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">Master Jabatan</span>
                                             <?php endif; ?>
                                         </div>
@@ -2072,6 +2103,7 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
             <?= CSRF::field() ?>
             <input type="hidden" name="id" id="hierarki_id" value="">
             <input type="hidden" name="approver_jabatan_id" id="hierarki_approver_jabatan_id" value="">
+            <input type="hidden" name="approver_mode" id="hierarki_approver_mode" value="jabatan">
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -2080,7 +2112,7 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                         class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white outline-none focus:border-indigo-500">
                         <option value="Guru">🎓 Pegawai Guru (Pendidik)</option>
                         <option value="Support System">🏢 Support System / Staff</option>
-                        <option value="Semua">Semua (Guru & Staff)</option>
+                        <option value="Semua">Semua (Guru &amp; Staff)</option>
                     </select>
                 </div>
                 <div>
@@ -2094,20 +2126,50 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                 </div>
             </div>
 
-            <!-- Pilihan Tipe Tahapan Level: Verifikasi vs Approval -->
+            <!-- Pilihan Tipe Tahapan Level: Mengetahui vs Verifikasi vs Approval -->
             <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1.5">Tipe Tahapan Level <span class="text-rose-500">*</span></label>
-                <div class="grid grid-cols-2 gap-2.5" id="hierarki_tipe_step_container">
-                    <label id="label_tipe_verifikasi" class="flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 border-sky-400 bg-sky-50 text-sky-900 font-extrabold text-xs cursor-pointer transition-all shadow-xs">
+                <div class="grid grid-cols-3 gap-2" id="hierarki_tipe_step_container">
+                    <label id="label_tipe_mengetahui" class="flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50 text-center">
+                        <input type="radio" name="tipe_step" id="tipe_step_mengetahui" value="Mengetahui" onchange="onTipeStepRadioChange('Mengetahui')" class="hidden">
+                        <span>👁️ Mengetahui</span>
+                        <span class="text-[9.5px] font-semibold opacity-80">For Info Saja</span>
+                    </label>
+                    <label id="label_tipe_verifikasi" class="flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border-2 border-sky-400 bg-sky-50 text-sky-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs text-center">
                         <input type="radio" name="tipe_step" id="tipe_step_verifikasi" value="Verifikasi" checked onchange="onTipeStepRadioChange('Verifikasi')" class="hidden">
                         <span>🔍 Verifikasi</span>
+                        <span class="text-[9.5px] font-semibold opacity-80">Cek Kelengkapan</span>
                     </label>
-                    <label id="label_tipe_approval" class="flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-xs cursor-pointer transition-all hover:bg-slate-50">
+                    <label id="label_tipe_approval" class="flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50 text-center">
                         <input type="radio" name="tipe_step" id="tipe_step_approval" value="Approval" onchange="onTipeStepRadioChange('Approval')" class="hidden">
-                        <span>✍️ Approval (Persetujuan)</span>
+                        <span>✍️ Approval</span>
+                        <span class="text-[9.5px] font-semibold opacity-80">Persetujuan</span>
                     </label>
                 </div>
-                <p class="text-[10px] text-slate-400 mt-1">Pilih apakah tahapan ini berupa pemeriksaan kelengkapan (Verifikasi) atau keputusan persetujuan akhir (Approval).</p>
+                <p class="text-[10px] text-slate-400 mt-1"><strong>Mengetahui (For Info)</strong> hanya mengirim notifikasi pemberitahuan tanpa menghambat alur; <strong>Verifikasi</strong> &amp; <strong>Approval</strong> memerlukan tindakan persetujuan.</p>
+            </div>
+
+            <!-- Sumber Penyetuju (Khusus Support System: Atasan Langsung Penugasan Pegawai vs Master Jabatan) -->
+            <div id="hierarki_sumber_penyetuju_wrap" class="hidden">
+                <label class="block text-xs font-bold text-slate-700 mb-1.5">Pihak Penyetuju / Penerima Info <span class="text-rose-500">*</span></label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" id="btn_mode_atasan_cuti" onclick="setCutiApproverMode('atasan_langsung')"
+                        class="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50">
+                        <span>⚡ Atasan Langsung</span>
+                    </button>
+                    <button type="button" id="btn_mode_jabatan_cuti" onclick="setCutiApproverMode('jabatan')"
+                        class="flex items-center justify-center gap-1.5 p-2.5 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-indigo-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs">
+                        <span>🏷️ Master Jabatan</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Banner Info saat Atasan Langsung dipilih (tanpa perlu pilih jabatan) -->
+            <div id="hierarki_atasan_info_box" class="hidden p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] leading-relaxed">
+                <div class="font-extrabold flex items-center gap-1.5 mb-0.5">
+                    <span>⚡ Otomatis Atasan Langsung dari Penugasan Pegawai</span>
+                </div>
+                <p class="text-amber-800/90">Tidak perlu memilih jabatan. Sistem otomatis mengarahkan tahap ini ke <strong>Atasan Langsung</strong> yang sudah diatur pada menu <strong>Penugasan Pegawai</strong> masing-masing staff Support System.</p>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2117,12 +2179,11 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                            class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-800 outline-none focus:border-indigo-500 text-center">
                     <p class="text-[10px] text-slate-400 mt-0.5">Tingkat ke: 1, 2, 3...</p>
                 </div>
-                <div class="sm:col-span-2">
+                <div id="hierarki_jabatan_select_wrap" class="sm:col-span-2">
                     <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Jabatan Penyetuju (Dari Pengaturan) <span class="text-rose-500">*</span></label>
                     <select id="hierarki_jabatan_select" onchange="onJabatanPresetChange(this)"
                         class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white outline-none focus:border-indigo-500">
                         <option value="">-- Pilih Jabatan Pengaturan --</option>
-                        <option value="Atasan Langsung" data-id="" data-kategori="all">⚡ Atasan Langsung (Otomatis dari SK Penugasan)</option>
                         <optgroup label="📋 Jabatan Guru (Pengaturan Master)">
                             <?php foreach ($masterJabatanGuru as $jg): ?>
                                 <option value="<?= e($jg['nama']) ?>" data-id="<?= (int)$jg['id'] ?>" data-kategori="guru">
@@ -2143,26 +2204,27 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
 
             <!-- Nama Tahapan & Input Role -->
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Tahapan Approval <span class="text-rose-500">*</span></label>
-                <input type="text" name="step_nama" id="hierarki_step_nama" required placeholder="Contoh: Verifikasi Kepala Sekolah / Unit"
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nama Tahapan <span class="text-rose-500">*</span></label>
+                <input type="text" name="step_nama" id="hierarki_step_nama" required placeholder="Contoh: Mengetahui Atasan Langsung / Verifikasi HRD / Approval Sekretaris Yayasan"
                        class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 outline-none focus:border-indigo-500">
             </div>
 
             <!-- Teks Role Penyetuju -->
             <div id="hierarki_custom_role_container">
                 <label class="block text-xs font-bold text-slate-700 mb-1">Label Jabatan / Pihak Penyetuju <span class="text-rose-500">*</span></label>
-                <input type="text" name="approver_role" id="hierarki_approver_role" required placeholder="Contoh: Kepala Sekolah / Manajer Divisi / Yayasan"
+                <input type="text" name="approver_role" id="hierarki_approver_role" required placeholder="Contoh: Kepala Sekolah / HRD / Sekretaris Yayasan"
                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 outline-none focus:border-indigo-500">
-                <p class="text-[10px] text-slate-400 mt-0.5">Teks jabatan penyetuju yang berwenang (terisi otomatis dari dropdown jabatan).</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Teks jabatan penyetuju yang berwenang (terisi otomatis dari pilihan di atas).</p>
             </div>
 
             <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Keterangan / Panduan Verifikasi</label>
-                <textarea name="keterangan" id="hierarki_keterangan" rows="2" placeholder="Catatan panduan / SOP untuk pejabat penyetuju..."
+                <label class="block text-xs font-bold text-slate-700 mb-1">Keterangan / Panduan</label>
+                <textarea name="keterangan" id="hierarki_keterangan" rows="2" placeholder="Catatan panduan / SOP untuk tahapan ini..."
                           class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs text-slate-800 outline-none focus:border-indigo-500"></textarea>
             </div>
 
             <div class="flex items-center gap-2">
+                <input type="hidden" name="is_active" value="0">
                 <input type="checkbox" name="is_active" id="hierarki_is_active" value="1" checked class="w-4 h-4 rounded text-indigo-600">
                 <label for="hierarki_is_active" class="text-xs font-bold text-slate-700 cursor-pointer">Tahapan ini Aktif</label>
             </div>
@@ -2561,40 +2623,110 @@ function toggleTabelMaster() {
     }
 }
 
+function getActiveCutiTipeStep() {
+    const rInfo = document.getElementById('tipe_step_mengetahui');
+    const rApp = document.getElementById('tipe_step_approval');
+    if (rInfo && rInfo.checked) return 'Mengetahui';
+    if (rApp && rApp.checked) return 'Approval';
+    return 'Verifikasi';
+}
+
+function getCutiStepPrefix(tipe) {
+    if (tipe === 'Mengetahui') return 'Mengetahui ';
+    if (tipe === 'Approval') return 'Approval ';
+    return 'Verifikasi ';
+}
+
 function onTipeStepRadioChange(tipe) {
+    const lblInfo = document.getElementById('label_tipe_mengetahui');
     const lblVerif = document.getElementById('label_tipe_verifikasi');
     const lblApp = document.getElementById('label_tipe_approval');
+    const radioInfo = document.getElementById('tipe_step_mengetahui');
     const radioVerif = document.getElementById('tipe_step_verifikasi');
     const radioApp = document.getElementById('tipe_step_approval');
 
-    if (tipe === 'Approval') {
+    const inactiveCls = 'flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50 text-center';
+    if (lblInfo) lblInfo.className = inactiveCls;
+    if (lblVerif) lblVerif.className = inactiveCls;
+    if (lblApp) lblApp.className = inactiveCls;
+
+    if (tipe === 'Mengetahui') {
+        if (radioInfo) radioInfo.checked = true;
+        if (lblInfo) lblInfo.className = 'flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs text-center';
+    } else if (tipe === 'Approval') {
         if (radioApp) radioApp.checked = true;
-        if (lblApp) {
-            lblApp.className = 'flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 border-purple-500 bg-purple-50 text-purple-900 font-extrabold text-xs cursor-pointer transition-all shadow-xs';
-        }
-        if (lblVerif) {
-            lblVerif.className = 'flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-xs cursor-pointer transition-all hover:bg-slate-50';
-        }
+        if (lblApp) lblApp.className = 'flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border-2 border-purple-500 bg-purple-50 text-purple-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs text-center';
     } else {
         if (radioVerif) radioVerif.checked = true;
-        if (lblVerif) {
-            lblVerif.className = 'flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 border-sky-400 bg-sky-50 text-sky-900 font-extrabold text-xs cursor-pointer transition-all shadow-xs';
-        }
-        if (lblApp) {
-            lblApp.className = 'flex items-center justify-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-xs cursor-pointer transition-all hover:bg-slate-50';
-        }
+        if (lblVerif) lblVerif.className = 'flex flex-col items-center justify-center gap-0.5 p-2.5 rounded-xl border-2 border-sky-400 bg-sky-50 text-sky-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs text-center';
     }
 
-    // Auto update nama tahapan jika jabatan sudah dipilih
+    const mode = document.getElementById('hierarki_approver_mode')?.value || 'jabatan';
     const jabSelect = document.getElementById('hierarki_jabatan_select');
     const stepNamaInput = document.getElementById('hierarki_step_nama');
-    if (jabSelect && jabSelect.value && stepNamaInput) {
-        stepNamaInput.value = (tipe === 'Approval' ? 'Approval ' : 'Verifikasi ') + jabSelect.value;
+    if (stepNamaInput) {
+        const prefix = getCutiStepPrefix(tipe);
+        if (mode === 'atasan_langsung') {
+            if (!stepNamaInput.value.trim() || /^(Mengetahui|Verifikasi|Approval)\s+/i.test(stepNamaInput.value.trim())) {
+                stepNamaInput.value = prefix + 'Atasan Langsung';
+            }
+        } else if (jabSelect && jabSelect.value) {
+            stepNamaInput.value = prefix + jabSelect.value;
+        }
     }
 }
 
 function setTipeStepRadio(tipe) {
-    onTipeStepRadioChange(tipe === 'Approval' ? 'Approval' : 'Verifikasi');
+    if (tipe === 'Mengetahui') onTipeStepRadioChange('Mengetahui');
+    else if (tipe === 'Approval') onTipeStepRadioChange('Approval');
+    else onTipeStepRadioChange('Verifikasi');
+}
+
+function setCutiApproverMode(mode) {
+    const jenis = document.getElementById('hierarki_jenis_pegawai')?.value || 'Guru';
+    const effectiveMode = (jenis === 'Support System' && mode === 'atasan_langsung') ? 'atasan_langsung' : 'jabatan';
+
+    const modeInp = document.getElementById('hierarki_approver_mode');
+    const btnAtasan = document.getElementById('btn_mode_atasan_cuti');
+    const btnJab = document.getElementById('btn_mode_jabatan_cuti');
+    const infoBox = document.getElementById('hierarki_atasan_info_box');
+    const jabWrap = document.getElementById('hierarki_jabatan_select_wrap');
+    const roleWrap = document.getElementById('hierarki_custom_role_container');
+    const jabSelect = document.getElementById('hierarki_jabatan_select');
+    const roleInput = document.getElementById('hierarki_approver_role');
+    const jabIdInput = document.getElementById('hierarki_approver_jabatan_id');
+    const stepNamaInput = document.getElementById('hierarki_step_nama');
+
+    if (modeInp) modeInp.value = effectiveMode;
+
+    if (effectiveMode === 'atasan_langsung') {
+        if (btnAtasan) btnAtasan.className = 'flex items-center justify-center gap-1.5 p-2.5 rounded-xl border-2 border-amber-500 bg-amber-50 text-amber-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs';
+        if (btnJab) btnJab.className = 'flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50';
+        if (infoBox) infoBox.classList.remove('hidden');
+        if (jabWrap) jabWrap.classList.add('hidden');
+        if (roleWrap) roleWrap.classList.add('hidden');
+        if (jabSelect) jabSelect.value = '';
+        if (jabIdInput) jabIdInput.value = '';
+        if (roleInput) {
+            roleInput.value = 'Atasan Langsung';
+            roleInput.readOnly = true;
+        }
+        if (stepNamaInput && (!stepNamaInput.value.trim() || /^(Mengetahui|Verifikasi|Approval)\s+/i.test(stepNamaInput.value.trim()))) {
+            stepNamaInput.value = getCutiStepPrefix(getActiveCutiTipeStep()) + 'Atasan Langsung';
+        }
+    } else {
+        if (btnAtasan) btnAtasan.className = 'flex items-center justify-center gap-1.5 p-2.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-bold text-[11px] cursor-pointer transition-all hover:bg-slate-50';
+        if (btnJab) btnJab.className = 'flex items-center justify-center gap-1.5 p-2.5 rounded-xl border-2 border-indigo-500 bg-indigo-50 text-indigo-900 font-extrabold text-[11px] cursor-pointer transition-all shadow-xs';
+        if (infoBox) infoBox.classList.add('hidden');
+        if (jabWrap) jabWrap.classList.remove('hidden');
+        if (roleWrap) roleWrap.classList.remove('hidden');
+        if (roleInput) {
+            if ((roleInput.value || '').toLowerCase().indexOf('atasan langsung') !== -1) {
+                roleInput.value = '';
+            }
+            roleInput.readOnly = !!(jabSelect && jabSelect.value);
+        }
+    }
 }
 
 function onJabatanPresetChange(sel) {
@@ -2603,10 +2735,7 @@ function onJabatanPresetChange(sel) {
     const roleInput = document.getElementById('hierarki_approver_role');
     const jabIdInput = document.getElementById('hierarki_approver_jabatan_id');
     const stepNamaInput = document.getElementById('hierarki_step_nama');
-
-    // Ambil status radio tipe_step saat ini
-    const radioApp = document.getElementById('tipe_step_approval');
-    const activeTipe = (radioApp && radioApp.checked) ? 'Approval' : 'Verifikasi';
+    const activeTipe = getActiveCutiTipeStep();
 
     if (val) {
         const jId = opt ? (opt.dataset.id || '') : '';
@@ -2616,19 +2745,30 @@ function onJabatanPresetChange(sel) {
         }
         if (jabIdInput) jabIdInput.value = jId;
 
-        // Otomatis sarankan nama tahapan sesuai tipe dan jabatan
         if (stepNamaInput) {
-            stepNamaInput.value = (activeTipe === 'Approval' ? 'Approval ' : 'Verifikasi ') + val;
+            stepNamaInput.value = getCutiStepPrefix(activeTipe) + val;
         }
     } else {
-        if (roleInput) roleInput.value = '';
+        if (roleInput) {
+            roleInput.value = '';
+            roleInput.readOnly = false;
+        }
         if (jabIdInput) jabIdInput.value = '';
     }
 }
 
 function onJenisPegawaiFormChange(sel) {
-    const jenis = sel.value;
+    const jenis = sel ? sel.value : 'Guru';
     const jabSelect = document.getElementById('hierarki_jabatan_select');
+    const sumberWrap = document.getElementById('hierarki_sumber_penyetuju_wrap');
+
+    if (sumberWrap) {
+        sumberWrap.classList.toggle('hidden', jenis !== 'Support System');
+    }
+    if (jenis !== 'Support System') {
+        setCutiApproverMode('jabatan');
+    }
+
     if (!jabSelect) return;
 
     // Filter optgroup visibility agar relevan (Guru vs Support System)
@@ -2646,19 +2786,20 @@ function onJenisPegawaiFormChange(sel) {
 }
 
 function openModalTambahHierarki(jenisPegawai = 'Guru', stepOrder = 1, unit = 'Semua') {
+    const jp = jenisPegawai || 'Guru';
+    const ord = parseInt(stepOrder, 10) || 1;
     document.getElementById('hierarki_id').value = '';
     document.getElementById('hierarki_unit').value = unit || 'Semua';
-    document.getElementById('hierarki_jenis_pegawai').value = jenisPegawai || 'Guru';
-    document.getElementById('hierarki_step_order').value = stepOrder || '1';
+    document.getElementById('hierarki_jenis_pegawai').value = jp;
+    document.getElementById('hierarki_step_order').value = String(ord);
     document.getElementById('hierarki_step_nama').value = '';
     document.getElementById('hierarki_approver_role').value = '';
     document.getElementById('hierarki_approver_jabatan_id').value = '';
     document.getElementById('hierarki_keterangan').value = '';
     document.getElementById('hierarki_is_active').checked = true;
-    document.getElementById('hierarki_modal_title').textContent = 'Tambah Level Approval Baru (' + (jenisPegawai || 'Guru') + ')';
+    document.getElementById('hierarki_modal_title').textContent = 'Tambah Level Approval Baru (' + jp + ')';
 
-    // Default tipe: jika step 1 -> Verifikasi, jika step >= 2 -> Approval
-    const defaultTipe = (parseInt(stepOrder) > 1) ? 'Approval' : 'Verifikasi';
+    const defaultTipe = (jp === 'Support System' && ord === 1) ? 'Mengetahui' : ((jp === 'Guru' && ord === 1) || ord >= 2 ? 'Approval' : 'Verifikasi');
     setTipeStepRadio(defaultTipe);
 
     const jenisSel = document.getElementById('hierarki_jenis_pegawai');
@@ -2667,6 +2808,12 @@ function openModalTambahHierarki(jenisPegawai = 'Guru', stepOrder = 1, unit = 'S
     const jabSelect = document.getElementById('hierarki_jabatan_select');
     if (jabSelect) jabSelect.value = '';
 
+    if (jp === 'Support System' && ord === 1) {
+        setCutiApproverMode('atasan_langsung');
+    } else {
+        setCutiApproverMode('jabatan');
+    }
+
     const modal = document.getElementById('modalHierarkiStep');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -2674,53 +2821,57 @@ function openModalTambahHierarki(jenisPegawai = 'Guru', stepOrder = 1, unit = 'S
 
 function openModalEditHierarki(data) {
     if (!data) return;
+    const jp = data.jenis_pegawai || 'Guru';
     document.getElementById('hierarki_id').value = data.id || '';
     document.getElementById('hierarki_unit').value = data.unit || 'Semua';
-    document.getElementById('hierarki_jenis_pegawai').value = data.jenis_pegawai || 'Guru';
+    document.getElementById('hierarki_jenis_pegawai').value = jp;
     document.getElementById('hierarki_step_order').value = data.step_order || '1';
     document.getElementById('hierarki_step_nama').value = data.step_nama || '';
     document.getElementById('hierarki_approver_role').value = data.approver_role || '';
     document.getElementById('hierarki_approver_jabatan_id').value = data.approver_jabatan_id || '';
     document.getElementById('hierarki_keterangan').value = data.keterangan || '';
-    document.getElementById('hierarki_is_active').checked = parseInt(data.is_active) === 1;
-    document.getElementById('hierarki_modal_title').textContent = 'Edit Level Persetujuan (' + (data.jenis_pegawai || 'Guru') + ')';
+    document.getElementById('hierarki_is_active').checked = parseInt(data.is_active, 10) === 1;
+    document.getElementById('hierarki_modal_title').textContent = 'Edit Level Persetujuan (' + jp + ')';
 
-    // Set tipe step radio (Verifikasi vs Approval)
     setTipeStepRadio(data.tipe_step || 'Verifikasi');
 
     const jenisSel = document.getElementById('hierarki_jenis_pegawai');
     if (jenisSel) onJenisPegawaiFormChange(jenisSel);
 
-    // Cocokkan dropdown preset
-    const jabSelect = document.getElementById('hierarki_jabatan_select');
-    const roleInput = document.getElementById('hierarki_approver_role');
-    if (jabSelect) {
-        let found = false;
-        // Cek by data-id
-        if (data.approver_jabatan_id) {
-            for (let i = 0; i < jabSelect.options.length; i++) {
-                if (jabSelect.options[i].dataset.id == data.approver_jabatan_id) {
-                    jabSelect.selectedIndex = i;
-                    found = true;
-                    break;
+    const isAtasan = (jp === 'Support System') && !data.approver_jabatan_id && String(data.approver_role || '').toLowerCase().indexOf('atasan langsung') !== -1;
+    if (isAtasan) {
+        setCutiApproverMode('atasan_langsung');
+        document.getElementById('hierarki_step_nama').value = data.step_nama || 'Mengetahui Atasan Langsung';
+    } else {
+        setCutiApproverMode('jabatan');
+        const jabSelect = document.getElementById('hierarki_jabatan_select');
+        const roleInput = document.getElementById('hierarki_approver_role');
+        if (jabSelect) {
+            let found = false;
+            if (data.approver_jabatan_id) {
+                for (let i = 0; i < jabSelect.options.length; i++) {
+                    if (jabSelect.options[i].dataset.id == data.approver_jabatan_id) {
+                        jabSelect.selectedIndex = i;
+                        found = true;
+                        break;
+                    }
                 }
             }
-        }
-        // Cek by value/nama role
-        if (!found && data.approver_role) {
-            for (let i = 0; i < jabSelect.options.length; i++) {
-                if (jabSelect.options[i].value === data.approver_role) {
-                    jabSelect.selectedIndex = i;
-                    found = true;
-                    break;
+            if (!found && data.approver_role) {
+                for (let i = 0; i < jabSelect.options.length; i++) {
+                    if (jabSelect.options[i].value === data.approver_role) {
+                        jabSelect.selectedIndex = i;
+                        found = true;
+                        break;
+                    }
                 }
             }
-        }
-        if (!found) {
-            jabSelect.value = '';
-            if (roleInput) roleInput.readOnly = false;
-        } else {
-            if (roleInput) roleInput.readOnly = true;
+            if (!found) {
+                jabSelect.value = '';
+                if (roleInput) roleInput.readOnly = false;
+            } else {
+                if (roleInput) roleInput.readOnly = true;
+            }
         }
     }
 
