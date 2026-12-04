@@ -833,9 +833,12 @@ $router->get('/penggajian/export', [PenggajianController::class, 'exportCsv'], [
 $router->post('/penggajian/referensi/jenis/store', [PenggajianController::class, 'storeJenis'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
 $router->post('/penggajian/referensi/jenis/delete', [PenggajianController::class, 'deleteJenis'], [Middleware::permissionRequired('penggajian.delete')]);
 $router->post('/penggajian/referensi/aturan/store', [PenggajianController::class, 'storeDefaultAturan'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
+$router->post('/penggajian/referensi/aturan/batch-store', [PenggajianController::class, 'storeBatchAturanJabatan'], [Middleware::permissionRequired(['penggajian.create', 'penggajian.update'])]);
 $router->post('/penggajian/referensi/aturan/delete', [PenggajianController::class, 'deleteDefaultAturan'], [Middleware::permissionRequired('penggajian.delete')]);
+$router->post('/penggajian/referensi/aturan/delete-jabatan', [PenggajianController::class, 'deleteAturanJabatan'], [Middleware::permissionRequired('penggajian.delete')]);
 $router->get('/penggajian/api/pegawai-komponen/{id}', [PenggajianController::class, 'apiPegawaiKomponen'], [Middleware::permissionRequired(['penggajian.view', 'penggajian.update'])]);
 $router->post('/penggajian/referensi/pegawai/store', [PenggajianController::class, 'storePegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
+$router->post('/penggajian/referensi/pegawai/reset', [PenggajianController::class, 'resetPegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
 $router->post('/penggajian/referensi/apply-default', [PenggajianController::class, 'applyDefaultBulk'], [Middleware::permissionRequired('penggajian.update')]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point

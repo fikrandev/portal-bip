@@ -265,6 +265,55 @@ class PenggajianController
         Response::redirect($redirect, 'ID aturan tidak valid.', 'error');
     }
 
+    public static function storeBatchAturanJabatan(): void
+    {
+        CSRF::validate();
+        $redirect = url('penggajian?tab=referensi');
+        try {
+            $jabatan = trim((string)($_POST['jabatan'] ?? ''));
+            $jenisPegawai = trim((string)($_POST['jenis_pegawai'] ?? 'semua')) ?: 'semua';
+            $komponen = $_POST['komponen'] ?? [];
+            $saved = PenggajianModel::saveBatchAturanJabatan($jabatan, $jenisPegawai, is_array($komponen) ? $komponen : []);
+            $lblJab = $jabatan !== '' ? $jabatan : 'Semua Jabatan';
+            Response::redirect($redirect, "Tarif gaji untuk jabatan \"{$lblJab}\" berhasil disimpan ({$saved} komponen aktif).", 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan tarif jabatan: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function deleteAturanJabatan(): void
+    {
+        CSRF::validate();
+        $redirect = url('penggajian?tab=referensi');
+        $jabatan = trim((string)($_POST['jabatan'] ?? ''));
+        $jenisPegawai = trim((string)($_POST['jenis_pegawai'] ?? 'semua')) ?: 'semua';
+        try {
+            PenggajianModel::deleteAturanByJabatan($jenisPegawai, $jabatan);
+            $lblJab = $jabatan !== '' ? $jabatan : 'Semua Jabatan';
+            Response::redirect($redirect, "Seluruh tarif jabatan \"{$lblJab}\" berhasil dihapus.", 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menghapus tarif jabatan: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function resetPegawaiKomponen(): void
+    {
+        CSRF::validate();
+        $pegawaiId = (int)($_POST['pegawai_id'] ?? 0);
+        $qSuffix = '';
+        foreach (['ref_unit', 'ref_kategori', 'ref_search'] as $k) {
+            if (!empty($_POST[$k])) {
+                $qSuffix .= '&' . $k . '=' . urlencode((string)$_POST[$k]);
+            }
+        }
+        $redirect = url('penggajian?tab=referensi' . $qSuffix);
+        if ($pegawaiId > 0) {
+            PenggajianModel::resetPegawaiKomponenToDefault($pegawaiId);
+            Response::redirect($redirect, 'Gaji pegawai dikembalikan mengikuti tarif jabatan melekat secara otomatis.', 'success');
+        }
+        Response::redirect($redirect, 'Pegawai tidak valid.', 'error');
+    }
+
     public static function apiPegawaiKomponen(int $pegawaiId): void
     {
         header('Content-Type: application/json; charset=utf-8');

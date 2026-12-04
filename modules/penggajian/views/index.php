@@ -578,33 +578,54 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                     </div>
                 </div>
 
-                <!-- 2. Pengaturan Gaji Default Berdasarkan Jenis Pegawai & Jabatan -->
+                <!-- 2. Pengaturan Gaji per Jabatan (Referensi Pegawai — Multi-Jabatan Otomatis) -->
+                <?php
+                $aturanGroupedByJabatan = [];
+                $aturanByKeyJs = [];
+                foreach ($defaultAturanList as $at) {
+                    $jpVal = trim((string)($at['jenis_pegawai'] ?? 'semua')) ?: 'semua';
+                    $jabVal = trim((string)($at['jabatan'] ?? ''));
+                    $gKey = strtolower($jpVal) . '||' . strtolower($jabVal);
+                    if (!isset($aturanGroupedByJabatan[$gKey])) {
+                        $aturanGroupedByJabatan[$gKey] = [
+                            'jenis_pegawai' => $jpVal,
+                            'jabatan'       => $jabVal,
+                            'items'         => [],
+                            'total_tetap'   => 0.0,
+                        ];
+                    }
+                    $aturanGroupedByJabatan[$gKey]['items'][] = $at;
+                    if ((int)$at['is_active'] === 1 && ($at['basis_hitung'] ?? 'tetap') === 'tetap') {
+                        $nomAt = (float)$at['nominal'];
+                        $aturanGroupedByJabatan[$gKey]['total_tetap'] += ($at['jenis_kategori'] === 'potongan' ? -$nomAt : $nomAt);
+                    }
+                    $aturanByKeyJs[$gKey][(int)$at['jenis_gaji_id']] = [
+                        'nominal'   => (float)$at['nominal'],
+                        'is_active' => (int)$at['is_active'] === 1,
+                    ];
+                }
+                $activeJenisForJabatan = array_values(array_filter($jenisList, static fn($jl) => (int)($jl['is_active'] ?? 1) === 1));
+                ?>
                 <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-start justify-between gap-2">
                         <div>
-                            <h2 class="text-base font-extrabold text-slate-900">2. Default Gaji per Jenis Pegawai &amp; Jabatan</h2>
-                            <p class="text-xs text-slate-500">Atur nominal default Gaji Pokok, Tunjangan Jabatan, BPJS, dll. khusus untuk Jenis Pegawai (Guru/Support System) dan Jabatan tertentu.</p>
+                            <h2 class="text-base font-extrabold text-slate-900">2. Pengaturan Gaji per Jabatan (Referensi Pegawai)</h2>
+                            <p class="text-xs text-slate-500 mt-0.5">Atur Gaji Pokok, Tunjangan, dll. per jabatan (misal: <strong>Wali Kelas</strong>, <strong>Pendamping</strong>, <strong>Koordinator</strong>). Jika guru/pegawai memiliki beberapa jabatan melekat di Penugasan Pegawai, seluruh gaji jabatan tersebut otomatis digabungkan.</p>
                         </div>
-                        <button type="button" onclick="resetAturanDefaultForm()" class="text-xs font-bold text-primary-600 hover:underline cursor-pointer">+ Baru</button>
+                        <button type="button" onclick="resetAturanDefaultForm()" class="text-xs font-bold text-primary-600 hover:underline cursor-pointer shrink-0">+ Reset</button>
                     </div>
 
-                    <form method="POST" action="<?= url('penggajian/referensi/aturan/store') ?>" id="formAturanDefault" class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 space-y-3 text-xs">
+                    <div class="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                        <strong>⚡ Akumulasi Multi-Jabatan Aktif:</strong> Pilih jabatan dari <em>Referensi Pegawai</em> lalu isi komponen gajinya (mis. Gapok 1.500.000, Tunjangan 1.400.000). Semua jabatan aktif yang melekat pada pegawai otomatis masuk ke rincian &amp; slip gaji.
+                    </div>
+
+                    <form method="POST" action="<?= url('penggajian/referensi/aturan/batch-store') ?>" id="formAturanDefault" class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 space-y-3 text-xs">
                         <?= CSRF::field() ?>
-                        <input type="hidden" name="id" id="ad_id" value="">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="block font-bold text-slate-700 mb-1">Jenis Pegawai</label>
-                                <select name="jenis_pegawai" id="ad_jenis_pegawai" onchange="syncAturanJabatanOptions()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
-                                    <option value="semua">Semua Jenis Pegawai</option>
-                                    <?php foreach (($jenisPegawaiOptions ?? ['Guru', 'Support System']) as $jpo): ?>
-                                        <option value="<?= e($jpo) ?>"><?= e($jpo) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block font-bold text-slate-700 mb-1">Jabatan (Opsional)</label>
-                                <select name="jabatan" id="ad_jabatan" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none">
-                                    <option value="">Semua Jabatan</option>
+                                <label class="block font-bold text-slate-700 mb-1">Jabatan (Referensi Pegawai) *</label>
+                                <select name="jabatan" id="ad_jabatan" onchange="loadBatchAturanForSelection()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none focus:border-indigo-500">
+                                    <option value="">Semua Jabatan (Aturan Umum)</option>
                                     <?php if (!empty($jabatanOptionsGrouped['guru'])): ?>
                                         <optgroup label="Jabatan Guru">
                                             <?php foreach ($jabatanOptionsGrouped['guru'] as $jbo): ?>
@@ -620,64 +641,107 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                         </optgroup>
                                     <?php endif; ?>
                                 </select>
-                                <p id="ad_jabatan_hint" class="text-[10.5px] text-slate-500 mt-1">Mengikuti kategori jabatan di Pengaturan Referensi Pegawai.</p>
+                                <p id="ad_jabatan_hint" class="text-[10.5px] text-slate-500 mt-1">Daftar jabatan otomatis dari Referensi Pegawai.</p>
                             </div>
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="block font-bold text-slate-700 mb-1">Komponen Gaji *</label>
-                                <select name="jenis_gaji_id" id="ad_jenis_gaji_id" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold outline-none">
-                                    <?php foreach ($jenisList as $jlOpt): ?>
-                                        <option value="<?= (int)$jlOpt['id'] ?>">[<?= e($jlOpt['kode']) ?>] <?= e($jlOpt['nama']) ?></option>
+                                <label class="block font-bold text-slate-700 mb-1">Berlaku untuk Jenis Pegawai</label>
+                                <select name="jenis_pegawai" id="ad_jenis_pegawai" onchange="syncAturanJabatanOptions(); loadBatchAturanForSelection();" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-semibold outline-none focus:border-indigo-500">
+                                    <option value="semua">Semua Jenis Pegawai (Disarankan)</option>
+                                    <?php foreach (($jenisPegawaiOptions ?? ['Guru', 'Support System']) as $jpo): ?>
+                                        <option value="<?= e($jpo) ?>"><?= e($jpo) ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
-                            <div>
-                                <label class="block font-bold text-slate-700 mb-1">Nominal Default (Rp)</label>
-                                <input type="number" step="1" name="nominal" id="ad_nominal" value="0" required
-                                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold outline-none focus:border-primary-500">
+                        </div>
+
+                        <!-- Daftar Komponen Gaji per Jabatan (Input Sekaligus) -->
+                        <div class="space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <label class="font-bold text-slate-700">Komponen &amp; Nominal Gaji untuk Jabatan Ini</label>
+                                <span class="text-[10px] text-slate-500">Centang / isi nominal yang berlaku</span>
+                            </div>
+                            <div class="max-h-64 overflow-y-auto space-y-1.5 pr-1">
+                                <?php foreach ($activeJenisForJabatan as $jlOpt):
+                                    $jidOpt = (int)$jlOpt['id'];
+                                    $isPotOpt = ($jlOpt['kategori'] === 'potongan');
+                                ?>
+                                    <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-slate-200/90">
+                                        <label class="inline-flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                            <input type="checkbox"
+                                                   name="komponen[<?= $jidOpt ?>][is_active]"
+                                                   id="adj_chk_<?= $jidOpt ?>"
+                                                   value="1"
+                                                   class="w-4 h-4 rounded text-indigo-600 adj-chk shrink-0">
+                                            <span class="truncate font-bold text-slate-800"><?= e($jlOpt['nama']) ?></span>
+                                            <span class="px-1.5 py-0.2 rounded font-mono text-[9.5px] shrink-0 <?= $isPotOpt ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700' ?>">
+                                                <?= e($jlOpt['kode']) ?>
+                                            </span>
+                                        </label>
+                                        <div class="relative w-36 shrink-0">
+                                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">Rp</span>
+                                            <input type="number"
+                                                   step="1"
+                                                   min="0"
+                                                   name="komponen[<?= $jidOpt ?>][nominal]"
+                                                   id="adj_nom_<?= $jidOpt ?>"
+                                                   value="0"
+                                                   oninput="onBatchNominalInput(<?= $jidOpt ?>, this.value)"
+                                                   placeholder="0"
+                                                   class="w-full pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-mono font-bold text-right text-xs outline-none focus:border-indigo-500 adj-nom">
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
                             </div>
                         </div>
+
                         <div class="flex items-center justify-between pt-1">
-                            <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
-                                <input type="checkbox" name="is_active" id="ad_active" value="1" checked class="w-4 h-4 rounded text-emerald-600">
-                                <span>Komponen Aktif untuk Kombinasi Ini</span>
-                            </label>
-                            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer">Simpan Aturan</button>
+                            <span id="ad_batch_summary" class="text-[11px] font-bold text-indigo-700">Total Tetap Jabatan: Rp 0</span>
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-xs cursor-pointer">Simpan Tarif Jabatan</button>
                         </div>
                     </form>
 
-                    <?php if (empty($defaultAturanList)): ?>
-                        <p class="text-xs text-slate-400 text-center py-3">Belum ada aturan khusus Jenis Pegawai / Jabatan. Sistem memakai Nominal Default di atas kecuali diatur di sini atau per pegawai.</p>
+                    <?php if (empty($aturanGroupedByJabatan)): ?>
+                        <p class="text-xs text-slate-400 text-center py-3">Belum ada tarif gaji per jabatan. Pilih jabatan di atas (mis. Wali Kelas, Pendamping, Koordinator) lalu isi Gapok &amp; Tunjangannya.</p>
                     <?php else: ?>
-                        <div class="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                            <?php foreach ($defaultAturanList as $at):
-                                $isPotAt = ($at['jenis_kategori'] === 'potongan');
-                            ?>
-                                <div class="py-2.5 flex items-start justify-between gap-2 text-xs">
-                                    <div class="min-w-0">
-                                        <div class="flex flex-wrap items-center gap-1.5">
-                                            <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px]">
-                                                <?= e($at['jenis_pegawai'] === 'semua' ? 'Semua Jenis' : $at['jenis_pegawai']) ?>
-                                            </span>
-                                            <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
-                                                <?= e($at['jabatan'] !== '' ? $at['jabatan'] : 'Semua Jabatan') ?>
-                                            </span>
-                                            <span class="font-extrabold text-slate-900"><?= e($at['jenis_nama']) ?></span>
+                        <div class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                            <?php foreach ($aturanGroupedByJabatan as $grpAt): ?>
+                                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 hover:border-indigo-300 transition-colors text-xs space-y-2">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <div class="flex flex-wrap items-center gap-1.5">
+                                                <span class="font-extrabold text-slate-900 text-xs">
+                                                    🏷️ <?= e($grpAt['jabatan'] !== '' ? $grpAt['jabatan'] : 'Semua Jabatan (Umum)') ?>
+                                                </span>
+                                                <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-bold text-[10px]">
+                                                    <?= e($grpAt['jenis_pegawai'] === 'semua' ? 'Semua Jenis' : $grpAt['jenis_pegawai']) ?>
+                                                </span>
+                                            </div>
+                                            <div class="text-[11px] text-emerald-700 font-mono font-extrabold mt-0.5">
+                                                Total Tetap: <?= $fmtRp($grpAt['total_tetap']) ?>
+                                            </div>
                                         </div>
-                                        <div class="font-mono font-bold mt-0.5 <?= $isPotAt ? 'text-rose-700' : 'text-emerald-700' ?>">
-                                            <?= $fmtRp($at['nominal']) ?>
-                                            <?= (int)$at['is_active'] === 1 ? '' : '<span class="ml-1 text-[10px] text-slate-400">(Nonaktif)</span>' ?>
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <button type="button"
+                                                    onclick='editJabatanBatch(<?= json_encode($grpAt["jenis_pegawai"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>, <?= json_encode($grpAt["jabatan"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                    class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-indigo-700 font-bold cursor-pointer">Edit</button>
+                                            <form method="POST" action="<?= url('penggajian/referensi/aturan/delete-jabatan') ?>" onsubmit="return confirm('Hapus seluruh tarif gaji untuk jabatan <?= e($grpAt['jabatan'] ?: 'Semua Jabatan') ?>?')" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="jenis_pegawai" value="<?= e($grpAt['jenis_pegawai']) ?>">
+                                                <input type="hidden" name="jabatan" value="<?= e($grpAt['jabatan']) ?>">
+                                                <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button>
+                                            </form>
                                         </div>
                                     </div>
-                                    <div class="flex items-center gap-1 shrink-0">
-                                        <button type="button" onclick='editAturanDefault(<?= json_encode($at, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
-                                                class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Edit</button>
-                                        <form method="POST" action="<?= url('penggajian/referensi/aturan/delete') ?>" onsubmit="return confirm('Hapus aturan default ini?')" class="inline">
-                                            <?= CSRF::field() ?>
-                                            <input type="hidden" name="id" value="<?= (int)$at['id'] ?>">
-                                            <button type="submit" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button>
-                                        </form>
+                                    <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">
+                                        <?php foreach ($grpAt['items'] as $at):
+                                            $isPotAt = ($at['jenis_kategori'] === 'potongan');
+                                            $isActAt = ((int)$at['is_active'] === 1);
+                                        ?>
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border <?= !$isActAt ? 'bg-slate-100 text-slate-400 border-slate-200 line-through' : ($isPotAt ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-white text-slate-700 border-slate-200') ?>">
+                                                <span><?= e($at['jenis_nama']) ?>:</span>
+                                                <strong class="font-mono <?= $isPotAt ? 'text-rose-700' : 'text-emerald-700' ?>"><?= $fmtRp($at['nominal']) ?></strong>
+                                            </span>
+                                        <?php endforeach; ?>
                                     </div>
                                 </div>
                             <?php endforeach; ?>
@@ -736,7 +800,15 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                     <tr class="hover:bg-slate-50/70">
                                         <td class="py-2.5 px-3">
                                             <div class="font-extrabold text-slate-900"><?= e($rp['nama']) ?></div>
-                                            <div class="text-[11px] text-slate-400">NIY: <?= e($rp['niy']) ?> &bull; <?= e($rp['jabatan']) ?></div>
+                                            <div class="text-[11px] text-slate-400">NIY: <?= e($rp['niy']) ?></div>
+                                            <?php $rpJabs = !empty($rp['jabatan_list']) ? $rp['jabatan_list'] : [$rp['jabatan']]; ?>
+                                            <div class="flex flex-wrap gap-1 mt-1">
+                                                <?php foreach ($rpJabs as $rjb): ?>
+                                                    <span class="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-bold">
+                                                        🏷️ <?= e($rjb) ?>
+                                                    </span>
+                                                <?php endforeach; ?>
+                                            </div>
                                         </td>
                                         <td class="py-2.5 px-3">
                                             <span class="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-slate-700"><?= e($rp['unit_tugas']) ?></span>
@@ -926,12 +998,27 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
             <input type="hidden" name="ref_kategori" value="<?= e($refFilters['kategori']) ?>">
             <input type="hidden" name="ref_search" value="<?= e($refFilters['search']) ?>">
 
+            <div id="mpk_jabatan_badges" class="hidden flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-indigo-50 border border-indigo-200/80"></div>
+
             <div id="mpk_body" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
 
-            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onclick="closePegawaiKomponenModal()" class="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-600 cursor-pointer">Batal</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Referensi Pegawai</button>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <button type="button" id="mpk_btn_reset_jabatan" onclick="resetPegawaiToJabatanRules()"
+                        class="hidden px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer">
+                    ↺ Ikuti Tarif Jabatan Otomatis
+                </button>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" onclick="closePegawaiKomponenModal()" class="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-600 cursor-pointer">Batal</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Referensi Pegawai</button>
+                </div>
             </div>
+        </form>
+        <form method="POST" action="<?= url('penggajian/referensi/pegawai/reset') ?>" id="formResetPegawaiKomponen" class="hidden">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="pegawai_id" id="mpk_reset_pegawai_id" value="">
+            <input type="hidden" name="ref_unit" value="<?= e($refFilters['unit_nama']) ?>">
+            <input type="hidden" name="ref_kategori" value="<?= e($refFilters['kategori']) ?>">
+            <input type="hidden" name="ref_search" value="<?= e($refFilters['search']) ?>">
         </form>
     </div>
 </div>
@@ -975,7 +1062,7 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
 </div>
 
 <script>
-const PENGGAJIAN_BASIS_MAP = <?= json_encode($basisOptions, JSON_UNESCAPED_UNICODE) ?>;
+var PENGGAJIAN_BASIS_MAP = <?= json_encode($basisOptions, JSON_UNESCAPED_UNICODE) ?>;
 
 function fmtRpJS(num) {
     const n = Math.round(Number(num) || 0);
@@ -1025,7 +1112,9 @@ function resetJenisGajiForm() {
     document.getElementById('jg_active').checked = true;
 }
 
-const PENGGAJIAN_JABATAN_GROUPED = <?= json_encode($jabatanOptionsGrouped ?? ['guru' => [], 'support_system' => []], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var PENGGAJIAN_JABATAN_GROUPED = <?= json_encode($jabatanOptionsGrouped ?? ['guru' => [], 'support_system' => []], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var PENGGAJIAN_ATURAN_BATCH_MAP = <?= json_encode($aturanByKeyJs ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+var PENGGAJIAN_JENIS_META = <?= json_encode(array_map(static fn($j) => ['id' => (int)$j['id'], 'kategori' => $j['kategori'], 'basis' => $j['basis_hitung']], $activeJenisForJabatan ?? []), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
 
 function resolveJenisPegawaiKategori(jpVal) {
     const v = String(jpVal || '').trim().toLowerCase();
@@ -1105,28 +1194,67 @@ function syncAturanJabatanOptions(preserveVal) {
     }
 }
 
-function editAturanDefault(at) {
-    document.getElementById('ad_id').value = at.id || '';
-    document.getElementById('ad_jenis_pegawai').value = at.jenis_pegawai || 'semua';
-    syncAturanJabatanOptions(at.jabatan || '');
-    document.getElementById('ad_jenis_gaji_id').value = at.jenis_gaji_id || '';
-    document.getElementById('ad_nominal').value = Math.round(parseFloat(at.nominal || 0));
-    document.getElementById('ad_active').checked = parseInt(at.is_active || 1, 10) === 1;
-    document.getElementById('formAturanDefault').scrollIntoView({ behavior: 'smooth', block: 'center' });
+function recalcBatchJabatanTotal() {
+    let totalTetap = 0;
+    (PENGGAJIAN_JENIS_META || []).forEach(meta => {
+        const chk = document.getElementById('adj_chk_' + meta.id);
+        const nomEl = document.getElementById('adj_nom_' + meta.id);
+        if (!chk || !nomEl || !chk.checked) return;
+        if (meta.basis === 'tetap') {
+            const val = parseFloat(nomEl.value || 0) || 0;
+            totalTetap += (meta.kategori === 'potongan' ? -val : val);
+        }
+    });
+    const el = document.getElementById('ad_batch_summary');
+    if (el) el.textContent = 'Total Tetap Jabatan: ' + fmtRpJS(totalTetap);
 }
+
+function onBatchNominalInput(jid, val) {
+    const chk = document.getElementById('adj_chk_' + jid);
+    if (chk && parseFloat(val || 0) > 0) {
+        chk.checked = true;
+    }
+    recalcBatchJabatanTotal();
+}
+
+function loadBatchAturanForSelection() {
+    const jpVal = String(document.getElementById('ad_jenis_pegawai')?.value || 'semua').trim().toLowerCase();
+    const jabVal = String(document.getElementById('ad_jabatan')?.value || '').trim().toLowerCase();
+    const key = jpVal + '||' + jabVal;
+    const saved = (PENGGAJIAN_ATURAN_BATCH_MAP && PENGGAJIAN_ATURAN_BATCH_MAP[key]) ? PENGGAJIAN_ATURAN_BATCH_MAP[key] : {};
+
+    (PENGGAJIAN_JENIS_META || []).forEach(meta => {
+        const chk = document.getElementById('adj_chk_' + meta.id);
+        const nomEl = document.getElementById('adj_nom_' + meta.id);
+        const cfg = saved[meta.id] || saved[String(meta.id)] || null;
+        if (chk) chk.checked = !!(cfg && cfg.is_active);
+        if (nomEl) nomEl.value = cfg ? Math.round(parseFloat(cfg.nominal || 0)) : 0;
+    });
+    recalcBatchJabatanTotal();
+}
+
+function editJabatanBatch(jenisPegawai, jabatan) {
+    const jpSel = document.getElementById('ad_jenis_pegawai');
+    if (jpSel) jpSel.value = jenisPegawai || 'semua';
+    syncAturanJabatanOptions(jabatan || '');
+    loadBatchAturanForSelection();
+    document.getElementById('formAturanDefault')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 function resetAturanDefaultForm() {
-    document.getElementById('ad_id').value = '';
-    document.getElementById('ad_jenis_pegawai').value = 'semua';
+    const jpSel = document.getElementById('ad_jenis_pegawai');
+    if (jpSel) jpSel.value = 'semua';
     syncAturanJabatanOptions('');
-    document.getElementById('ad_nominal').value = '0';
-    document.getElementById('ad_active').checked = true;
+    loadBatchAturanForSelection();
 }
 
 if (document.getElementById('ad_jenis_pegawai')) {
     syncAturanJabatanOptions();
+    loadBatchAturanForSelection();
+    document.querySelectorAll('.adj-chk').forEach(c => c.addEventListener('change', recalcBatchJabatanTotal));
 }
 
-let mdgRowIdx = 0;
+var mdgRowIdx = 0;
 function openDetailGajiModal(d) {
     document.getElementById('mdg_detail_id').value = d.id;
     document.getElementById('mdg_grup_id').value = d.grup_id;
@@ -1220,8 +1348,30 @@ function openPegawaiKomponenModal(pegId) {
                 return;
             }
             const p = res.pegawai || {};
+            const jabs = Array.isArray(res.jabatan_list) ? res.jabatan_list : [];
             document.getElementById('mpk_title').textContent = 'Referensi Gaji: ' + (p.nama || '');
-            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • ${p.jabatan_efektif || p.jabatan || '-'} • Jenis: ${(res.jenis_pegawai || (res.kategori === 'guru' ? 'Guru' : 'Support System')).toUpperCase()}`;
+            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • Jenis: ${(res.jenis_pegawai || (res.kategori === 'guru' ? 'Guru' : 'Support System')).toUpperCase()}`;
+
+            const badgeBox = document.getElementById('mpk_jabatan_badges');
+            if (badgeBox) {
+                if (jabs.length > 0) {
+                    const escB = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+                    badgeBox.innerHTML = '<span class="text-[10.5px] font-bold text-indigo-900">Jabatan Melekat:</span> ' +
+                        jabs.map(j => `<span class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-800 text-[10.5px] font-extrabold">🏷️ ${escB(j)}</span>`).join('');
+                    badgeBox.classList.remove('hidden');
+                    badgeBox.classList.add('flex');
+                } else {
+                    badgeBox.classList.add('hidden');
+                    badgeBox.classList.remove('flex');
+                }
+            }
+
+            const btnReset = document.getElementById('mpk_btn_reset_jabatan');
+            if (btnReset) {
+                btnReset.classList.toggle('hidden', !res.has_custom);
+            }
+            const resetPid = document.getElementById('mpk_reset_pegawai_id');
+            if (resetPid) resetPid.value = pegId;
 
             body.innerHTML = '';
             (res.items || []).forEach(it => {
@@ -1230,6 +1380,10 @@ function openPegawaiKomponenModal(pegId) {
                 row.className = 'p-3 rounded-xl border ' + (isPot ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 bg-slate-50/70');
                 const basisLbl = PENGGAJIAN_BASIS_MAP[it.basis_hitung] || it.basis_hitung;
                 const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+                const mjList = Array.isArray(it.matched_jabatans) ? it.matched_jabatans : [];
+                const mjHtml = mjList.length > 0
+                    ? `<div class="mt-1.5 text-[10.5px] text-indigo-700 bg-indigo-50/80 border border-indigo-200/70 rounded-lg px-2 py-1 font-semibold">⚡ Dari jabatan melekat: ${mjList.map(m => `${esc(m.jabatan)} (${fmtRpJS(m.nominal)})`).join(' + ')}</div>`
+                    : '';
                 row.innerHTML = `
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <label class="inline-flex items-center gap-2 font-extrabold text-slate-900 cursor-pointer">
@@ -1254,6 +1408,7 @@ function openPegawaiKomponenModal(pegId) {
                                    class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white">
                         </div>
                     </div>
+                    ${mjHtml}
                 `;
                 body.appendChild(row);
             });
@@ -1266,5 +1421,10 @@ function closePegawaiKomponenModal() {
     const m = document.getElementById('modalPegawaiKomponen');
     m.classList.add('hidden');
     m.classList.remove('flex');
+}
+function resetPegawaiToJabatanRules() {
+    if (!confirm('Hapus pengaturan custom pegawai ini agar gajinya kembali mengikuti seluruh tarif jabatan melekat secara otomatis?')) return;
+    const f = document.getElementById('formResetPegawaiKomponen');
+    if (f) f.submit();
 }
 </script>
