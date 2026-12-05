@@ -10,6 +10,7 @@ foreach (($roles ?? []) as $rl) {
 
 $jenisAkunLabels = [
     'all'                => 'Semua Akun',
+    'users'              => 'Per Orang (Tertentu)',
     'guru'               => 'Seluruh Guru',
     'support_system'     => 'Staff / Support System',
     'otorisasi_admin'    => 'Otorisasi Admin',
@@ -175,6 +176,22 @@ $prioritasColors = [
                                     $jenisTxt = 'Peran: ' . implode(', ', $rNames);
                                 } else {
                                     $jenisTxt = 'Peran Tertentu';
+                                }
+                            } elseif ($jenisKey === 'users' && !empty($it['target_role_ids'])) {
+                                $uIdsRow = array_values(array_unique(array_filter(array_map('intval', explode(',', (string)$it['target_role_ids'])))));
+                                $uNames = [];
+                                foreach ($uIdsRow as $uRowId) {
+                                    if (isset($userNameMap[$uRowId])) {
+                                        $uNames[] = $userNameMap[$uRowId];
+                                    }
+                                }
+                                $uTotal = count($uIdsRow);
+                                if (!empty($uNames)) {
+                                    $previewNames = array_slice($uNames, 0, 3);
+                                    $extraCnt = $uTotal - count($previewNames);
+                                    $jenisTxt = '👤 Per Orang (' . $uTotal . '): ' . implode(', ', $previewNames) . ($extraCnt > 0 ? ' +' . $extraCnt . ' lainnya' : '');
+                                } else {
+                                    $jenisTxt = '👤 Per Orang (' . $uTotal . ' akun)';
                                 }
                             }
                             $unitsArr = PusatNotifikasiModel::parseUnitsList((string)($it['target_units'] ?? 'ALL'));
@@ -430,9 +447,10 @@ $prioritasColors = [
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Target Jenis Akun / Peran *</label>
-                    <select name="target_jenis_akun" id="pn_jenis_akun" onchange="toggleRoleChecklist()"
+                    <select name="target_jenis_akun" id="pn_jenis_akun" onchange="toggleTargetAudienceFields()"
                             class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 outline-none">
                         <option value="all">Semua Akun (Seluruh Peran)</option>
+                        <option value="users">👤 Kirim Per Orang (Cari Nama / Filter Unit Penugasan)</option>
                         <optgroup label="Pilih Peran (Role)">
                             <?php foreach (($manageRoles ?? $roles ?? []) as $rlOpt):
                                 $jenjBadge = !empty($rlOpt['allowed_jenjang']) ? ' (' . $rlOpt['allowed_jenjang'] . ')' : '';
@@ -467,10 +485,10 @@ $prioritasColors = [
                 </div>
             </div>
 
-            <!-- Target Unit (RBAC Unit) -->
+            <!-- Target Unit (RBAC Unit — otomatis memfilter daftar nama penugasan saat Kirim Per Orang) -->
             <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
                 <div class="flex items-center justify-between mb-2">
-                    <label class="text-xs font-bold text-slate-700 uppercase">Target Unit / Jenjang</label>
+                    <label class="text-xs font-bold text-slate-700 uppercase">Target Unit / Jenjang <span id="pn_unit_hint_users" class="hidden normal-case font-semibold text-primary-600">(Filter Nama Penugasan Pegawai)</span></label>
                     <?php if (!empty($unitScope['can_all'])): ?>
                         <label class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 cursor-pointer">
                             <input type="checkbox" name="target_unit_all" value="1" id="pn_unit_all" checked onchange="toggleAllUnitsCheckbox()">
@@ -489,6 +507,45 @@ $prioritasColors = [
                         </label>
                     <?php endforeach; ?>
                 </div>
+            </div>
+
+            <!-- Pemilih Penerima Per Orang (muncul saat jenis_akun = users) -->
+            <div id="pn_users_wrap" class="hidden p-3.5 rounded-2xl border border-primary-200 bg-primary-50/40 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-xs font-extrabold text-primary-900 uppercase">Pilih Penerima Per Orang *</label>
+                    <span id="pn_users_selected_count" class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-primary-600 text-white">0 dipilih</span>
+                </div>
+
+                <!-- Hidden inputs container untuk user_id yang terpilih -->
+                <div id="pn_selected_users_inputs"></div>
+
+                <!-- Chips penerima terpilih -->
+                <div id="pn_selected_users_chips" class="hidden flex flex-wrap gap-1.5 p-2 rounded-xl bg-white border border-primary-200/80 max-h-24 overflow-y-auto"></div>
+
+                <!-- Search by name & tombol aksi cepat -->
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <div class="relative flex-1">
+                        <input type="text" id="pn_user_search" autocomplete="off"
+                               oninput="renderNotifUsersList()"
+                               placeholder="🔍 Cari nama pegawai, jabatan, NIY, atau email..."
+                               class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none focus:border-primary-500">
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="selectVisibleNotifUsers()"
+                                class="px-2.5 py-2 rounded-xl bg-white hover:bg-primary-50 border border-primary-200 text-primary-700 text-[11px] font-bold cursor-pointer">
+                            Pilih Tampil
+                        </button>
+                        <button type="button" onclick="clearSelectedNotifUsers()"
+                                class="px-2.5 py-2 rounded-xl bg-white hover:bg-rose-50 border border-slate-200 text-slate-600 hover:text-rose-700 text-[11px] font-bold cursor-pointer">
+                            Reset
+                        </button>
+                    </div>
+                </div>
+
+                <div id="pn_users_unit_info" class="text-[11px] font-semibold text-slate-600"></div>
+
+                <!-- Daftar pegawai / akun sesuai filter unit penugasan & pencarian -->
+                <div id="pn_users_list" class="max-h-56 overflow-y-auto space-y-1.5 pr-1"></div>
             </div>
 
             <!-- Suara Default -->
@@ -532,7 +589,11 @@ $prioritasColors = [
 </div>
 
 <script>
-const PN_CAN_ALL_UNITS = <?= !empty($unitScope['can_all']) ? 'true' : 'false' ?>;
+var PN_CAN_ALL_UNITS = <?= !empty($unitScope['can_all']) ? 'true' : 'false' ?>;
+var PN_SELECTABLE_USERS = <?= json_encode($selectableUsers ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+var PN_USERS_BY_ID = {};
+PN_SELECTABLE_USERS.forEach(u => { PN_USERS_BY_ID[String(u.user_id)] = u; });
+var pnSelectedUserIds = new Set();
 
 function toggleNotifTypeFields() {
     const isPopup = document.getElementById('pn_tipe_popup').checked;
@@ -540,9 +601,150 @@ function toggleNotifTypeFields() {
     wrap.classList.toggle('hidden', !isPopup);
 }
 
-function toggleRoleChecklist() {
-    const isRole = document.getElementById('pn_jenis_akun').value === 'role';
+function toggleTargetAudienceFields() {
+    const val = document.getElementById('pn_jenis_akun').value;
+    const isRole = val === 'role';
+    const isUsers = val === 'users';
     document.getElementById('pn_role_wrap').classList.toggle('hidden', !isRole);
+    document.getElementById('pn_users_wrap').classList.toggle('hidden', !isUsers);
+    const unitHint = document.getElementById('pn_unit_hint_users');
+    if (unitHint) unitHint.classList.toggle('hidden', !isUsers);
+    if (isUsers) {
+        renderSelectedNotifUsers();
+        renderNotifUsersList();
+    }
+}
+
+function getActiveUnitFiltersPn() {
+    const allCb = document.getElementById('pn_unit_all');
+    if (allCb && allCb.checked) {
+        return [];
+    }
+    return Array.from(document.querySelectorAll('.pn-unit-cb'))
+        .filter(cb => cb.checked)
+        .map(cb => String(cb.value || '').trim().toUpperCase())
+        .filter(Boolean);
+}
+
+function getFilteredNotifUsers() {
+    const activeUnits = getActiveUnitFiltersPn();
+    const q = String(document.getElementById('pn_user_search')?.value || '').trim().toLowerCase();
+    return PN_SELECTABLE_USERS.filter(u => {
+        if (activeUnits.length > 0) {
+            const uUnits = Array.isArray(u.units) ? u.units.map(x => String(x).toUpperCase()) : [];
+            if (!uUnits.some(x => activeUnits.includes(x))) {
+                return false;
+            }
+        }
+        if (q !== '') {
+            const hay = `${u.nama || ''} ${u.jabatan || ''} ${u.niy || ''} ${u.email || ''} ${(u.units || []).join(' ')}`.toLowerCase();
+            if (!hay.includes(q)) {
+                return false;
+            }
+        }
+        return true;
+    });
+}
+
+function renderSelectedNotifUsers() {
+    const countEl = document.getElementById('pn_users_selected_count');
+    const chipsEl = document.getElementById('pn_selected_users_chips');
+    const inputsEl = document.getElementById('pn_selected_users_inputs');
+    if (!countEl || !chipsEl || !inputsEl) return;
+
+    const ids = Array.from(pnSelectedUserIds);
+    countEl.textContent = `${ids.length} dipilih`;
+
+    inputsEl.innerHTML = ids
+        .map(id => `<input type="hidden" name="target_user_ids[]" value="${escapeHtmlPn(id)}">`)
+        .join('');
+
+    if (ids.length === 0) {
+        chipsEl.classList.add('hidden');
+        chipsEl.innerHTML = '';
+        return;
+    }
+
+    chipsEl.classList.remove('hidden');
+    chipsEl.innerHTML = ids.map(id => {
+        const u = PN_USERS_BY_ID[String(id)];
+        const label = u ? u.nama : ('User #' + id);
+        return `
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary-50 border border-primary-200 text-primary-800 text-[11px] font-bold">
+                <span>${escapeHtmlPn(label)}</span>
+                <button type="button" onclick="toggleSelectNotifUser(${Number(id)}, false)" class="text-primary-500 hover:text-rose-600 font-extrabold cursor-pointer leading-none ml-0.5">&times;</button>
+            </span>
+        `;
+    }).join('');
+}
+
+function renderNotifUsersList() {
+    const listEl = document.getElementById('pn_users_list');
+    const infoEl = document.getElementById('pn_users_unit_info');
+    if (!listEl) return;
+
+    const activeUnits = getActiveUnitFiltersPn();
+    const filtered = getFilteredNotifUsers();
+    if (infoEl) {
+        if (activeUnits.length > 0) {
+            infoEl.textContent = `Menampilkan pegawai penugasan unit ${activeUnits.join(', ')}: ${filtered.length} akun ditemukan.`;
+        } else {
+            infoEl.textContent = `Menampilkan semua unit penugasan: ${filtered.length} akun ditemukan.`;
+        }
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="py-5 px-3 text-center text-xs text-slate-400 bg-white rounded-xl border border-slate-200">Tidak ada nama pegawai yang cocok dengan filter unit penugasan / pencarian.</div>';
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(u => {
+        const uid = String(u.user_id);
+        const checked = pnSelectedUserIds.has(uid);
+        const uBadges = (u.units || []).map(un => `<span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">${escapeHtmlPn(un)}</span>`).join(' ');
+        const pushBadge = u.has_push
+            ? '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">🔔 Push</span>'
+            : '';
+        const metaParts = [u.jabatan, u.niy ? ('NIY: ' + u.niy) : ''].filter(Boolean).join(' • ');
+        return `
+            <label class="flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${checked ? 'bg-primary-50/70 border-primary-400' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+                <input type="checkbox" ${checked ? 'checked' : ''}
+                       onchange="toggleSelectNotifUser(${Number(u.user_id)}, this.checked)"
+                       class="mt-0.5 w-4 h-4 rounded text-primary-600 shrink-0">
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-bold text-xs text-slate-900">${escapeHtmlPn(u.nama)}</span>
+                        ${uBadges}
+                        ${pushBadge}
+                    </div>
+                    ${metaParts ? `<div class="text-[11px] text-slate-500 truncate mt-0.5">${escapeHtmlPn(metaParts)}</div>` : ''}
+                </div>
+            </label>
+        `;
+    }).join('');
+}
+
+function toggleSelectNotifUser(uid, isChecked) {
+    const key = String(uid);
+    if (isChecked) {
+        pnSelectedUserIds.add(key);
+    } else {
+        pnSelectedUserIds.delete(key);
+    }
+    renderSelectedNotifUsers();
+    renderNotifUsersList();
+}
+
+function selectVisibleNotifUsers() {
+    getFilteredNotifUsers().forEach(u => pnSelectedUserIds.add(String(u.user_id)));
+    renderSelectedNotifUsers();
+    renderNotifUsersList();
+}
+
+function clearSelectedNotifUsers() {
+    pnSelectedUserIds.clear();
+    renderSelectedNotifUsers();
+    renderNotifUsersList();
 }
 
 function toggleAllUnitsCheckbox() {
@@ -551,16 +753,29 @@ function toggleAllUnitsCheckbox() {
     if (allCb.checked) {
         document.querySelectorAll('.pn-unit-cb').forEach(cb => { cb.checked = false; });
     }
+    if (document.getElementById('pn_jenis_akun')?.value === 'users') {
+        renderNotifUsersList();
+    }
 }
 
 function onSingleUnitChanged() {
     const allCb = document.getElementById('pn_unit_all');
-    if (!allCb) return;
-    const anyChecked = Array.from(document.querySelectorAll('.pn-unit-cb')).some(cb => cb.checked);
-    if (anyChecked) {
-        allCb.checked = false;
+    if (allCb) {
+        const anyChecked = Array.from(document.querySelectorAll('.pn-unit-cb')).some(cb => cb.checked);
+        allCb.checked = !anyChecked;
+    }
+    if (document.getElementById('pn_jenis_akun')?.value === 'users') {
+        renderNotifUsersList();
     }
 }
+
+document.getElementById('notifFormEl')?.addEventListener('submit', function (e) {
+    if (document.getElementById('pn_jenis_akun')?.value === 'users' && pnSelectedUserIds.size === 0) {
+        e.preventDefault();
+        alert('Pilih minimal satu penerima (orang) tujuan notifikasi.');
+        document.getElementById('pn_user_search')?.focus();
+    }
+});
 
 function openNotifFormModal(data = null) {
     const modal = document.getElementById('notifFormModal');
@@ -569,6 +784,9 @@ function openNotifFormModal(data = null) {
 
     document.querySelectorAll('.pn-role-cb').forEach(cb => { cb.checked = false; });
     document.querySelectorAll('.pn-unit-cb').forEach(cb => { cb.checked = !PN_CAN_ALL_UNITS; });
+    pnSelectedUserIds.clear();
+    const searchEl = document.getElementById('pn_user_search');
+    if (searchEl) searchEl.value = '';
 
     if (data && data.id) {
         titleEl.textContent = 'Edit Notifikasi';
@@ -591,6 +809,9 @@ function openNotifFormModal(data = null) {
                 jenisSel.value = 'role';
                 document.querySelectorAll('.pn-role-cb').forEach(cb => { cb.checked = rArr.includes(cb.value); });
             }
+        } else if ((data.target_jenis_akun || '') === 'users') {
+            jenisSel.value = 'users';
+            rArr.forEach(uid => pnSelectedUserIds.add(String(uid)));
         } else {
             jenisSel.value = data.target_jenis_akun || 'all';
             if ((data.target_jenis_akun || '') === 'role' && rArr.length) {
@@ -633,7 +854,7 @@ function openNotifFormModal(data = null) {
     }
 
     toggleNotifTypeFields();
-    toggleRoleChecklist();
+    toggleTargetAudienceFields();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 }

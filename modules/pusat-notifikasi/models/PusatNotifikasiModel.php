@@ -29,6 +29,13 @@ class PusatNotifikasiModel
             if ($hasTable !== false) {
                 $hasReads = $pdo->query("SHOW TABLES LIKE 'pusat_notifikasi_reads'")->fetchColumn();
                 if ($hasReads !== false) {
+                    // Migrasi idempoten: lebarkan target_role_ids ke TEXT agar muat banyak user_id saat kirim per orang
+                    try {
+                        $colInfo = $pdo->query("SHOW COLUMNS FROM `pusat_notifikasi` LIKE 'target_role_ids'")->fetch(PDO::FETCH_ASSOC);
+                        if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), 'varchar') !== false) {
+                            $pdo->exec("ALTER TABLE `pusat_notifikasi` MODIFY COLUMN `target_role_ids` TEXT DEFAULT NULL");
+                        }
+                    } catch (Throwable $e) {}
                     return;
                 }
             }
@@ -44,7 +51,7 @@ class PusatNotifikasiModel
                     `prioritas` ENUM('info', 'success', 'warning', 'urgent') NOT NULL DEFAULT 'info',
                     `target_platform` ENUM('both', 'web', 'mobile') NOT NULL DEFAULT 'both',
                     `target_jenis_akun` VARCHAR(60) NOT NULL DEFAULT 'all',
-                    `target_role_ids` VARCHAR(255) DEFAULT NULL,
+                    `target_role_ids` TEXT DEFAULT NULL,
                     `target_units` VARCHAR(255) NOT NULL DEFAULT 'ALL',
                     `popup_interval_menit` INT(11) NOT NULL DEFAULT 5,
                     `pakai_suara` TINYINT(1) NOT NULL DEFAULT 1,
@@ -254,6 +261,193 @@ class PusatNotifikasiModel
                 }
                 return count(array_intersect($rUnits, $allowedUnits)) > 0;
             }));
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Ambil peta penugasan aktif (unit tugas & jabatan) per pegawai_id dari tabel pegawai_penugasan
+     *
+     * @return array<int, array{units: string[], jabatans: string[]}>
+     */
+    public static function getActivePenugasanMap(?int $pegawaiId = null): array
+    {
+        $map = [];
+        try {
+            $sql = "
+                SELECT pp.pegawai_id,
+                       TRIM(COALESCE(mu.nama, '')) AS unit_nama,
+                       TRIM(COALESCE(mj.nama, '')) AS jabatan_nama
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE pp.status = 'Aktif'
+            ";
+            $params = [];
+            if ($pegawaiId !== null && $pegawaiId > 0) {
+                $sql .= " AND pp.pegawai_id = ?";
+                $params[] = $pegawaiId;
+            }
+            $sql .= " ORDER BY pp.pegawai_id ASC, pp.id ASC";
+
+            foreach (self::db()->findAll($sql, $params) as $r) {
+                $pid = (int)($r['pegawai_id'] ?? 0);
+                if ($pid <= 0) {
+                    continue;
+                }
+                if (!isset($map[$pid])) {
+                    $map[$pid] = ['units' => [], 'jabatans' => []];
+                }
+                $uNorm = self::normalizeUnit((string)($r['unit_nama'] ?? ''));
+                if ($uNorm !== '' && $uNorm !== 'ALL' && !in_array($uNorm, $map[$pid]['units'], true)) {
+                    $map[$pid]['units'][] = $uNorm;
+                }
+                $jab = trim((string)($r['jabatan_nama'] ?? ''));
+                if ($jab !== '' && !in_array($jab, $map[$pid]['jabatans'], true)) {
+                    $map[$pid]['jabatans'][] = $jab;
+                }
+            }
+        } catch (Throwable $e) {}
+
+        return $map;
+    }
+
+    /**
+     * Daftar akun aktif yang dapat dipilih untuk pengiriman notifikasi per orang,
+     * dengan unit utama berdasarkan Penugasan Pegawai (pegawai_penugasan -> master_unit_tugas).
+     */
+    public static function getSelectableRecipients(bool $respectUnitScope = true): array
+    {
+        try {
+            $users = self::db()->findAll("
+                SELECT id, pegawai_id, full_name, email, username, allowed_jenjang,
+                       COALESCE(jenis_otorisasi, 'admin') AS jenis_otorisasi
+                FROM `users`
+                WHERE is_active = 1
+                ORDER BY full_name ASC, id ASC
+            ");
+            if (empty($users)) {
+                return [];
+            }
+
+            $roleLinks = self::db()->findAll("
+                SELECT ur.user_id, r.name AS role_name, r.allowed_jenjang
+                FROM `user_roles` ur
+                JOIN `roles` r ON r.id = ur.role_id
+            ");
+            $rolesByUser = [];
+            foreach ($roleLinks as $rl) {
+                $rolesByUser[(int)$rl['user_id']][] = $rl;
+            }
+
+            $pegawaiRows = self::db()->findAll("
+                SELECT id, nama, gelar, niy, email, unit_tugas, jabatan, jenis_pegawai
+                FROM `pegawai`
+            ");
+            $pegById = [];
+            $pegByEmail = [];
+            $pegByNama = [];
+            foreach ($pegawaiRows as $pr) {
+                $pegById[(int)$pr['id']] = $pr;
+                if (!empty($pr['email'])) {
+                    $pegByEmail[strtolower(trim((string)$pr['email']))] = $pr;
+                }
+                if (!empty($pr['nama'])) {
+                    $pegByNama[strtolower(trim((string)$pr['nama']))] = $pr;
+                }
+            }
+
+            $penugasanMap = self::getActivePenugasanMap();
+
+            $pushUserIds = [];
+            $pushPegIds = [];
+            try {
+                foreach (self::db()->findAll("SELECT DISTINCT user_id, pegawai_id FROM `web_push_subscriptions` WHERE is_active = 1") as $ps) {
+                    if (!empty($ps['user_id'])) $pushUserIds[(int)$ps['user_id']] = true;
+                    if (!empty($ps['pegawai_id'])) $pushPegIds[(int)$ps['pegawai_id']] = true;
+                }
+            } catch (Throwable $e) {}
+
+            $scope = $respectUnitScope ? self::getUserAllowedUnitsForManage() : ['can_all' => true, 'units' => []];
+            $allowedUnits = $scope['units'] ?? [];
+
+            $list = [];
+            foreach ($users as $u) {
+                $uid = (int)$u['id'];
+                $pegawai = null;
+                if (!empty($u['pegawai_id']) && isset($pegById[(int)$u['pegawai_id']])) {
+                    $pegawai = $pegById[(int)$u['pegawai_id']];
+                } elseif (!empty($u['email']) && isset($pegByEmail[strtolower(trim((string)$u['email']))])) {
+                    $pegawai = $pegByEmail[strtolower(trim((string)$u['email']))];
+                } elseif (!empty($u['full_name']) && isset($pegByNama[strtolower(trim((string)$u['full_name']))])) {
+                    $pegawai = $pegByNama[strtolower(trim((string)$u['full_name']))];
+                }
+
+                $pid = $pegawai ? (int)$pegawai['id'] : (!empty($u['pegawai_id']) ? (int)$u['pegawai_id'] : 0);
+                $pen = ($pid > 0 && isset($penugasanMap[$pid])) ? $penugasanMap[$pid] : ['units' => [], 'jabatans' => []];
+
+                // Prioritas unit: Penugasan Pegawai aktif (agar filter unit misal YAYASAN menampilkan tepat nama di penugasan unit tsb)
+                $units = $pen['units'];
+                $hasPenugasanUnit = !empty($units);
+                if (!$hasPenugasanUnit) {
+                    if ($pegawai) {
+                        foreach (self::parseUnitsList($pegawai['unit_tugas'] ?? '') as $pu) {
+                            if ($pu !== 'ALL' && !in_array($pu, $units, true)) {
+                                $units[] = $pu;
+                            }
+                        }
+                    }
+                    foreach (self::parseUnitsList($u['allowed_jenjang'] ?? '') as $uu) {
+                        if ($uu !== 'ALL' && !in_array($uu, $units, true)) {
+                            $units[] = $uu;
+                        }
+                    }
+                    foreach (($rolesByUser[$uid] ?? []) as $rr) {
+                        foreach (self::parseUnitsList($rr['allowed_jenjang'] ?? '') as $ru) {
+                            if ($ru !== 'ALL' && !in_array($ru, $units, true)) {
+                                $units[] = $ru;
+                            }
+                        }
+                    }
+                }
+
+                if ($respectUnitScope && empty($scope['can_all'])) {
+                    if (empty($units) || empty(array_intersect($units, $allowedUnits))) {
+                        continue;
+                    }
+                }
+
+                $displayName = trim((string)($u['full_name'] ?? ''));
+                if ($pegawai && !empty($pegawai['nama'])) {
+                    $pNama = trim((string)$pegawai['nama']);
+                    $pGelar = trim((string)($pegawai['gelar'] ?? ''));
+                    $displayName = ($pGelar !== '' && stripos($pNama, $pGelar) === false) ? ($pNama . ', ' . $pGelar) : $pNama;
+                }
+                if ($displayName === '') {
+                    $displayName = trim((string)($u['username'] ?? '')) ?: ('User #' . $uid);
+                }
+
+                $roleNames = array_values(array_unique(array_filter(array_map(static fn($r) => trim((string)($r['role_name'] ?? '')), $rolesByUser[$uid] ?? []))));
+                $jabatanStr = !empty($pen['jabatans'])
+                    ? implode(', ', $pen['jabatans'])
+                    : (trim((string)($pegawai['jabatan'] ?? '')) ?: implode(', ', $roleNames));
+
+                $list[] = [
+                    'user_id'       => $uid,
+                    'pegawai_id'    => $pid > 0 ? $pid : null,
+                    'nama'          => $displayName,
+                    'niy'           => trim((string)($pegawai['niy'] ?? '')),
+                    'email'         => trim((string)($u['email'] ?? '')),
+                    'jabatan'       => $jabatanStr,
+                    'units'         => $units,
+                    'has_penugasan' => $hasPenugasanUnit,
+                    'has_push'      => isset($pushUserIds[$uid]) || ($pid > 0 && isset($pushPegIds[$pid])),
+                ];
+            }
+
+            usort($list, static fn(array $a, array $b): int => strcasecmp($a['nama'], $b['nama']));
+            return $list;
         } catch (Throwable $e) {
             return [];
         }
@@ -511,9 +705,19 @@ class PusatNotifikasiModel
 
         $jpNormalized = '';
         if ($pegawai) {
-            foreach (self::parseUnitsList($pegawai['unit_tugas'] ?? '') as $pu) {
-                if (!in_array($pu, $units, true)) {
-                    $units[] = $pu;
+            $penMap = self::getActivePenugasanMap((int)$pegawai['id']);
+            $penUnits = $penMap[(int)$pegawai['id']]['units'] ?? [];
+            if (!empty($penUnits)) {
+                foreach ($penUnits as $pu) {
+                    if (!in_array($pu, $units, true)) {
+                        $units[] = $pu;
+                    }
+                }
+            } else {
+                foreach (self::parseUnitsList($pegawai['unit_tugas'] ?? '') as $pu) {
+                    if (!in_array($pu, $units, true)) {
+                        $units[] = $pu;
+                    }
                 }
             }
             $rawJp = strtolower(trim((string)($pegawai['jenis_pegawai'] ?? '')));
@@ -596,10 +800,7 @@ class PusatNotifikasiModel
                 break;
             case 'users':
                 $targetUsers = array_values(array_filter(array_map('intval', explode(',', (string)($notif['target_role_ids'] ?? '')))));
-                if (empty($targetUsers) || !in_array((int)($profile['user_id'] ?? 0), $targetUsers, true)) {
-                    return false;
-                }
-                break;
+                return !empty($targetUsers) && in_array((int)($profile['user_id'] ?? 0), $targetUsers, true);
             default:
                 break;
         }
@@ -643,6 +844,7 @@ class PusatNotifikasiModel
         }
 
         $pegawaiRows = self::db()->findAll("SELECT id, email, nama, unit_tugas, jenis_pegawai FROM `pegawai`");
+        $penugasanMap = self::getActivePenugasanMap();
         $pegById = [];
         $pegByEmail = [];
         $pegByNama = [];
@@ -698,9 +900,18 @@ class PusatNotifikasiModel
             $resolvedPid = !empty($u['pegawai_id']) ? (int)$u['pegawai_id'] : null;
             if ($pegawai) {
                 $resolvedPid = (int)$pegawai['id'];
-                foreach (self::parseUnitsList($pegawai['unit_tugas'] ?? '') as $pu) {
-                    if (!in_array($pu, $units, true)) {
-                        $units[] = $pu;
+                $penUnits = $penugasanMap[$resolvedPid]['units'] ?? [];
+                if (!empty($penUnits)) {
+                    foreach ($penUnits as $pu) {
+                        if (!in_array($pu, $units, true)) {
+                            $units[] = $pu;
+                        }
+                    }
+                } else {
+                    foreach (self::parseUnitsList($pegawai['unit_tugas'] ?? '') as $pu) {
+                        if (!in_array($pu, $units, true)) {
+                            $units[] = $pu;
+                        }
                     }
                 }
                 $rawJp = strtolower(trim((string)($pegawai['jenis_pegawai'] ?? '')));

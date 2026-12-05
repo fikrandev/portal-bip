@@ -24,6 +24,14 @@ class PusatNotifikasiController
         $roles = PusatNotifikasiModel::getRolesList(false);
         $manageRoles = PusatNotifikasiModel::getRolesList(true);
         $unitScope = PusatNotifikasiModel::getUserAllowedUnitsForManage();
+        $selectableUsers = PusatNotifikasiModel::getSelectableRecipients(true);
+        $allRecipientsForMap = !empty($unitScope['can_all'])
+            ? $selectableUsers
+            : PusatNotifikasiModel::getSelectableRecipients(false);
+        $userNameMap = [];
+        foreach ($allRecipientsForMap as $rec) {
+            $userNameMap[(int)$rec['user_id']] = (string)$rec['nama'];
+        }
 
         $canCreate = RBAC::hasPermission('notifikasi.create');
         $canUpdate = RBAC::hasPermission('notifikasi.update');
@@ -67,9 +75,10 @@ class PusatNotifikasiController
             ? $rawPlatform
             : 'both';
 
-        $allowedJenis = ['all', 'guru', 'support_system', 'otorisasi_admin', 'otorisasi_personal', 'role'];
+        $allowedJenis = ['all', 'users', 'guru', 'support_system', 'otorisasi_admin', 'otorisasi_personal', 'role'];
         $rawJenisAkun = trim((string)($post['target_jenis_akun'] ?? 'all'));
         $roleIdsStr = null;
+        $selectedUserUnits = [];
 
         if (preg_match('/^role:(\d+)$/', $rawJenisAkun, $m)) {
             $singleRoleId = (int)$m[1];
@@ -103,6 +112,34 @@ class PusatNotifikasiController
                     return ['error' => 'Pilih minimal satu peran (role) tujuan untuk notifikasi.'];
                 }
                 $roleIdsStr = implode(',', $cleanRoles);
+            } elseif ($jenisAkun === 'users') {
+                $rawUsers = isset($post['target_user_ids']) && is_array($post['target_user_ids'])
+                    ? $post['target_user_ids']
+                    : [];
+                $cleanUsers = array_values(array_unique(array_filter(array_map('intval', $rawUsers), fn($v) => $v > 0)));
+                if (empty($cleanUsers)) {
+                    return ['error' => 'Pilih minimal satu penerima (orang) tujuan untuk notifikasi.'];
+                }
+                $allowedRecipients = PusatNotifikasiModel::getSelectableRecipients(true);
+                $allowedById = [];
+                foreach ($allowedRecipients as $rec) {
+                    $allowedById[(int)$rec['user_id']] = $rec;
+                }
+                $validUsers = [];
+                foreach ($cleanUsers as $uid) {
+                    if (isset($allowedById[$uid])) {
+                        $validUsers[] = $uid;
+                        foreach (($allowedById[$uid]['units'] ?? []) as $su) {
+                            if ($su !== '' && $su !== 'ALL' && !in_array($su, $selectedUserUnits, true)) {
+                                $selectedUserUnits[] = $su;
+                            }
+                        }
+                    }
+                }
+                if (empty($validUsers)) {
+                    return ['error' => 'Penerima yang dipilih tidak valid atau berada di luar cakupan unit RBAC Anda.'];
+                }
+                $roleIdsStr = implode(',', $validUsers);
             }
         }
 
@@ -136,7 +173,20 @@ class PusatNotifikasiController
             }
         }
 
-        if (!empty($unitScope['can_all'])) {
+        if ($jenisAkun === 'users') {
+            if (!empty($unitScope['can_all'])) {
+                $targetUnitsStr = !empty($selectedUserUnits)
+                    ? implode(',', $selectedUserUnits)
+                    : (($selectedAll || empty($cleanUnits)) ? 'ALL' : implode(',', $cleanUnits));
+            } else {
+                $allowedUnits = $unitScope['units'] ?? [];
+                $permittedUnits = array_values(array_intersect($selectedUserUnits, $allowedUnits));
+                if (empty($permittedUnits)) {
+                    $permittedUnits = $allowedUnits;
+                }
+                $targetUnitsStr = implode(',', $permittedUnits);
+            }
+        } elseif (!empty($unitScope['can_all'])) {
             $targetUnitsStr = ($selectedAll || empty($cleanUnits)) ? 'ALL' : implode(',', $cleanUnits);
         } else {
             $allowedUnits = $unitScope['units'] ?? [];
