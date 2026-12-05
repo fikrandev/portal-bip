@@ -373,6 +373,7 @@ class PenggajianController
             echo 'Data slip gaji tidak ditemukan.';
             exit;
         }
+        $bendaharaYayasan = PenggajianModel::getBendaharaYayasan();
         include BASE_PATH . '/modules/penggajian/views/slip.php';
     }
 

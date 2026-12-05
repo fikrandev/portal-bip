@@ -1900,6 +1900,99 @@ class PenggajianModel
         return $next;
     }
 
+    /**
+     * Cari pejabat Bendahara Yayasan aktif berdasarkan Penugasan Pegawai (master_jabatan)
+     * untuk otomatis ditampilkan pada tanda tangan Slip Gaji saat dicetak.
+     *
+     * @return array{pegawai_id: int, nama: string, niy: string, jabatan: string}
+     */
+    public static function getBendaharaYayasan(): array
+    {
+        $result = [
+            'pegawai_id' => 0,
+            'nama'       => '',
+            'niy'        => '',
+            'jabatan'    => 'Bendahara Yayasan',
+        ];
+
+        $formatNama = static function (string $nama, string $gelar): string {
+            $nama = trim($nama);
+            $gelar = trim($gelar);
+            if ($nama === '') return '';
+            if ($gelar !== '' && stripos($nama, $gelar) === false) {
+                return $nama . ', ' . $gelar;
+            }
+            return $nama;
+        };
+
+        try {
+            $row = self::db()->find("
+                SELECT p.id AS pegawai_id,
+                       p.nama,
+                       p.gelar,
+                       p.niy,
+                       TRIM(COALESCE(mj.nama, '')) AS jabatan_nama,
+                       TRIM(COALESCE(mu.nama, p.unit_tugas, '')) AS unit_nama,
+                       CASE
+                           WHEN LOWER(TRIM(mj.nama)) = 'bendahara yayasan' THEN 1
+                           WHEN LOWER(mj.nama) LIKE '%bendahara%' AND LOWER(mj.nama) LIKE '%yayasan%' THEN 2
+                           WHEN LOWER(mj.nama) LIKE '%bendahara%' AND LOWER(COALESCE(mu.nama, p.unit_tugas, '')) LIKE '%yayasan%' THEN 3
+                           ELSE 4
+                       END AS prio
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                INNER JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE pp.status = 'Aktif'
+                  AND LOWER(mj.nama) LIKE '%bendahara%'
+                ORDER BY prio ASC, pp.id ASC
+                LIMIT 1
+            ");
+            if ($row && !empty($row['nama'])) {
+                $jab = trim((string)($row['jabatan_nama'] ?? ''));
+                return [
+                    'pegawai_id' => (int)$row['pegawai_id'],
+                    'nama'       => $formatNama((string)$row['nama'], (string)($row['gelar'] ?? '')),
+                    'niy'        => trim((string)($row['niy'] ?? '')),
+                    'jabatan'    => $jab !== '' ? $jab : 'Bendahara Yayasan',
+                ];
+            }
+        } catch (Throwable $e) {}
+
+        // Fallback dari kolom pegawai.jabatan jika belum tercatat di pegawai_penugasan
+        try {
+            $row = self::db()->find("
+                SELECT id AS pegawai_id,
+                       nama,
+                       gelar,
+                       niy,
+                       jabatan,
+                       CASE
+                           WHEN LOWER(TRIM(jabatan)) = 'bendahara yayasan' THEN 1
+                           WHEN LOWER(jabatan) LIKE '%bendahara%' AND LOWER(jabatan) LIKE '%yayasan%' THEN 2
+                           WHEN LOWER(jabatan) LIKE '%bendahara%' AND LOWER(COALESCE(unit_tugas, '')) LIKE '%yayasan%' THEN 3
+                           ELSE 4
+                       END AS prio
+                FROM `pegawai`
+                WHERE is_active = 1
+                  AND LOWER(COALESCE(jabatan, '')) LIKE '%bendahara%'
+                ORDER BY prio ASC, id ASC
+                LIMIT 1
+            ");
+            if ($row && !empty($row['nama'])) {
+                $jab = trim((string)($row['jabatan'] ?? ''));
+                return [
+                    'pegawai_id' => (int)$row['pegawai_id'],
+                    'nama'       => $formatNama((string)$row['nama'], (string)($row['gelar'] ?? '')),
+                    'niy'        => trim((string)($row['niy'] ?? '')),
+                    'jabatan'    => $jab !== '' ? $jab : 'Bendahara Yayasan',
+                ];
+            }
+        } catch (Throwable $e) {}
+
+        return $result;
+    }
+
     public static function getDashboardData(): array
     {
         self::init();
