@@ -510,8 +510,11 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                             </div>
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">Nominal Default (Rp)</label>
-                                <input type="number" step="1" name="nominal_default" id="jg_nominal" value="0"
-                                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold outline-none focus:border-primary-500">
+                                <div class="relative">
+                                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">Rp</span>
+                                    <input type="text" inputmode="numeric" autocomplete="off" name="nominal_default" id="jg_nominal" value="0" placeholder="0"
+                                           class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-white font-mono font-bold text-right outline-none focus:border-primary-500 rp-input">
+                                </div>
                             </div>
                         </div>
 
@@ -680,16 +683,16 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                             </span>
                                         </label>
                                         <div class="relative w-36 shrink-0">
-                                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">Rp</span>
-                                            <input type="number"
-                                                   step="1"
-                                                   min="0"
+                                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 pointer-events-none">Rp</span>
+                                            <input type="text"
+                                                   inputmode="numeric"
+                                                   autocomplete="off"
                                                    name="komponen[<?= $jidOpt ?>][nominal]"
                                                    id="adj_nom_<?= $jidOpt ?>"
                                                    value="0"
-                                                   oninput="onBatchNominalInput(<?= $jidOpt ?>, this.value)"
+                                                   oninput="formatRupiahEl(this); onBatchNominalInput(<?= $jidOpt ?>, this.value)"
                                                    placeholder="0"
-                                                   class="w-full pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-mono font-bold text-right text-xs outline-none focus:border-indigo-500 adj-nom">
+                                                   class="w-full pl-7 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white font-mono font-bold text-right text-xs outline-none focus:border-indigo-500 adj-nom rp-input">
                                         </div>
                                     </div>
                                 <?php endforeach; ?>
@@ -953,8 +956,12 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Penyesuaian Lain (+/- Rp)</label>
-                    <input type="number" step="1" name="penyesuaian_lain" id="mdg_penyesuaian" value="0" oninput="recalcModalDetailTotal()"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold">
+                    <div class="relative">
+                        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">Rp</span>
+                        <input type="text" inputmode="text" autocomplete="off" name="penyesuaian_lain" id="mdg_penyesuaian" value="0" data-allow-negative="1"
+                               oninput="formatRupiahEl(this); recalcModalDetailTotal()"
+                               class="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-right rp-input">
+                    </div>
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Status Pembayaran</label>
@@ -1071,6 +1078,83 @@ function fmtRpJS(num) {
     return (n < 0 ? '-Rp ' : 'Rp ') + Math.abs(n).toLocaleString('id-ID');
 }
 
+function parseRpInputJS(val, allowNeg = false) {
+    if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val) : 0;
+    let s = String(val ?? '').trim();
+    if (!s) return 0;
+    const isNeg = allowNeg && s.startsWith('-');
+    const digits = s.replace(/[^\d]/g, '');
+    if (!digits) return 0;
+    const n = parseInt(digits, 10) || 0;
+    return isNeg ? -n : n;
+}
+
+function fmtRpInputJS(val, allowNeg = false) {
+    if (typeof val === 'number') {
+        const n = Number.isFinite(val) ? Math.round(val) : 0;
+        if (!allowNeg && n < 0) return '0';
+        return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('id-ID');
+    }
+    const raw = String(val ?? '').trim();
+    if (raw === '') return '';
+    const isNeg = allowNeg && raw.startsWith('-');
+    const digits = raw.replace(/[^\d]/g, '');
+    if (digits === '') return isNeg ? '-' : '';
+    const n = parseInt(digits, 10) || 0;
+    return (isNeg && n > 0 ? '-' : (isNeg && digits === '0' ? '-' : '')) + n.toLocaleString('id-ID');
+}
+
+function formatRupiahEl(el) {
+    if (!el) return;
+    const allowNeg = el.dataset.allowNegative === '1';
+    const raw = String(el.value ?? '');
+    const caret = typeof el.selectionStart === 'number' ? el.selectionStart : raw.length;
+    const digitsAfterCaret = raw.slice(caret).replace(/[^\d]/g, '').length;
+    const formatted = fmtRpInputJS(raw, allowNeg);
+    if (el.value !== formatted) {
+        el.value = formatted;
+        if (document.activeElement === el && typeof el.setSelectionRange === 'function') {
+            let newPos = formatted.length;
+            if (digitsAfterCaret > 0) {
+                let count = 0;
+                for (let i = formatted.length - 1; i >= 0; i--) {
+                    if (/\d/.test(formatted[i])) {
+                        count++;
+                        if (count === digitsAfterCaret) {
+                            newPos = i;
+                            break;
+                        }
+                    }
+                }
+            }
+            try { el.setSelectionRange(newPos, newPos); } catch (e) {}
+        }
+    }
+}
+
+if (!window.__penggajianRpDelegated) {
+    window.__penggajianRpDelegated = true;
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.classList && e.target.classList.contains('rp-input')) {
+            formatRupiahEl(e.target);
+        }
+    });
+    document.addEventListener('focusin', function (e) {
+        if (e.target && e.target.classList && e.target.classList.contains('rp-input')) {
+            if (e.target.value === '0') {
+                try { e.target.select(); } catch (err) {}
+            }
+        }
+    });
+    document.addEventListener('focusout', function (e) {
+        if (e.target && e.target.classList && e.target.classList.contains('rp-input')) {
+            const allowNeg = e.target.dataset.allowNegative === '1';
+            const n = parseRpInputJS(e.target.value, allowNeg);
+            e.target.value = fmtRpInputJS(n, allowNeg);
+        }
+    });
+}
+
 function openBuatGrupModal() {
     const m = document.getElementById('modalBuatGrup');
     m.classList.remove('hidden');
@@ -1095,7 +1179,7 @@ function editJenisGaji(j) {
     document.getElementById('jg_nama').value = j.nama || '';
     document.getElementById('jg_kategori').value = j.kategori || 'pendapatan';
     document.getElementById('jg_basis').value = j.basis_hitung || 'tetap';
-    document.getElementById('jg_nominal').value = Math.round(parseFloat(j.nominal_default || 0));
+    document.getElementById('jg_nominal').value = fmtRpInputJS(Math.round(parseFloat(j.nominal_default || 0)));
     document.getElementById('jg_target').value = j.target_kategori || 'semua';
     document.getElementById('jg_def_aktif').checked = parseInt(j.is_default_aktif || 0, 10) === 1;
     document.getElementById('jg_active').checked = parseInt(j.is_active || 1, 10) === 1;
@@ -1203,7 +1287,7 @@ function recalcBatchJabatanTotal() {
         const nomEl = document.getElementById('adj_nom_' + meta.id);
         if (!chk || !nomEl || !chk.checked) return;
         if (meta.basis === 'tetap') {
-            const val = parseFloat(nomEl.value || 0) || 0;
+            const val = parseRpInputJS(nomEl.value);
             totalTetap += (meta.kategori === 'potongan' ? -val : val);
         }
     });
@@ -1213,7 +1297,7 @@ function recalcBatchJabatanTotal() {
 
 function onBatchNominalInput(jid, val) {
     const chk = document.getElementById('adj_chk_' + jid);
-    if (chk && parseFloat(val || 0) > 0) {
+    if (chk && parseRpInputJS(val) > 0) {
         chk.checked = true;
     }
     recalcBatchJabatanTotal();
@@ -1230,7 +1314,7 @@ function loadBatchAturanForSelection() {
         const nomEl = document.getElementById('adj_nom_' + meta.id);
         const cfg = saved[meta.id] || saved[String(meta.id)] || null;
         if (chk) chk.checked = !!(cfg && cfg.is_active);
-        if (nomEl) nomEl.value = cfg ? Math.round(parseFloat(cfg.nominal || 0)) : 0;
+        if (nomEl) nomEl.value = cfg ? fmtRpInputJS(Math.round(parseFloat(cfg.nominal || 0))) : '0';
     });
     recalcBatchJabatanTotal();
 }
@@ -1278,7 +1362,7 @@ function openDetailGajiModal(d) {
     wrap.innerHTML = '';
     mdgRowIdx = 0;
     (d.rincian || []).forEach(it => addDetailItemRow(it));
-    document.getElementById('mdg_penyesuaian').value = Math.round(parseFloat(d.penyesuaian_lain || 0));
+    document.getElementById('mdg_penyesuaian').value = fmtRpInputJS(Math.round(parseFloat(d.penyesuaian_lain || 0)), true);
     document.getElementById('mdg_status').value = d.status_bayar || 'belum';
     document.getElementById('mdg_catatan').value = d.catatan || '';
     recalcModalDetailTotal();
@@ -1320,7 +1404,10 @@ function addDetailItemRow(it = {}) {
             </div>
         </div>
         <div class="col-span-3">
-            <input type="number" step="1" name="items[${idx}][tarif]" value="${Math.round(parseFloat(it.tarif || 0))}" oninput="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-tarif">
+            <div class="relative">
+                <span class="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 pointer-events-none">Rp</span>
+                <input type="text" inputmode="numeric" autocomplete="off" name="items[${idx}][tarif]" value="${fmtRpInputJS(Math.round(parseFloat(it.tarif || 0)))}" oninput="formatRupiahEl(this); recalcModalDetailTotal()" class="w-full pl-7 pr-2 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right rp-input mdg-tarif">
+            </div>
         </div>
         <div class="col-span-1 text-right">
             <button type="button" onclick="this.closest('.mdg-item-row').remove(); recalcModalDetailTotal();" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold cursor-pointer">✕</button>
@@ -1335,11 +1422,11 @@ function recalcModalDetailTotal() {
         const basisEl = r.querySelector('.mdg-basis');
         const basis = basisEl ? basisEl.value : 'tetap';
         const qty = parseFloat(r.querySelector('.mdg-qty').value || 0);
-        const tarif = parseFloat(r.querySelector('.mdg-tarif').value || 0);
+        const tarif = parseRpInputJS(r.querySelector('.mdg-tarif').value);
         const sub = (basis === 'persen_jurnal_staff') ? (tarif * (qty / 100)) : (qty * tarif);
         net += (kat === 'potongan' ? -sub : sub);
     });
-    net += parseFloat(document.getElementById('mdg_penyesuaian').value || 0);
+    net += parseRpInputJS(document.getElementById('mdg_penyesuaian').value, true);
     document.getElementById('mdg_net_preview').textContent = fmtRpJS(net);
 }
 
@@ -1404,15 +1491,16 @@ function openPegawaiKomponenModal(pegId) {
                         </label>
                         <div class="flex items-center gap-1.5">
                             <span class="text-[10px] text-slate-500">Default: ${fmtRpJS(it.nominal_default)}</span>
-                            <button type="button" onclick="this.closest('div').parentElement.nextElementSibling.querySelector('.mpk-nom').value=${Math.round(it.nominal_default)}"
+                            <button type="button" onclick="this.closest('div').parentElement.nextElementSibling.querySelector('.mpk-nom').value=fmtRpInputJS(${Math.round(it.nominal_default)})"
                                     class="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Default</button>
                         </div>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
                         <div class="text-[11px] text-slate-500 flex items-center">${esc(basisLbl)}</div>
-                        <div>
-                            <input type="number" step="1" name="komponen[${it.jenis_gaji_id}][nominal]" value="${Math.round(it.nominal)}"
-                                   class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono font-bold mpk-nom">
+                        <div class="relative">
+                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 pointer-events-none">Rp</span>
+                            <input type="text" inputmode="numeric" autocomplete="off" name="komponen[${it.jenis_gaji_id}][nominal]" value="${fmtRpInputJS(Math.round(parseFloat(it.nominal || 0)))}"
+                                   class="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono font-bold text-right rp-input mpk-nom">
                         </div>
                         <div>
                             <input type="text" name="komponen[${it.jenis_gaji_id}][catatan]" value="${esc(it.catatan || '')}" placeholder="Catatan (opsional)"
