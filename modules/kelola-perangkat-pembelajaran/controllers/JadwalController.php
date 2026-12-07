@@ -479,7 +479,7 @@ class JadwalController
 
         $engine = new JadwalGeneratorEngine($id, [
             'penugasan_grup_id' => $grup['penugasan_grup_id'] ?? null,
-            'max_block_length' => intval($_POST['max_block_length'] ?? 2),
+            'max_block_length' => max(2, min(3, intval($_POST['max_block_length'] ?? 2))),
             'allow_saturday' => isset($_POST['allow_saturday']) ? true : false,
             'clear_existing' => true
         ]);
@@ -487,8 +487,14 @@ class JadwalController
         $result = $engine->generate();
 
         if ($result['success']) {
-            $msg = "Generator Sukses! {$result['total_scheduled_slots']} slot mata pelajaran berhasil dijadwalkan tanpa bentrok (0 konflik)";
+            $msg = "Generator Sukses! {$result['total_scheduled_slots']} slot mata pelajaran berhasil dijadwalkan dengan 0 konflik guru & 0 konflik kelas";
             $notes = [];
+            if (!empty($result['kelas_mapel_ge4_count'])) {
+                $notes[] = "{$result['kelas_mapel_ge4_count']} kelas-mapel >= 4 JP/hari (beban mingguan > 3 JP × hari)";
+            }
+            if (!empty($result['guru_mapel_ge4_count'])) {
+                $notes[] = "{$result['guru_mapel_ge4_count']} hari guru lintas kelas >= 4 JP mapel sama (karena total JP mingguan guru tsb melebihi 3 JP × jumlah hari)";
+            }
             if (!empty($result['split_count'])) {
                 $notes[] = "{$result['split_count']} blok terpaksa dipisah karena keterbatasan slot kosong guru/kelas";
             }
@@ -496,9 +502,9 @@ class JadwalController
                 $notes[] = "{$result['unplaced_count']} JP belum tertampung karena keterbatasan slot";
             }
             if (!empty($notes)) {
-                $msg .= ' (' . implode(', ', $notes) . ').';
+                $msg .= ' (' . implode('; ', $notes) . ').';
             } else {
-                $msg .= ' dengan seluruh blok jam sesuai aturan!';
+                $msg .= ' serta 0 pelanggaran ≥4 JP mapel sama dalam 1 hari!';
             }
             Response::withSuccess(url("kelola-perangkat-pembelajaran/jadwal/matriks/{$id}"), $msg);
         } else {

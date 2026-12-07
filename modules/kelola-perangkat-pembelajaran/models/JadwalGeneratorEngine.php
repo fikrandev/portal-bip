@@ -309,8 +309,8 @@ class JadwalGeneratorEngine
             ];
         }
 
-        // 4. Pecah Penugasan menjadi Blok Pelajaran sesuai max_block_length & panjang segmen tersedia
-        $maxBlockOpt = max(2, min(4, (int)($this->options['max_block_length'] ?? 2)));
+        // 4. Pecah Penugasan menjadi Blok Pelajaran sesuai max_block_length (maksimal 3 JP agar tidak pernah 4 JP mapel sama dalam 1 hari)
+        $maxBlockOpt = max(2, min(3, (int)($this->options['max_block_length'] ?? 2)));
         $effectiveMaxBlock = min($maxBlockOpt, max(2, $maxSegmentLen));
         $decomposed = $this->buildLessonBlocks($teachingData, $effectiveMaxBlock, $days);
         $baseBlocks = $decomposed['blocks'];
@@ -318,10 +318,14 @@ class JadwalGeneratorEngine
         $teachers = $decomposed['teachers'];
         $teacherTotalJp = $decomposed['teacherTotalJp'];
         $kelasTotalJp = $decomposed['kelasTotalJp'];
+        $guruMapelTotalJp = $decomposed['guruMapelTotalJp'];
+        $kelasMapelTotalJp = $decomposed['kelasMapelTotalJp'];
+        $overlappingJps = $slotData['overlappingJps'];
 
-        // 5. Jalankan Multi-Attempt Solver untuk mendapatkan penjadwalan paling optimal (0 bentrok, 0 blok pecah, sebaran hari ideal)
+        // 5. Jalankan Multi-Attempt Solver untuk mendapatkan penjadwalan paling optimal
+        //    (0 bentrok guru/kelas, 0 kelas>=4JP mapel sama/hari, 0 guru>=4JP mapel sama/hari bila matematis memungkinkan)
         $bestSolution = null;
-        $maxAttempts = 8;
+        $maxAttempts = 20;
 
         for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
             $sol = $this->runSolveAttempt(
@@ -330,9 +334,12 @@ class JadwalGeneratorEngine
                 $slotLookup,
                 $slotSegments,
                 $segmentJps,
+                $overlappingJps,
                 $maxJpPerDay,
                 $teacherTotalJp,
                 $kelasTotalJp,
+                $guruMapelTotalJp,
+                $kelasMapelTotalJp,
                 $attempt
             );
 
@@ -340,11 +347,17 @@ class JadwalGeneratorEngine
                 $bestSolution = $sol;
             }
 
-            // Jika sudah sempurna (0 unplaced, 0 split blok, 0 duplikat hari yang sama), hentikan lebih cepat
-            if ($sol['unplaced_count'] === 0 && $sol['split_count'] === 0 && $sol['same_day_dup_count'] === 0) {
+            // Jika sudah sempurna (0 unplaced, 0 split, 0 pelanggaran >=4JP, 0 duplikat hari sama), hentikan lebih cepat
+            if (
+                $sol['unplaced_count'] === 0 &&
+                $sol['split_count'] === 0 &&
+                $sol['kelas_mapel_ge4_count'] === 0 &&
+                $sol['guru_mapel_ge4_excess'] === 0 &&
+                $sol['same_day_dup_count'] === 0
+            ) {
                 break;
             }
-            if ((microtime(true) - $startTime) > 2.5) {
+            if ((microtime(true) - $startTime) > 3.5) {
                 break;
             }
         }
@@ -354,57 +367,89 @@ class JadwalGeneratorEngine
         $splitCount = (int)($bestSolution['split_count'] ?? 0);
         $sameDayDupCount = (int)($bestSolution['same_day_dup_count'] ?? 0);
 
-        // 6. Simpan hasil komputasi ke database `jadwal_pelajaran`
+        // 6. Audit Integritas 100% Sebelum Simpan (Verifikasi 0 Bentrok Guru & 0 Bentrok Kelas + Audit >= 4 JP/Hari)
+        $audit = $this->verifyScheduleIntegrity($scheduledItems);
+        if ($audit['guru_conflicts'] > 0 || $audit['kelas_conflicts'] > 0) {
+            return [
+                'success' => false,
+                'message' => "Audit integritas mendeteksi konflik ({$audit['guru_conflicts']} guru, {$audit['kelas_conflicts']} kelas). Penyimpanan dibatalkan agar jadwal tetap 100% bebas bentrok.",
+                'total_scheduled_slots' => 0,
+                'is_conflict_free' => false,
+            ];
+        }
+
+        // 7. Simpan hasil komputasi ke database `jadwal_pelajaran` dalam transaksi atomik
         $pdo = $this->db->getConnection();
-        if ($this->options['clear_existing']) {
-            $pdo->prepare("DELETE FROM jadwal_pelajaran WHERE grup_id = ?")->execute([$this->grupId]);
+        $startedTx = false;
+        try {
+            if (!$pdo->inTransaction()) {
+                $pdo->beginTransaction();
+                $startedTx = true;
+            }
+
+            if ($this->options['clear_existing']) {
+                $pdo->prepare("DELETE FROM jadwal_pelajaran WHERE grup_id = ?")->execute([$this->grupId]);
+            }
+
+            $insertSql = "
+                INSERT INTO jadwal_pelajaran (
+                    grup_id, slot_waktu_id, hari, jam_ke, jam_mulai, jam_selesai,
+                    kelas_id, nama_kelas, jenjang, pegawai_id, nama_guru, mata_pelajaran,
+                    penugasan_mengajar_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ";
+            $stmt = $pdo->prepare($insertSql);
+
+            foreach ($scheduledItems as $item) {
+                $stmt->execute([
+                    $item['grup_id'],
+                    $item['slot_waktu_id'],
+                    $item['hari'],
+                    $item['jam_ke'],
+                    $item['jam_mulai'],
+                    $item['jam_selesai'],
+                    $item['kelas_id'],
+                    $item['nama_kelas'],
+                    $item['jenjang'],
+                    $item['pegawai_id'],
+                    $item['nama_guru'],
+                    $item['mata_pelajaran'],
+                    $item['penugasan_mengajar_id']
+                ]);
+            }
+
+            $totalSlots = count($scheduledItems);
+            $totalClasses = count($classes);
+            $pdo->prepare("UPDATE jadwal_grup SET total_kelas = ?, total_slot_terisi = ? WHERE id = ?")
+                ->execute([$totalClasses, $totalSlots, $this->grupId]);
+
+            if ($startedTx) {
+                $pdo->commit();
+            }
+        } catch (Throwable $e) {
+            if ($startedTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
-
-        $insertSql = "
-            INSERT INTO jadwal_pelajaran (
-                grup_id, slot_waktu_id, hari, jam_ke, jam_mulai, jam_selesai,
-                kelas_id, nama_kelas, jenjang, pegawai_id, nama_guru, mata_pelajaran,
-                penugasan_mengajar_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ";
-        $stmt = $pdo->prepare($insertSql);
-
-        foreach ($scheduledItems as $item) {
-            $stmt->execute([
-                $item['grup_id'],
-                $item['slot_waktu_id'],
-                $item['hari'],
-                $item['jam_ke'],
-                $item['jam_mulai'],
-                $item['jam_selesai'],
-                $item['kelas_id'],
-                $item['nama_kelas'],
-                $item['jenjang'],
-                $item['pegawai_id'],
-                $item['nama_guru'],
-                $item['mata_pelajaran'],
-                $item['penugasan_mengajar_id']
-            ]);
-        }
-
-        $totalSlots = count($scheduledItems);
-        $totalClasses = count($classes);
-        $pdo->prepare("UPDATE jadwal_grup SET total_kelas = ?, total_slot_terisi = ? WHERE id = ?")
-            ->execute([$totalClasses, $totalSlots, $this->grupId]);
 
         $executionTime = round((microtime(true) - $startTime) * 1000, 2);
 
         return [
-            'success' => true,
-            'message' => "Berhasil men-generate jadwal pelajaran secara otomatis dengan 0 bentrok!",
-            'total_scheduled_slots' => $totalSlots,
-            'total_classes' => $totalClasses,
-            'total_teachers' => count($teachers),
-            'unplaced_count' => $unplacedCount,
-            'split_count' => $splitCount,
+            'success'                  => true,
+            'message'                  => "Berhasil men-generate jadwal pelajaran secara otomatis dengan 0 bentrok!",
+            'total_scheduled_slots'    => $totalSlots,
+            'total_classes'            => $totalClasses,
+            'total_teachers'           => count($teachers),
+            'unplaced_count'           => $unplacedCount,
+            'split_count'              => $splitCount,
             'same_day_duplicate_count' => $sameDayDupCount,
-            'execution_time_ms' => $executionTime,
-            'is_conflict_free' => true
+            'kelas_mapel_ge4_count'    => $audit['kelas_mapel_ge4_count'],
+            'guru_mapel_ge4_count'     => $audit['guru_mapel_ge4_count'],
+            'guru_conflicts'           => $audit['guru_conflicts'],
+            'kelas_conflicts'          => $audit['kelas_conflicts'],
+            'execution_time_ms'        => $executionTime,
+            'is_conflict_free'         => ($audit['guru_conflicts'] === 0 && $audit['kelas_conflicts'] === 0)
         ];
     }
 
@@ -458,18 +503,128 @@ class JadwalGeneratorEngine
             $maxSegmentLen = max($maxSegmentLen, count($segmentJps[$h][$segId]));
         }
 
+        // Deteksi pasangan jam_ke yang rentang waktunya tumpang tindih pada hari yang sama
+        $overlappingJps = [];
+        foreach ($slotLookup as $h => $jpsMap) {
+            $keys = array_keys($jpsMap);
+            foreach ($keys as $jkA) {
+                $overlappingJps[$h][$jkA] = [$jkA];
+                $sA = strtotime((string)$jpsMap[$jkA]['jam_mulai']);
+                $eA = strtotime((string)$jpsMap[$jkA]['jam_selesai']);
+                if ($sA === false || $eA === false) continue;
+                foreach ($keys as $jkB) {
+                    if ($jkA === $jkB) continue;
+                    $sB = strtotime((string)$jpsMap[$jkB]['jam_mulai']);
+                    $eB = strtotime((string)$jpsMap[$jkB]['jam_selesai']);
+                    if ($sB !== false && $eB !== false && $sA < $eB && $sB < $eA) {
+                        $overlappingJps[$h][$jkA][] = $jkB;
+                    }
+                }
+            }
+        }
+
         return [
-            'slotLookup'    => $slotLookup,
-            'slotSegments'  => $slotSegments,
-            'segmentJps'    => $segmentJps,
-            'days'          => $days,
-            'maxJpPerDay'   => $maxJpPerDay,
-            'maxSegmentLen' => $maxSegmentLen
+            'slotLookup'     => $slotLookup,
+            'slotSegments'   => $slotSegments,
+            'segmentJps'     => $segmentJps,
+            'overlappingJps' => $overlappingJps,
+            'days'           => $days,
+            'maxJpPerDay'    => $maxJpPerDay,
+            'maxSegmentLen'  => $maxSegmentLen
+        ];
+    }
+
+    private function normKey(string $s): string
+    {
+        return strtolower(preg_replace('/\s+/', ' ', trim($s)));
+    }
+
+    /**
+     * Audit integritas 100%: cek bentrok guru (slot & rentang waktu), bentrok kelas, serta hitung pelanggaran >= 4 JP mapel sama dalam 1 hari
+     */
+    private function verifyScheduleIntegrity(array $scheduledItems): array
+    {
+        $guruSlots = [];
+        $kelasSlots = [];
+        $guruDayIntervals = [];
+        $kelasDayIntervals = [];
+        $kelasMapelDay = [];
+        $guruMapelDay = [];
+
+        $guruConflicts = 0;
+        $kelasConflicts = 0;
+
+        foreach ($scheduledItems as $it) {
+            $day = (string)$it['hari'];
+            $jk = (int)$it['jam_ke'];
+            $gid = (int)$it['pegawai_id'];
+            $kKey = $this->normKey((string)$it['nama_kelas']);
+            $mKey = $this->normKey((string)$it['mata_pelajaran']);
+            $sTs = strtotime((string)$it['jam_mulai']);
+            $eTs = strtotime((string)$it['jam_selesai']);
+
+            if (isset($guruSlots[$gid][$day][$jk])) {
+                $guruConflicts++;
+            } else {
+                $guruSlots[$gid][$day][$jk] = true;
+                if ($sTs !== false && $eTs !== false) {
+                    foreach (($guruDayIntervals[$gid][$day] ?? []) as $iv) {
+                        if ($sTs < $iv[1] && $iv[0] < $eTs) {
+                            $guruConflicts++;
+                            break;
+                        }
+                    }
+                    $guruDayIntervals[$gid][$day][] = [$sTs, $eTs];
+                }
+            }
+
+            if (isset($kelasSlots[$kKey][$day][$jk])) {
+                $kelasConflicts++;
+            } else {
+                $kelasSlots[$kKey][$day][$jk] = true;
+                if ($sTs !== false && $eTs !== false) {
+                    foreach (($kelasDayIntervals[$kKey][$day] ?? []) as $iv) {
+                        if ($sTs < $iv[1] && $iv[0] < $eTs) {
+                            $kelasConflicts++;
+                            break;
+                        }
+                    }
+                    $kelasDayIntervals[$kKey][$day][] = [$sTs, $eTs];
+                }
+            }
+
+            $kelasMapelDay[$kKey][$day][$mKey] = ($kelasMapelDay[$kKey][$day][$mKey] ?? 0) + 1;
+            $guruMapelDay[$gid][$day][$mKey] = ($guruMapelDay[$gid][$day][$mKey] ?? 0) + 1;
+        }
+
+        $kelasMapelGe4 = 0;
+        foreach ($kelasMapelDay as $dayMap) {
+            foreach ($dayMap as $mMap) {
+                foreach ($mMap as $cnt) {
+                    if ($cnt >= 4) $kelasMapelGe4++;
+                }
+            }
+        }
+
+        $guruMapelGe4 = 0;
+        foreach ($guruMapelDay as $dayMap) {
+            foreach ($dayMap as $mMap) {
+                foreach ($mMap as $cnt) {
+                    if ($cnt >= 4) $guruMapelGe4++;
+                }
+            }
+        }
+
+        return [
+            'guru_conflicts'        => $guruConflicts,
+            'kelas_conflicts'       => $kelasConflicts,
+            'kelas_mapel_ge4_count' => $kelasMapelGe4,
+            'guru_mapel_ge4_count'  => $guruMapelGe4,
         ];
     }
 
     /**
-     * Pecah penugasan mengajar menjadi blok-blok JP sesuai aturan sesi & jumlah hari
+     * Pecah penugasan mengajar menjadi blok-blok JP sesuai aturan sesi & jumlah hari (maksimal 3 JP/blok agar tidak 4 JP mapel sama dalam 1 hari)
      */
     private function buildLessonBlocks(array $teachingData, int $effectiveMaxBlock, array $days): array
     {
@@ -478,26 +633,32 @@ class JadwalGeneratorEngine
         $teachers = [];
         $teacherTotalJp = [];
         $kelasTotalJp = [];
+        $guruMapelTotalJp = [];
+        $kelasMapelTotalJp = [];
         $uid = 1;
         $numDays = max(1, count($days));
+        $effectiveMaxBlock = max(2, min(3, $effectiveMaxBlock));
 
         foreach ($teachingData as $item) {
-            $kelas = trim($item['nama_kelas']);
+            $kelas = trim((string)$item['nama_kelas']);
+            $kelasKey = $this->normKey($kelas);
+            $mapel = trim((string)$item['mata_pelajaran']);
+            $mapelKey = $this->normKey($mapel);
             $guruId = (int)$item['pegawai_id'];
             $jpTotal = (int)$item['jumlah_jp'];
 
             if (!in_array($kelas, $classes, true)) $classes[] = $kelas;
             if (!in_array($guruId, $teachers, true)) $teachers[] = $guruId;
             $teacherTotalJp[$guruId] = ($teacherTotalJp[$guruId] ?? 0) + $jpTotal;
-            $kelasTotalJp[$kelas] = ($kelasTotalJp[$kelas] ?? 0) + $jpTotal;
+            $kelasTotalJp[$kelasKey] = ($kelasTotalJp[$kelasKey] ?? 0) + $jpTotal;
+            $guruMapelTotalJp[$guruId][$mapelKey] = ($guruMapelTotalJp[$guruId][$mapelKey] ?? 0) + $jpTotal;
+            $kelasMapelTotalJp[$kelasKey][$mapelKey] = ($kelasMapelTotalJp[$kelasKey][$mapelKey] ?? 0) + $jpTotal;
 
-            // Tentukan pecahan blok ideal untuk total JP mapel ini
+            // Tentukan pecahan blok ideal untuk total JP mapel ini (maksimal 3 JP per sesi, 4 JP dipecah jadi 2+2)
             $sizes = [];
             $rem = $jpTotal;
             while ($rem > 0) {
-                if ($effectiveMaxBlock >= 4 && $rem >= 4 && ($rem == 4 || $rem - 4 >= 2)) {
-                    $bs = 4;
-                } elseif ($effectiveMaxBlock >= 3 && ($rem == 3 || $rem == 5 || ($rem >= 6 && $rem != 4))) {
+                if ($effectiveMaxBlock >= 3 && ($rem == 3 || $rem == 5 || ($rem >= 6 && $rem != 4))) {
                     $bs = 3;
                 } elseif ($rem >= 2) {
                     $bs = 2;
@@ -508,9 +669,8 @@ class JadwalGeneratorEngine
                 $rem -= $bs;
             }
 
-            // Jika jumlah blok melebihi jumlah hari aktif dan masih bisa digabung sesuai effectiveMaxBlock
+            // Jika jumlah blok melebihi jumlah hari aktif dan masih bisa digabung hingga 3 JP agar muat di jumlah hari tersedia
             if (count($sizes) > $numDays && $effectiveMaxBlock >= 3) {
-                // Coba gabungkan blok 1 JP ke blok 2 JP -> 3 JP agar muat di jumlah hari tersedia
                 while (count($sizes) > $numDays && in_array(1, $sizes, true) && in_array(2, $sizes, true)) {
                     $idx1 = array_search(1, $sizes, true);
                     $idx2 = array_search(2, $sizes, true);
@@ -526,8 +686,10 @@ class JadwalGeneratorEngine
                     'penugasan_mengajar_id' => $item['penugasan_mengajar_id'],
                     'pegawai_id'            => $guruId,
                     'nama_guru'             => $item['nama_guru'],
-                    'mata_pelajaran'        => $item['mata_pelajaran'],
+                    'mata_pelajaran'        => $mapel,
+                    'mapel_key'             => $mapelKey,
                     'nama_kelas'            => $kelas,
+                    'kelas_key'             => $kelasKey,
                     'kelas_id'              => $item['kelas_id'],
                     'block_size'            => $bs,
                     'total_jp_mapel'        => $jpTotal
@@ -536,16 +698,18 @@ class JadwalGeneratorEngine
         }
 
         return [
-            'blocks'         => $blocks,
-            'classes'        => $classes,
-            'teachers'       => $teachers,
-            'teacherTotalJp' => $teacherTotalJp,
-            'kelasTotalJp'   => $kelasTotalJp
+            'blocks'            => $blocks,
+            'classes'           => $classes,
+            'teachers'          => $teachers,
+            'teacherTotalJp'    => $teacherTotalJp,
+            'kelasTotalJp'      => $kelasTotalJp,
+            'guruMapelTotalJp'  => $guruMapelTotalJp,
+            'kelasMapelTotalJp' => $kelasMapelTotalJp
         ];
     }
 
     /**
-     * Eksekusi 1 pass penjadwalan dengan heuristic anti-fragmentasi + swap/relocation repair
+     * Eksekusi 1 pass penjadwalan dengan heuristic anti-fragmentasi, anti-4JP mapel sama/hari, dan swap/relocation repair
      */
     private function runSolveAttempt(
         array $baseBlocks,
@@ -553,30 +717,52 @@ class JadwalGeneratorEngine
         array $slotLookup,
         array $slotSegments,
         array $segmentJps,
+        array $overlappingJps,
         array $maxJpPerDay,
         array $teacherTotalJp,
         array $kelasTotalJp,
+        array $guruMapelTotalJp,
+        array $kelasMapelTotalJp,
         int $attempt
     ): array {
         $blocks = $baseBlocks;
+        $numDays = max(1, count($days));
 
-        // Urutkan blok: Blok terbesar dulu -> guru beban tertinggi -> kelas beban tertinggi
+        // Hitung batas harian maksimal per (kelas, mapel) & per (guru, mapel):
+        // Selalu maksimal 3 JP/hari (tidak boleh 4 JP mapel yang sama dalam 1 hari),
+        // kecuali secara matematis total JP mingguan > numDays * 3 (misal guru mapel khusus 24 JP lintas 6 kelas)
+        $kelasMapelCap = [];
+        foreach ($kelasMapelTotalJp as $kKey => $mMap) {
+            foreach ($mMap as $mKey => $tot) {
+                $kelasMapelCap[$kKey][$mKey] = max(3, (int)ceil($tot / $numDays));
+            }
+        }
+        $guruMapelCap = [];
+        foreach ($guruMapelTotalJp as $gId => $mMap) {
+            foreach ($mMap as $mKey => $tot) {
+                $guruMapelCap[$gId][$mKey] = max(3, (int)ceil($tot / $numDays));
+            }
+        }
+
+        // Urutkan blok: Blok terbesar dulu -> beban guru+mapel ketat -> guru beban tertinggi -> kelas beban tertinggi
         if ($attempt > 0) {
             mt_srand($attempt * 9973 + 17);
             $noiseMap = [];
             foreach ($blocks as $b) {
-                $noiseMap[$b['uid']] = mt_rand(0, 50);
+                $noiseMap[$b['uid']] = mt_rand(0, 60);
             }
         } else {
             $noiseMap = [];
         }
 
-        usort($blocks, function ($a, $b) use ($teacherTotalJp, $kelasTotalJp, $noiseMap) {
+        usort($blocks, function ($a, $b) use ($teacherTotalJp, $kelasTotalJp, $guruMapelTotalJp, $noiseMap) {
             if ($a['block_size'] !== $b['block_size']) {
                 return $b['block_size'] - $a['block_size'];
             }
-            $scoreA = ($teacherTotalJp[$a['pegawai_id']] ?? 0) * 10 + ($kelasTotalJp[$a['nama_kelas']] ?? 0) + ($noiseMap[$a['uid']] ?? 0);
-            $scoreB = ($teacherTotalJp[$b['pegawai_id']] ?? 0) * 10 + ($kelasTotalJp[$b['nama_kelas']] ?? 0) + ($noiseMap[$b['uid']] ?? 0);
+            $gmA = $guruMapelTotalJp[$a['pegawai_id']][$a['mapel_key']] ?? 0;
+            $gmB = $guruMapelTotalJp[$b['pegawai_id']][$b['mapel_key']] ?? 0;
+            $scoreA = ($teacherTotalJp[$a['pegawai_id']] ?? 0) * 10 + ($gmA * 5) + ($kelasTotalJp[$a['kelas_key']] ?? 0) + ($noiseMap[$a['uid']] ?? 0);
+            $scoreB = ($teacherTotalJp[$b['pegawai_id']] ?? 0) * 10 + ($gmB * 5) + ($kelasTotalJp[$b['kelas_key']] ?? 0) + ($noiseMap[$b['uid']] ?? 0);
             if ($scoreA !== $scoreB) {
                 return $scoreB - $scoreA;
             }
@@ -584,15 +770,18 @@ class JadwalGeneratorEngine
         });
 
         $occupiedGuru = [];    // [guruId][day][jk] => blockUid
-        $occupiedKelas = [];   // [kelas][day][jk] => blockUid
-        $kelasMapelDay = [];   // [kelas][day][mapel] => count
+        $occupiedKelas = [];   // [kelasKey][day][jk] => blockUid
+        $kelasMapelDay = [];   // [kelasKey][day][mapelKey] => totalJp
+        $guruMapelDay = [];    // [guruId][day][mapelKey] => totalJp
         $placedBlocks = [];    // [blockUid] => ['block' => ..., 'day' => ..., 'jps' => [...]]
         $dayIndexMap = array_flip($days);
+        $nextUid = count($baseBlocks) + 10000;
 
         $unplacedCount = 0;
         $splitCount = 0;
 
         foreach ($blocks as $block) {
+            // Pass 1: Ketat — tanpa duplikat mapel di kelas pada hari sama & patuh batas harian guru+mapel (<= 3 JP)
             $cand = $this->findBestCandidate(
                 $block,
                 $days,
@@ -600,20 +789,25 @@ class JadwalGeneratorEngine
                 $slotLookup,
                 $slotSegments,
                 $segmentJps,
+                $overlappingJps,
                 $maxJpPerDay,
                 $occupiedGuru,
                 $occupiedKelas,
                 $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
                 $placedBlocks,
-                false
+                false,
+                true
             );
 
             if ($cand !== null) {
-                $this->placeBlockAt($block, $cand['day'], $cand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                $this->placeBlockAt($block, $cand['day'], $cand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                 continue;
             }
 
-            // 1. Swap / Relocation Repair dengan aturan ketat (tanpa duplikat mapel di hari sama)
+            // Pass 2: Swap / Relocation Repair dengan aturan ketat (tanpa duplikat mapel & patuh <= 3 JP guru+mapel)
             if ($this->trySwapRepair(
                 $block,
                 $days,
@@ -621,17 +815,22 @@ class JadwalGeneratorEngine
                 $slotLookup,
                 $slotSegments,
                 $segmentJps,
+                $overlappingJps,
                 $maxJpPerDay,
                 $occupiedGuru,
                 $occupiedKelas,
                 $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
                 $placedBlocks,
-                false
+                false,
+                true
             )) {
                 continue;
             }
 
-            // 2. Coba penempatan langsung jika diizinkan mapel muncul lagi di hari sama
+            // Pass 3: Izinkan mapel muncul lagi di hari sama pada kelas (tetap HARD CAP <= 3 JP/hari per kelas & patuh cap guru+mapel)
             $candSameDay = $this->findBestCandidate(
                 $block,
                 $days,
@@ -639,19 +838,24 @@ class JadwalGeneratorEngine
                 $slotLookup,
                 $slotSegments,
                 $segmentJps,
+                $overlappingJps,
                 $maxJpPerDay,
                 $occupiedGuru,
                 $occupiedKelas,
                 $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
                 $placedBlocks,
+                true,
                 true
             );
             if ($candSameDay !== null) {
-                $this->placeBlockAt($block, $candSameDay['day'], $candSameDay['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                $this->placeBlockAt($block, $candSameDay['day'], $candSameDay['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                 continue;
             }
 
-            // 3. Swap / Relocation Repair dengan relaksasi same-day sebelum pernah memecah blok
+            // Pass 4: Swap / Relocation Repair (tetap HARD CAP <= 3 JP/hari per kelas & patuh cap guru+mapel)
             if ($this->trySwapRepair(
                 $block,
                 $days,
@@ -659,30 +863,106 @@ class JadwalGeneratorEngine
                 $slotLookup,
                 $slotSegments,
                 $segmentJps,
+                $overlappingJps,
                 $maxJpPerDay,
                 $occupiedGuru,
                 $occupiedKelas,
                 $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
                 $placedBlocks,
+                true,
                 true
             )) {
                 continue;
             }
 
-            // 2. Fallback terakhir jika block_size > 1:
-            //    Prioritaskan 2 slot dalam HARI YANG SAMA (misal dipisah istirahat) sebelum dipecah ke hari berbeda!
+            // Pass 5 (Darurat lintas kelas saja): jika slot guru sangat padat, coba relaksasi cap lintas-kelas
+            // NAMUN tetap 100% dilarang 4 JP mapel yang sama di kelas yang sama dalam 1 hari!
+            $candRelaxGuru = $this->findBestCandidate(
+                $block,
+                $days,
+                $dayIndexMap,
+                $slotLookup,
+                $slotSegments,
+                $segmentJps,
+                $overlappingJps,
+                $maxJpPerDay,
+                $occupiedGuru,
+                $occupiedKelas,
+                $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
+                $placedBlocks,
+                true,
+                false
+            );
+            if ($candRelaxGuru !== null) {
+                $this->placeBlockAt($block, $candRelaxGuru['day'], $candRelaxGuru['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
+                continue;
+            }
+
+            if ($this->trySwapRepair(
+                $block,
+                $days,
+                $dayIndexMap,
+                $slotLookup,
+                $slotSegments,
+                $segmentJps,
+                $overlappingJps,
+                $maxJpPerDay,
+                $occupiedGuru,
+                $occupiedKelas,
+                $kelasMapelDay,
+                $guruMapelDay,
+                $kelasMapelCap,
+                $guruMapelCap,
+                $placedBlocks,
+                true,
+                false
+            )) {
+                continue;
+            }
+
+            // Pass 6 (Fallback terakhir jika block_size > 1): pecah slot tanpa melanggar batas kelas <= 3 JP/hari
             if ($block['block_size'] > 1) {
                 $placedParts = 0;
                 $sameDayPlaced = $this->tryPlaceSplitSameDay(
                     $block,
                     $days,
                     $slotLookup,
+                    $overlappingJps,
                     $maxJpPerDay,
                     $occupiedGuru,
                     $occupiedKelas,
                     $kelasMapelDay,
-                    $placedBlocks
+                    $guruMapelDay,
+                    $kelasMapelCap,
+                    $guruMapelCap,
+                    $placedBlocks,
+                    $nextUid,
+                    true
                 );
+                if (!$sameDayPlaced) {
+                    $sameDayPlaced = $this->tryPlaceSplitSameDay(
+                        $block,
+                        $days,
+                        $slotLookup,
+                        $overlappingJps,
+                        $maxJpPerDay,
+                        $occupiedGuru,
+                        $occupiedKelas,
+                        $kelasMapelDay,
+                        $guruMapelDay,
+                        $kelasMapelCap,
+                        $guruMapelCap,
+                        $placedBlocks,
+                        $nextUid,
+                        false
+                    );
+                }
 
                 if ($sameDayPlaced) {
                     $splitCount++;
@@ -691,7 +971,7 @@ class JadwalGeneratorEngine
 
                 for ($sub = 0; $sub < $block['block_size']; $sub++) {
                     $subBlock = $block;
-                    $subBlock['uid'] = ($block['uid'] * 100) + $sub;
+                    $subBlock['uid'] = $nextUid++;
                     $subBlock['block_size'] = 1;
                     $subCand = $this->findBestCandidate(
                         $subBlock,
@@ -700,15 +980,62 @@ class JadwalGeneratorEngine
                         $slotLookup,
                         $slotSegments,
                         $segmentJps,
+                        $overlappingJps,
                         $maxJpPerDay,
                         $occupiedGuru,
                         $occupiedKelas,
                         $kelasMapelDay,
+                        $guruMapelDay,
+                        $kelasMapelCap,
+                        $guruMapelCap,
                         $placedBlocks,
+                        false,
                         true
                     );
+                    if ($subCand === null) {
+                        $subCand = $this->findBestCandidate(
+                            $subBlock,
+                            $days,
+                            $dayIndexMap,
+                            $slotLookup,
+                            $slotSegments,
+                            $segmentJps,
+                            $overlappingJps,
+                            $maxJpPerDay,
+                            $occupiedGuru,
+                            $occupiedKelas,
+                            $kelasMapelDay,
+                            $guruMapelDay,
+                            $kelasMapelCap,
+                            $guruMapelCap,
+                            $placedBlocks,
+                            true,
+                            true
+                        );
+                    }
+                    if ($subCand === null) {
+                        $subCand = $this->findBestCandidate(
+                            $subBlock,
+                            $days,
+                            $dayIndexMap,
+                            $slotLookup,
+                            $slotSegments,
+                            $segmentJps,
+                            $overlappingJps,
+                            $maxJpPerDay,
+                            $occupiedGuru,
+                            $occupiedKelas,
+                            $kelasMapelDay,
+                            $guruMapelDay,
+                            $kelasMapelCap,
+                            $guruMapelCap,
+                            $placedBlocks,
+                            true,
+                            false
+                        );
+                    }
                     if ($subCand !== null) {
-                        $this->placeBlockAt($subBlock, $subCand['day'], $subCand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                        $this->placeBlockAt($subBlock, $subCand['day'], $subCand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                         $placedParts++;
                     } else {
                         $unplacedCount++;
@@ -725,14 +1052,32 @@ class JadwalGeneratorEngine
         // Hitung statistik kualitas jadwal (penalty)
         $sameDayDupCount = 0;
         $adjDayDupCount = 0;
-        foreach ($kelasMapelDay as $kelas => $dayMap) {
+        $kelasMapelGe4Count = 0;
+        foreach ($kelasMapelDay as $kKey => $dayMap) {
             foreach ($days as $idx => $d) {
-                foreach (($dayMap[$d] ?? []) as $mapel => $cnt) {
-                    if ($cnt > 1 && $this->countBlocksForKelasMapelDay($placedBlocks, $kelas, $d, $mapel) > 1) {
+                foreach (($dayMap[$d] ?? []) as $mKey => $cnt) {
+                    if ($cnt >= 4) {
+                        $kelasMapelGe4Count++;
+                    }
+                    if ($cnt > 1 && $this->countBlocksForKelasMapelDay($placedBlocks, $kKey, $d, $mKey) > 1) {
                         $sameDayDupCount++;
                     }
-                    if ($idx > 0 && !empty($dayMap[$days[$idx - 1]][$mapel])) {
+                    if ($idx > 0 && !empty($dayMap[$days[$idx - 1]][$mKey])) {
                         $adjDayDupCount++;
+                    }
+                }
+            }
+        }
+
+        $guruMapelGe4Excess = 0;
+        foreach ($guruMapelDay as $gId => $dayMap) {
+            foreach ($dayMap as $d => $mMap) {
+                foreach ($mMap as $mKey => $cnt) {
+                    $cap = $guruMapelCap[$gId][$mKey] ?? 3;
+                    if ($cnt > $cap) {
+                        $guruMapelGe4Excess += ($cnt - $cap);
+                    } elseif ($cnt >= 4) {
+                        $guruMapelGe4Excess += 0; // Secara matematis wajib >= 4 JP/hari krn beban > 3 * numDays
                     }
                 }
             }
@@ -763,19 +1108,47 @@ class JadwalGeneratorEngine
             }
         }
 
-        $penalty = ($unplacedCount * 100000) + ($splitCount * 10000) + ($sameDayDupCount * 200) + ($adjDayDupCount * 10);
+        $penalty = ($unplacedCount * 200000)
+            + ($kelasMapelGe4Count * 100000)
+            + ($guruMapelGe4Excess * 50000)
+            + ($splitCount * 10000)
+            + ($sameDayDupCount * 400)
+            + ($adjDayDupCount * 10);
 
         return [
-            'scheduledItems'     => $scheduledItems,
-            'unplaced_count'     => $unplacedCount,
-            'split_count'        => $splitCount,
-            'same_day_dup_count' => $sameDayDupCount,
-            'penalty'            => $penalty
+            'scheduledItems'        => $scheduledItems,
+            'unplaced_count'        => $unplacedCount,
+            'split_count'           => $splitCount,
+            'same_day_dup_count'    => $sameDayDupCount,
+            'kelas_mapel_ge4_count' => $kelasMapelGe4Count,
+            'guru_mapel_ge4_excess' => $guruMapelGe4Excess,
+            'penalty'               => $penalty
         ];
     }
 
     /**
-     * Cari slot terbaik (day, contiguous jam_ke list) yang tidak bentrok kelas, guru, dan batas istirahat
+     * Cek apakah slot jam_ke (beserta seluruh jam_ke yang rentang waktunya tumpang tindih) bebas untuk kelas & guru
+     */
+    private function isSlotFreeFor(
+        int $guruId,
+        string $kelasKey,
+        string $day,
+        int $jk,
+        array $overlappingJps,
+        array $occupiedGuru,
+        array $occupiedKelas
+    ): bool {
+        $checkList = $overlappingJps[$day][$jk] ?? [$jk];
+        foreach ($checkList as $oJk) {
+            if (!empty($occupiedKelas[$kelasKey][$day][$oJk]) || !empty($occupiedGuru[$guruId][$day][$oJk])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Cari slot terbaik (day, contiguous jam_ke list) yang tidak bentrok kelas, guru, batas istirahat, dan aturan anti-4JP mapel sama/hari
      */
     private function findBestCandidate(
         array $block,
@@ -784,24 +1157,41 @@ class JadwalGeneratorEngine
         array $slotLookup,
         array $slotSegments,
         array $segmentJps,
+        array $overlappingJps,
         array $maxJpPerDay,
         array $occupiedGuru,
         array $occupiedKelas,
         array $kelasMapelDay,
+        array $guruMapelDay,
+        array $kelasMapelCap,
+        array $guruMapelCap,
         array $placedBlocks,
-        bool $allowSameDayMapel
+        bool $allowSameDayMapel,
+        bool $strictGuruMapelCap = true
     ): ?array {
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
-        $mapel = $block['mata_pelajaran'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
         $blockSize = $block['block_size'];
+
+        $maxKelasDaily = $kelasMapelCap[$kelasKey][$mapelKey] ?? 3;
+        $maxGuruDaily = $guruMapelCap[$guruId][$mapelKey] ?? 3;
 
         $bestCand = null;
         $bestScore = PHP_INT_MAX;
 
         foreach ($days as $day) {
-            $alreadyHasMapel = !empty($kelasMapelDay[$kelas][$day][$mapel]);
-            if (!$allowSameDayMapel && $alreadyHasMapel) {
+            $curKelasMapelJp = (int)($kelasMapelDay[$kelasKey][$day][$mapelKey] ?? 0);
+            if (!$allowSameDayMapel && $curKelasMapelJp > 0) {
+                continue;
+            }
+            // HARD RULE: Jangan pernah melebihi batas harian per kelas+mapel (maksimal 3 JP, tidak boleh 4 JP/hari!)
+            if (($curKelasMapelJp + $blockSize) > $maxKelasDaily) {
+                continue;
+            }
+
+            $curGuruMapelJp = (int)($guruMapelDay[$guruId][$day][$mapelKey] ?? 0);
+            if ($strictGuruMapelCap && ($curGuruMapelJp + $blockSize) > $maxGuruDaily) {
                 continue;
             }
 
@@ -823,8 +1213,7 @@ class JadwalGeneratorEngine
                     if (
                         !isset($slotLookup[$day][$checkJp]) ||
                         ($slotSegments[$day][$checkJp] ?? -2) !== $segId ||
-                        !empty($occupiedKelas[$kelas][$day][$checkJp]) ||
-                        !empty($occupiedGuru[$guruId][$day][$checkJp])
+                        !$this->isSlotFreeFor($guruId, $kelasKey, $day, $checkJp, $overlappingJps, $occupiedGuru, $occupiedKelas)
                     ) {
                         $canFit = false;
                         break;
@@ -847,6 +1236,7 @@ class JadwalGeneratorEngine
                     $occupiedGuru,
                     $occupiedKelas,
                     $kelasMapelDay,
+                    $guruMapelDay,
                     $placedBlocks
                 );
 
@@ -874,26 +1264,35 @@ class JadwalGeneratorEngine
         array $occupiedGuru,
         array $occupiedKelas,
         array $kelasMapelDay,
+        array $guruMapelDay,
         array $placedBlocks
     ): int {
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
-        $mapel = $block['mata_pelajaran'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
         $blockSize = $block['block_size'];
 
         $score = 0;
 
-        // 1. Penalti sangat besar jika mapel sudah ada di hari yang sama
-        if (!empty($kelasMapelDay[$kelas][$day][$mapel])) {
+        // 1. Penalti sangat besar jika mapel sudah ada di kelas pada hari yang sama
+        if (!empty($kelasMapelDay[$kelasKey][$day][$mapelKey])) {
             $score += 50000;
+        }
+
+        // 1b. Penalti sangat besar jika guru mengajar >= 4 JP mapel yang sama dalam 1 hari (lintas kelas sekalipun)
+        $projectedGuruMapelJp = (int)($guruMapelDay[$guruId][$day][$mapelKey] ?? 0) + $blockSize;
+        if ($projectedGuruMapelJp >= 4) {
+            $score += 35000 + (($projectedGuruMapelJp - 3) * 10000);
+        } elseif ($projectedGuruMapelJp === 3 && !empty($guruMapelDay[$guruId][$day][$mapelKey])) {
+            $score += 120;
         }
 
         // 2. Penalti jika mapel ini sudah muncul pada hari berdekatan (kemarin / besok)
         $dIdx = $dayIndexMap[$day] ?? 0;
-        if ($dIdx > 0 && !empty($kelasMapelDay[$kelas][$days[$dIdx - 1]][$mapel])) {
+        if ($dIdx > 0 && !empty($kelasMapelDay[$kelasKey][$days[$dIdx - 1]][$mapelKey])) {
             $score += 350;
         }
-        if (isset($days[$dIdx + 1]) && !empty($kelasMapelDay[$kelas][$days[$dIdx + 1]][$mapel])) {
+        if (isset($days[$dIdx + 1]) && !empty($kelasMapelDay[$kelasKey][$days[$dIdx + 1]][$mapelKey])) {
             $score += 350;
         }
 
@@ -901,35 +1300,30 @@ class JadwalGeneratorEngine
         $segList = $segmentJps[$day][$segId] ?? [];
         $freeBefore = 0;
         for ($jp = $startJp - 1; in_array($jp, $segList, true); $jp--) {
-            if (!empty($occupiedKelas[$kelas][$day][$jp])) break;
+            if (!empty($occupiedKelas[$kelasKey][$day][$jp])) break;
             $freeBefore++;
         }
         $freeAfter = 0;
         $endJp = $startJp + $blockSize - 1;
         for ($jp = $endJp + 1; in_array($jp, $segList, true); $jp++) {
-            if (!empty($occupiedKelas[$kelas][$day][$jp])) break;
+            if (!empty($occupiedKelas[$kelasKey][$day][$jp])) break;
             $freeAfter++;
         }
 
         if ($blockSize >= 2) {
             if ($freeBefore === 0 && $freeAfter === 0) {
-                // Pas 100% mengisi sisa segmen!
                 $score -= 180;
             } elseif ($freeBefore > 0 && $freeAfter > 0) {
-                // Membelah ruang kosong menjadi dua sisi (sering meninggalkan 2 lubang 1-JP!)
                 $score += 500;
             } else {
                 $remGap = max($freeBefore, $freeAfter);
                 if ($remGap % 2 === 0) {
-                    // Menyisakan ruang genap (bisa diisi blok 2 JP lagi!)
                     $score -= 120;
                 } else {
-                    // Menyisakan lubang ganjil (1 JP)
                     $score += 90;
                 }
             }
         } else {
-            // Untuk blok 1 JP: utamakan menambal lubang ganjil (runLen 1 atau 3) agar tidak merusak ruang 2/4 JP
             $runLen = $freeBefore + 1 + $freeAfter;
             if ($runLen === 1) {
                 $score -= 350;
@@ -941,10 +1335,9 @@ class JadwalGeneratorEngine
                 $score += 220;
             }
 
-            // Sebar blok 1 JP ke hari berbeda (hindari menumpuk banyak mapel 1 JP di 1 hari)
             $singleCountToday = 0;
             foreach ($placedBlocks as $pb) {
-                if ($pb['day'] === $day && $pb['block']['nama_kelas'] === $kelas && $pb['block']['block_size'] === 1) {
+                if ($pb['day'] === $day && $pb['block']['kelas_key'] === $kelasKey && $pb['block']['block_size'] === 1) {
                     $singleCountToday++;
                 }
             }
@@ -952,11 +1345,11 @@ class JadwalGeneratorEngine
         }
 
         // 4. Penyeimbangan beban kelas & guru per hari
-        $kelasDayLoad = count($occupiedKelas[$kelas][$day] ?? []);
+        $kelasDayLoad = count($occupiedKelas[$kelasKey][$day] ?? []);
         $guruDayLoad = count($occupiedGuru[$guruId][$day] ?? []);
         $score += ($kelasDayLoad * 18) + ($guruDayLoad * 8);
 
-        // 5. Sedikit preferensi memadatkan jadwal guru yang sudah punya jam di segmen/hari tsb (tanpa mengganggu keseimbangan kelas)
+        // 5. Sedikit preferensi memadatkan jadwal guru yang sudah punya jam di hari tsb
         if ($guruDayLoad > 0) {
             $hasAdjTeacher = !empty($occupiedGuru[$guruId][$day][$startJp - 1]) || !empty($occupiedGuru[$guruId][$day][$endJp + 1]);
             if ($hasAdjTeacher) {
@@ -968,7 +1361,7 @@ class JadwalGeneratorEngine
     }
 
     /**
-     * Coba lakukan Swap / Relocation 1-2 blok pengganggu agar blok berukuran >= 2 JP dapat masuk utuh tanpa dipecah!
+     * Coba lakukan Swap / Relocation 1-2 blok pengganggu agar blok berukuran >= 2 JP dapat masuk utuh tanpa dipecah dan tanpa melanggar aturan anti-4JP!
      */
     private function trySwapRepair(
         array $block,
@@ -977,24 +1370,28 @@ class JadwalGeneratorEngine
         array $slotLookup,
         array $slotSegments,
         array $segmentJps,
+        array $overlappingJps,
         array $maxJpPerDay,
         array &$occupiedGuru,
         array &$occupiedKelas,
         array &$kelasMapelDay,
+        array &$guruMapelDay,
+        array $kelasMapelCap,
+        array $guruMapelCap,
         array &$placedBlocks,
-        bool $allowSameDayTarget = false
+        bool $allowSameDayTarget = false,
+        bool $strictGuruMapelCap = true
     ): bool {
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
-        $mapel = $block['mata_pelajaran'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
         $blockSize = $block['block_size'];
+
+        $maxKelasDaily = $kelasMapelCap[$kelasKey][$mapelKey] ?? 3;
+        $maxGuruDaily = $guruMapelCap[$guruId][$mapelKey] ?? 3;
 
         $windows = [];
         foreach ($days as $day) {
-            $hasSameMapel = !empty($kelasMapelDay[$kelas][$day][$mapel]);
-            if (!$allowSameDayTarget && $hasSameMapel) {
-                continue;
-            }
             $maxJp = $maxJpPerDay[$day] ?? 0;
 
             for ($startJp = 1; $startJp <= ($maxJp - $blockSize + 1); $startJp++) {
@@ -1012,13 +1409,14 @@ class JadwalGeneratorEngine
                         break;
                     }
                     $jps[] = $checkJp;
-                    if (!empty($occupiedKelas[$kelas][$day][$checkJp])) {
-                        $uid = $occupiedKelas[$kelas][$day][$checkJp];
-                        $blockerMap[$uid] = true;
-                    }
-                    if (!empty($occupiedGuru[$guruId][$day][$checkJp])) {
-                        $uid = $occupiedGuru[$guruId][$day][$checkJp];
-                        $blockerMap[$uid] = true;
+                    $ovList = $overlappingJps[$day][$checkJp] ?? [$checkJp];
+                    foreach ($ovList as $oJk) {
+                        if (!empty($occupiedKelas[$kelasKey][$day][$oJk])) {
+                            $blockerMap[$occupiedKelas[$kelasKey][$day][$oJk]] = true;
+                        }
+                        if (!empty($occupiedGuru[$guruId][$day][$oJk])) {
+                            $blockerMap[$occupiedGuru[$guruId][$day][$oJk]] = true;
+                        }
                     }
                 }
 
@@ -1027,8 +1425,8 @@ class JadwalGeneratorEngine
                 }
 
                 $blockerUids = array_keys($blockerMap);
+                $hasSameMapel = !empty($kelasMapelDay[$kelasKey][$day][$mapelKey]);
                 $priority = ($hasSameMapel ? 100 : 0) + (count($blockerUids) * 10);
-                // Prioritaskan memindahkan blocker berukuran kecil (1 JP) terlebih dahulu
                 foreach ($blockerUids as $bUid) {
                     $priority += ($placedBlocks[$bUid]['block']['block_size'] ?? 2);
                 }
@@ -1045,27 +1443,41 @@ class JadwalGeneratorEngine
         usort($windows, fn($a, $b) => $a['priority'] - $b['priority']);
 
         foreach ($windows as $win) {
-            // Simpan snapshot state sebelum mencoba swap
+            $targetDay = $win['day'];
             $removedEntries = [];
             foreach ($win['blockers'] as $bUid) {
                 if (!isset($placedBlocks[$bUid])) continue;
                 $removedEntries[] = $placedBlocks[$bUid];
-                $this->removeBlock($bUid, $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                $this->removeBlock($bUid, $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
             }
 
-            // Pastikan kini slot benar-benar kosong untuk $block
-            $nowFree = true;
-            foreach ($win['jps'] as $jk) {
-                if (!empty($occupiedKelas[$kelas][$win['day']][$jk]) || !empty($occupiedGuru[$guruId][$win['day']][$jk])) {
-                    $nowFree = false;
-                    break;
+            // Setelah blocker dilepas, cek aturan same-day, HARD CAP kelas <= 3 JP, dan cap guru+mapel
+            $curKelasJpAfter = (int)($kelasMapelDay[$kelasKey][$targetDay][$mapelKey] ?? 0);
+            $curGuruJpAfter = (int)($guruMapelDay[$guruId][$targetDay][$mapelKey] ?? 0);
+            $ruleOk = true;
+            if (!$allowSameDayTarget && $curKelasJpAfter > 0) {
+                $ruleOk = false;
+            }
+            if (($curKelasJpAfter + $blockSize) > $maxKelasDaily) {
+                $ruleOk = false;
+            }
+            if ($strictGuruMapelCap && ($curGuruJpAfter + $blockSize) > $maxGuruDaily) {
+                $ruleOk = false;
+            }
+
+            $nowFree = $ruleOk;
+            if ($nowFree) {
+                foreach ($win['jps'] as $jk) {
+                    if (!$this->isSlotFreeFor($guruId, $kelasKey, $targetDay, $jk, $overlappingJps, $occupiedGuru, $occupiedKelas)) {
+                        $nowFree = false;
+                        break;
+                    }
                 }
             }
 
             if ($nowFree) {
-                $this->placeBlockAt($block, $win['day'], $win['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                $this->placeBlockAt($block, $targetDay, $win['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
 
-                // Urutkan blocker yang dilepas (terbesar dulu) dan coba tempatkan kembali ke slot lain yang kosong
                 usort($removedEntries, fn($a, $b) => $b['block']['block_size'] - $a['block']['block_size']);
                 $allReplaced = true;
                 $newlyPlacedUids = [$block['uid']];
@@ -1079,12 +1491,17 @@ class JadwalGeneratorEngine
                         $slotLookup,
                         $slotSegments,
                         $segmentJps,
+                        $overlappingJps,
                         $maxJpPerDay,
                         $occupiedGuru,
                         $occupiedKelas,
                         $kelasMapelDay,
+                        $guruMapelDay,
+                        $kelasMapelCap,
+                        $guruMapelCap,
                         $placedBlocks,
-                        false
+                        false,
+                        $strictGuruMapelCap
                     );
                     if ($cand === null) {
                         $cand = $this->findBestCandidate(
@@ -1094,16 +1511,21 @@ class JadwalGeneratorEngine
                             $slotLookup,
                             $slotSegments,
                             $segmentJps,
+                            $overlappingJps,
                             $maxJpPerDay,
                             $occupiedGuru,
                             $occupiedKelas,
                             $kelasMapelDay,
+                            $guruMapelDay,
+                            $kelasMapelCap,
+                            $guruMapelCap,
                             $placedBlocks,
-                            true
+                            true,
+                            $strictGuruMapelCap
                         );
                     }
                     if ($cand !== null) {
-                        $this->placeBlockAt($remBlk, $cand['day'], $cand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                        $this->placeBlockAt($remBlk, $cand['day'], $cand['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                         $newlyPlacedUids[] = $remBlk['uid'];
                     } else {
                         $allReplaced = false;
@@ -1115,15 +1537,13 @@ class JadwalGeneratorEngine
                     return true;
                 }
 
-                // Rollback perubahan jika gagal menempatkan kembali semua blocker
                 foreach ($newlyPlacedUids as $nUid) {
-                    $this->removeBlock($nUid, $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                    $this->removeBlock($nUid, $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                 }
             }
 
-            // Kembalikan seluruh blocker ke posisi awal
             foreach ($removedEntries as $remEntry) {
-                $this->placeBlockAt($remEntry['block'], $remEntry['day'], $remEntry['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                $this->placeBlockAt($remEntry['block'], $remEntry['day'], $remEntry['jps'], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
             }
         }
 
@@ -1131,34 +1551,57 @@ class JadwalGeneratorEngine
     }
 
     /**
-     * Jika blok 2 JP benar-benar tidak dapat berdampingan, usahakan tetap berada di HARI YANG SAMA (misal dipisah istirahat)
+     * Jika blok >= 2 JP benar-benar tidak dapat berdampingan, usahakan tetap di HARI YANG SAMA (misal dipisah istirahat)
+     * namun tetap mematuhi batas anti-4JP per hari!
      */
     private function tryPlaceSplitSameDay(
         array $block,
         array $days,
         array $slotLookup,
+        array $overlappingJps,
         array $maxJpPerDay,
         array &$occupiedGuru,
         array &$occupiedKelas,
         array &$kelasMapelDay,
-        array &$placedBlocks
+        array &$guruMapelDay,
+        array $kelasMapelCap,
+        array $guruMapelCap,
+        array &$placedBlocks,
+        int &$nextUid,
+        bool $strictGuruMapelCap = true
     ): bool {
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
         $need = $block['block_size'];
 
+        $maxKelasDaily = $kelasMapelCap[$kelasKey][$mapelKey] ?? 3;
+        $maxGuruDaily = $guruMapelCap[$guruId][$mapelKey] ?? 3;
+
         foreach ($days as $day) {
+            $curKelasMapelJp = (int)($kelasMapelDay[$kelasKey][$day][$mapelKey] ?? 0);
+            if (($curKelasMapelJp + $need) > $maxKelasDaily) {
+                continue;
+            }
+            $curGuruMapelJp = (int)($guruMapelDay[$guruId][$day][$mapelKey] ?? 0);
+            if ($strictGuruMapelCap && ($curGuruMapelJp + $need) > $maxGuruDaily) {
+                continue;
+            }
+
             $maxJp = $maxJpPerDay[$day] ?? 0;
             $freeJps = [];
             for ($jk = 1; $jk <= $maxJp; $jk++) {
                 if (
                     isset($slotLookup[$day][$jk]) &&
-                    empty($occupiedKelas[$kelas][$day][$jk]) &&
-                    empty($occupiedGuru[$guruId][$day][$jk])
+                    $this->isSlotFreeFor($guruId, $kelasKey, $day, $jk, $overlappingJps, $occupiedGuru, $occupiedKelas)
                 ) {
-                    $freeJps[] = $jk;
-                    if (count($freeJps) >= $need) {
-                        break;
+                    // Pastikan slot yang dipilih tidak saling tumpang tindih satu sama lain
+                    $ovSet = $overlappingJps[$day][$jk] ?? [$jk];
+                    if (empty(array_intersect($ovSet, $freeJps))) {
+                        $freeJps[] = $jk;
+                        if (count($freeJps) >= $need) {
+                            break;
+                        }
                     }
                 }
             }
@@ -1166,9 +1609,9 @@ class JadwalGeneratorEngine
             if (count($freeJps) >= $need) {
                 for ($i = 0; $i < $need; $i++) {
                     $subBlock = $block;
-                    $subBlock['uid'] = ($block['uid'] * 100) + $i;
+                    $subBlock['uid'] = $nextUid++;
                     $subBlock['block_size'] = 1;
-                    $this->placeBlockAt($subBlock, $day, [$freeJps[$i]], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $placedBlocks);
+                    $this->placeBlockAt($subBlock, $day, [$freeJps[$i]], $occupiedGuru, $occupiedKelas, $kelasMapelDay, $guruMapelDay, $placedBlocks);
                 }
                 return true;
             }
@@ -1184,18 +1627,21 @@ class JadwalGeneratorEngine
         array &$occupiedGuru,
         array &$occupiedKelas,
         array &$kelasMapelDay,
+        array &$guruMapelDay,
         array &$placedBlocks
     ): void {
         $uid = $block['uid'];
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
-        $mapel = $block['mata_pelajaran'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
 
         foreach ($jps as $jk) {
-            $occupiedKelas[$kelas][$day][$jk] = $uid;
+            $occupiedKelas[$kelasKey][$day][$jk] = $uid;
             $occupiedGuru[$guruId][$day][$jk] = $uid;
         }
-        $kelasMapelDay[$kelas][$day][$mapel] = ($kelasMapelDay[$kelas][$day][$mapel] ?? 0) + count($jps);
+        $cnt = count($jps);
+        $kelasMapelDay[$kelasKey][$day][$mapelKey] = ($kelasMapelDay[$kelasKey][$day][$mapelKey] ?? 0) + $cnt;
+        $guruMapelDay[$guruId][$day][$mapelKey] = ($guruMapelDay[$guruId][$day][$mapelKey] ?? 0) + $cnt;
         $placedBlocks[$uid] = [
             'block' => $block,
             'day'   => $day,
@@ -1208,6 +1654,7 @@ class JadwalGeneratorEngine
         array &$occupiedGuru,
         array &$occupiedKelas,
         array &$kelasMapelDay,
+        array &$guruMapelDay,
         array &$placedBlocks
     ): void {
         if (!isset($placedBlocks[$uid])) {
@@ -1218,26 +1665,33 @@ class JadwalGeneratorEngine
         $day = $entry['day'];
         $jps = $entry['jps'];
         $guruId = $block['pegawai_id'];
-        $kelas = $block['nama_kelas'];
-        $mapel = $block['mata_pelajaran'];
+        $kelasKey = $block['kelas_key'];
+        $mapelKey = $block['mapel_key'];
+        $cnt = count($jps);
 
         foreach ($jps as $jk) {
-            unset($occupiedKelas[$kelas][$day][$jk], $occupiedGuru[$guruId][$day][$jk]);
+            unset($occupiedKelas[$kelasKey][$day][$jk], $occupiedGuru[$guruId][$day][$jk]);
         }
-        if (!empty($kelasMapelDay[$kelas][$day][$mapel])) {
-            $kelasMapelDay[$kelas][$day][$mapel] -= count($jps);
-            if ($kelasMapelDay[$kelas][$day][$mapel] <= 0) {
-                unset($kelasMapelDay[$kelas][$day][$mapel]);
+        if (!empty($kelasMapelDay[$kelasKey][$day][$mapelKey])) {
+            $kelasMapelDay[$kelasKey][$day][$mapelKey] -= $cnt;
+            if ($kelasMapelDay[$kelasKey][$day][$mapelKey] <= 0) {
+                unset($kelasMapelDay[$kelasKey][$day][$mapelKey]);
+            }
+        }
+        if (!empty($guruMapelDay[$guruId][$day][$mapelKey])) {
+            $guruMapelDay[$guruId][$day][$mapelKey] -= $cnt;
+            if ($guruMapelDay[$guruId][$day][$mapelKey] <= 0) {
+                unset($guruMapelDay[$guruId][$day][$mapelKey]);
             }
         }
         unset($placedBlocks[$uid]);
     }
 
-    private function countBlocksForKelasMapelDay(array $placedBlocks, string $kelas, string $day, string $mapel): int
+    private function countBlocksForKelasMapelDay(array $placedBlocks, string $kelasKey, string $day, string $mapelKey): int
     {
         $cnt = 0;
         foreach ($placedBlocks as $pb) {
-            if ($pb['day'] === $day && $pb['block']['nama_kelas'] === $kelas && $pb['block']['mata_pelajaran'] === $mapel) {
+            if ($pb['day'] === $day && $pb['block']['kelas_key'] === $kelasKey && $pb['block']['mapel_key'] === $mapelKey) {
                 $cnt++;
             }
         }

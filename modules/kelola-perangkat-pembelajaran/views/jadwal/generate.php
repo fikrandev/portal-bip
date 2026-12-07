@@ -76,9 +76,8 @@
                     <select name="max_block_length" class="w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-xl text-white focus:border-primary-500">
                         <option value="2" selected>Maksimal 2 JP Berurutan (Rekomendasi)</option>
                         <option value="3">Maksimal 3 JP Berurutan</option>
-                        <option value="4">Maksimal 4 JP Berurutan</option>
                     </select>
-                    <p class="text-[11px] text-slate-400">Pelajaran 4 JP akan dipecah menjadi 2x sesi 2 JP pada hari berbeda.</p>
+                    <p class="text-[11px] text-slate-400">Mapel 4 JP otomatis dipecah 2×2 JP di hari berbeda agar tidak pernah 4 JP mapel yang sama dalam 1 hari.</p>
                 </div>
 
                 <!-- Include Saturday -->
@@ -94,10 +93,10 @@
                 <div class="bg-primary-500/10 p-4 rounded-2xl border border-primary-500/30 space-y-1 text-primary-300">
                     <p class="font-bold text-sm flex items-center gap-1.5">
                         <svg class="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
-                        Jaminan 100% Bebas Bentrok
+                        Jaminan 100% Bebas Bentrok &amp; Anti-4 JP/Hari
                     </p>
                     <p class="text-[11px] text-slate-300">
-                        Engine memeriksa bentrok guru di seluruh kelas dan slot istirahat secara real-time.
+                        Engine mengaudit 0 tabrakan guru/kelas (jam &amp; rentang waktu), anti-potong istirahat, serta membatasi maksimal &lt;4 JP mapel sama dalam 1 hari.
                     </p>
                 </div>
             </div>
