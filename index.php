@@ -235,6 +235,9 @@ spl_autoload_register(static function (string $class): void {
         'PersuratanController'      => '/modules/persuratan/controllers/PersuratanController.php',
         'PenggajianController'      => '/modules/penggajian/controllers/PenggajianController.php',
         'PenggajianModel'           => '/modules/penggajian/models/PenggajianModel.php',
+        'PembayaranSiswaController' => '/modules/pembayaran-siswa/controllers/PembayaranSiswaController.php',
+        'PembayaranSiswaModel'      => '/modules/pembayaran-siswa/models/PembayaranSiswaModel.php',
+        'PembayaranWaService'       => '/modules/pembayaran-siswa/services/PembayaranWaService.php',
         'PusatNotifikasiController' => '/modules/pusat-notifikasi/controllers/PusatNotifikasiController.php',
         'PusatNotifikasiModel'      => '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php',
         'WebPushService'            => '/core/WebPushService.php',
@@ -848,6 +851,26 @@ $router->get('/penggajian/api/pegawai-komponen/{id}', [PenggajianController::cla
 $router->post('/penggajian/referensi/pegawai/store', [PenggajianController::class, 'storePegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
 $router->post('/penggajian/referensi/pegawai/reset', [PenggajianController::class, 'resetPegawaiKomponen'], [Middleware::permissionRequired('penggajian.update')]);
 $router->post('/penggajian/referensi/apply-default', [PenggajianController::class, 'applyDefaultBulk'], [Middleware::permissionRequired('penggajian.update')]);
+
+// -- Modul Pembayaran Siswa (Group Keuangan) --
+$router->get('/pembayaran-siswa', [PembayaranSiswaController::class, 'index'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/template-broadcast', [PembayaranSiswaController::class, 'downloadTemplateBroadcast'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create'])]);
+$router->get('/pembayaran-siswa/template-master', [PembayaranSiswaController::class, 'downloadTemplateMaster'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create'])]);
+$router->post('/pembayaran-siswa/broadcast/import', [PembayaranSiswaController::class, 'importBroadcast'], [Middleware::permissionRequired(['pembayaran_siswa.create', 'pembayaran_siswa.update'])]);
+$router->post('/pembayaran-siswa/broadcast/template', [PembayaranSiswaController::class, 'saveTemplate'], [Middleware::permissionRequired(['pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->post('/pembayaran-siswa/broadcast/delete', [PembayaranSiswaController::class, 'deleteBatch'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
+$router->post('/pembayaran-siswa/api/item-phone', [PembayaranSiswaController::class, 'updateItemPhone'], [Middleware::permissionRequired(['pembayaran_siswa.update', 'pembayaran_siswa.create'])]);
+$router->post('/pembayaran-siswa/api/send-item', [PembayaranSiswaController::class, 'apiSendItem'], [Middleware::permissionRequired(['pembayaran_siswa.broadcast', 'pembayaran_siswa.update'])]);
+$router->post('/pembayaran-siswa/master/import', [PembayaranSiswaController::class, 'importMaster'], [Middleware::permissionRequired(['pembayaran_siswa.create', 'pembayaran_siswa.update'])]);
+$router->post('/pembayaran-siswa/master/store', [PembayaranSiswaController::class, 'saveMasterSingle'], [Middleware::permissionRequired(['pembayaran_siswa.create', 'pembayaran_siswa.update'])]);
+$router->post('/pembayaran-siswa/master/delete', [PembayaranSiswaController::class, 'deleteMaster'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
+$router->post('/pembayaran-siswa/wa/settings', [PembayaranSiswaController::class, 'saveWaSettings'], [Middleware::permissionRequired('pembayaran_siswa.update')]);
+$router->get('/pembayaran-siswa/wa/api/status', [PembayaranSiswaController::class, 'apiWaStatus'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/wa/api/qr', [PembayaranSiswaController::class, 'apiWaQr'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.update'])]);
+$router->post('/pembayaran-siswa/wa/api/start', [PembayaranSiswaController::class, 'apiWaStart'], [Middleware::permissionRequired('pembayaran_siswa.update')]);
+$router->post('/pembayaran-siswa/wa/api/logout', [PembayaranSiswaController::class, 'apiWaLogout'], [Middleware::permissionRequired('pembayaran_siswa.update')]);
+$router->post('/pembayaran-siswa/wa/api/test', [PembayaranSiswaController::class, 'apiWaTestSend'], [Middleware::permissionRequired(['pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->post('/pembayaran-siswa/wa/logs/clear', [PembayaranSiswaController::class, 'clearWaLogs'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);

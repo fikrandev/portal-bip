@@ -38,6 +38,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Pembayaran Siswa (Group Keuangan) otomatis terdaftar & cache RBAC session ter-refresh
+        if (empty($_SESSION['_pembayaran_siswa_bootstrapped_v1'])) {
+            $pembayaranModelFile = MODULES_PATH . '/pembayaran-siswa/models/PembayaranSiswaModel.php';
+            if (is_file($pembayaranModelFile)) {
+                require_once $pembayaranModelFile;
+                PembayaranSiswaModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_pembayaran_siswa_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Pastikan modul Kelola Izin Pegawai otomatis diperbarui namanya & permission aktif
         if (empty($_SESSION['_izin_pegawai_bootstrapped_v1'])) {
             $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
