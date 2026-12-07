@@ -2183,6 +2183,145 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
         </div>
     </div>
 
+    <!-- ═════════════════════════════════════════════════════════════════════
+         PANEL 7: PENGAJUAN PERBAIKAN ABSEN (DARI PORTAL GURU MOBILE)
+         ═════════════════════════════════════════════════════════════════════ -->
+    <div id="absen-panel-perbaikan" class="absen-tab-panel space-y-5 <?= $activeTab === 'perbaikan' ? '' : 'hidden' ?>">
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h3 class="text-base font-extrabold text-slate-900">🛠️ Pengajuan Perbaikan Absen (Portal Guru Mobile)</h3>
+                        <?php if (!empty($pendingPerbaikanCount)): ?>
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-rose-600 text-white">
+                                <?= (int)$pendingPerbaikanCount ?> Menunggu
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Saat Anda klik <strong>Approve</strong>, data absensi pegawai langsung diperbarui otomatis dan notifikasi persetujuan langsung masuk ke Portal Guru Mobile.
+                    </p>
+                </div>
+                <form method="GET" action="<?= url('kelola-absen-pegawai') ?>" class="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="tab" value="perbaikan">
+                    <select name="p_status" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                        <option value="">Semua Status</option>
+                        <option value="pending" <?= ($perbaikanFilterStatus ?? '') === 'pending' ? 'selected' : '' ?>>⏳ Menunggu Approval</option>
+                        <option value="approved" <?= ($perbaikanFilterStatus ?? '') === 'approved' ? 'selected' : '' ?>>✓ Disetujui</option>
+                        <option value="rejected" <?= ($perbaikanFilterStatus ?? '') === 'rejected' ? 'selected' : '' ?>>✕ Ditolak</option>
+                    </select>
+                    <input type="text" name="p_search" value="<?= e($_GET['p_search'] ?? '') ?>" placeholder="Cari nama pegawai / alasan..."
+                           class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-48">
+                    <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer">
+                        Filter
+                    </button>
+                </form>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-500 font-bold uppercase text-[10.5px] border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-4">Pegawai &amp; Unit</th>
+                            <th class="py-3 px-3">Tanggal &amp; Jenis</th>
+                            <th class="py-3 px-3">Sebelumnya &rarr; Usulan</th>
+                            <th class="py-3 px-3">Alasan &amp; Bukti</th>
+                            <th class="py-3 px-3 text-center">Status</th>
+                            <th class="py-3 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <?php if (empty($perbaikanList)): ?>
+                            <tr>
+                                <td colspan="6" class="py-12 text-center text-slate-400">
+                                    Belum ada pengajuan perbaikan absen dari Portal Guru Mobile.
+                                </td>
+                            </tr>
+                        <?php else: foreach ($perbaikanList as $pr):
+                            $prId = (int)$pr['id'];
+                            $prStatus = (string)($pr['status'] ?? 'pending');
+                            $lama = $pr['data_lama'] ?? [];
+                            $lStat = $lama['status'] ?? ($pr['log_status_sekarang'] ?? 'Belum Absen');
+                            $lIn   = !empty($lama['jam_masuk']) ? substr((string)$lama['jam_masuk'], 0, 5) : '-';
+                            $lOut  = !empty($lama['jam_pulang']) ? substr((string)$lama['jam_pulang'], 0, 5) : '-';
+                        ?>
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-3.5 px-4">
+                                    <div class="font-extrabold text-slate-900"><?= e($pr['nama_lengkap']) ?></div>
+                                    <div class="text-[10.5px] text-slate-500">
+                                        <?= e($pr['unit_tugas'] ?: '-') ?> &bull; <?= e($pr['jabatan'] ?: '-') ?>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3 whitespace-nowrap">
+                                    <div class="font-bold text-slate-900"><?= e($pr['tanggal_indo']) ?></div>
+                                    <div class="text-[10.5px] font-semibold text-primary-700"><?= e($pr['jenis_label']) ?></div>
+                                    <div class="text-[10px] text-slate-400">Diajukan: <?= date('d/m H:i', strtotime((string)$pr['created_at'])) ?></div>
+                                </td>
+                                <td class="py-3.5 px-3">
+                                    <div class="text-[10.5px] text-slate-500">
+                                        Lama: <strong><?= e($lStat) ?></strong> (M: <?= e($lIn) ?> | P: <?= e($lOut) ?>)
+                                    </div>
+                                    <div class="text-[11px] font-bold text-emerald-700 mt-0.5">
+                                        Usulan: <?= e($pr['status_usulan']) ?>
+                                        <?php if (!empty($pr['jam_masuk_usulan'])): ?> &bull; M: <?= e(substr((string)$pr['jam_masuk_usulan'], 0, 5)) ?><?php endif; ?>
+                                        <?php if (!empty($pr['jam_pulang_usulan'])): ?> &bull; P: <?= e(substr((string)$pr['jam_pulang_usulan'], 0, 5)) ?><?php endif; ?>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3 max-w-xs">
+                                    <div class="text-slate-700 leading-snug"><?= e($pr['alasan']) ?></div>
+                                    <?php if (!empty($pr['bukti_file'])): ?>
+                                        <a href="<?= url(ltrim((string)$pr['bukti_file'], '/')) ?>" target="_blank" class="inline-block mt-1 text-[10.5px] font-bold text-sky-600 hover:underline">
+                                            📎 Lihat Lampiran Bukti
+                                        </a>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-3 text-center whitespace-nowrap">
+                                    <?php if ($prStatus === 'approved'): ?>
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ Disetujui</span>
+                                        <div class="text-[10px] text-slate-400 mt-0.5"><?= e($pr['reviewed_by_name'] ?: '-') ?></div>
+                                    <?php elseif ($prStatus === 'rejected'): ?>
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">✕ Ditolak</span>
+                                        <div class="text-[10px] text-slate-400 mt-0.5"><?= e($pr['reviewed_by_name'] ?: '-') ?></div>
+                                    <?php else: ?>
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">⏳ Menunggu</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                                    <?php if ($prStatus === 'pending'): ?>
+                                        <div class="flex items-center justify-end gap-1.5">
+                                            <form method="POST" action="<?= url('kelola-absen-pegawai/perbaikan/review') ?>" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="id" value="<?= $prId ?>">
+                                                <input type="hidden" name="decision" value="approved">
+                                                <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] cursor-pointer shadow-xs">
+                                                    ✓ Approve
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="<?= url('kelola-absen-pegawai/perbaikan/review') ?>" class="inline"
+                                                  onsubmit="var r = prompt('Alasan penolakan (opsional):'); if(r===null) return false; this.querySelector('input[name=catatan_admin]').value = r;">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="id" value="<?= $prId ?>">
+                                                <input type="hidden" name="decision" value="rejected">
+                                                <input type="hidden" name="catatan_admin" value="">
+                                                <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold text-[11px] cursor-pointer">
+                                                    ✕ Tolak
+                                                </button>
+                                            </form>
+                                        </div>
+                                    <?php else: ?>
+                                        <span class="text-[10.5px] text-slate-400 italic">
+                                            <?= !empty($pr['catatan_admin']) ? e($pr['catatan_admin']) : 'Selesai' ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
 </div>
 
 <!-- ═════════════════════════════════════════════════════════════════════════

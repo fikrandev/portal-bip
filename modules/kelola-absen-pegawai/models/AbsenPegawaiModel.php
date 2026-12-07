@@ -32,7 +32,7 @@ class AbsenPegawaiModel
         }
         self::$initialized = true;
 
-        $stampFile = BASE_PATH . '/storage/logs/.schema_absen_pegawai_v11.stamp';
+        $stampFile = BASE_PATH . '/storage/logs/.schema_absen_pegawai_v12.stamp';
         if (file_exists($stampFile)) {
             return;
         }
@@ -155,6 +155,32 @@ class AbsenPegawaiModel
                 `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 UNIQUE KEY `uniq_unit_pegawai` (`unit_tugas`, `pegawai_id`),
                 INDEX `idx_unit_urut` (`unit_tugas`, `nomor_urut`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+
+        // 3c. Tabel Pengajuan Perbaikan Absen (dari Portal Guru Mobile -> Approval Dashboard)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `absen_pegawai_perbaikan` (
+                `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                `pegawai_id` INT NOT NULL,
+                `user_id` INT NULL DEFAULT NULL,
+                `tanggal` DATE NOT NULL,
+                `jenis_perbaikan` ENUM('absen_masuk', 'absen_pulang', 'masuk_dan_pulang', 'ubah_status') NOT NULL DEFAULT 'masuk_dan_pulang',
+                `status_usulan` ENUM('Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Dinas Luar') NOT NULL DEFAULT 'Hadir',
+                `jam_masuk_usulan` TIME NULL DEFAULT NULL,
+                `jam_pulang_usulan` TIME NULL DEFAULT NULL,
+                `alasan` TEXT NOT NULL,
+                `bukti_file` VARCHAR(255) NULL DEFAULT NULL,
+                `data_lama_json` TEXT NULL DEFAULT NULL,
+                `status` ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+                `catatan_admin` VARCHAR(255) NULL DEFAULT NULL,
+                `reviewed_by` INT NULL DEFAULT NULL,
+                `reviewed_by_name` VARCHAR(120) NULL DEFAULT NULL,
+                `reviewed_at` DATETIME NULL DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX `idx_app_status` (`status`, `created_at`),
+                INDEX `idx_app_pegawai_tgl` (`pegawai_id`, `tanggal`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
         ");
 
@@ -3695,6 +3721,510 @@ class AbsenPegawaiModel
             }
             throw $e;
         }
+    }
+
+    // =========================================================================
+    // PENGAJUAN PERBAIKAN ABSEN (PORTAL GURU MOBILE -> APPROVE DASHBOARD)
+    // =========================================================================
+
+    public static function getJenisPerbaikanLabel(string $jenis): string
+    {
+        return match ($jenis) {
+            'absen_masuk'      => 'Perbaikan Jam Masuk',
+            'absen_pulang'     => 'Perbaikan Jam Pulang',
+            'masuk_dan_pulang' => 'Perbaikan Masuk & Pulang',
+            'ubah_status'      => 'Ubah Status Kehadiran',
+            default            => 'Perbaikan Absen',
+        };
+    }
+
+    public static function formatTanggalIndoSingkat(?string $tanggal): string
+    {
+        if (!$tanggal) return '-';
+        $ts = strtotime($tanggal);
+        if ($ts === false) return $tanggal;
+        $bulan = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun',
+            7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        return date('d', $ts) . ' ' . ($bulan[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y', $ts);
+    }
+
+    /**
+     * Ambil catatan presensi pegawai pada tanggal tertentu (untuk preview di form mobile)
+     */
+    public static function getLogByPegawaiAndDate(int $pegawaiId, string $tanggal): ?array
+    {
+        self::init();
+        if ($pegawaiId <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            return null;
+        }
+        $row = self::db()->find(
+            "SELECT id, pegawai_id, tanggal, jam_masuk, jam_pulang, status, keterangan
+             FROM `absen_pegawai_log`
+             WHERE pegawai_id = ? AND tanggal = ?
+             LIMIT 1",
+            [$pegawaiId, $tanggal]
+        );
+        return $row ?: null;
+    }
+
+    /**
+     * Ajukan perbaikan absen dari Portal Guru Mobile
+     */
+    public static function submitPerbaikanAbsen(
+        int $pegawaiId,
+        ?int $userId,
+        array $data,
+        ?array $buktiFile = null
+    ): array {
+        self::init();
+
+        if ($pegawaiId <= 0) {
+            throw new InvalidArgumentException('Identitas pegawai tidak ditemukan.');
+        }
+
+        $tanggal = trim((string)($data['tanggal'] ?? ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            throw new InvalidArgumentException('Tanggal absen tidak valid.');
+        }
+        if ($tanggal > date('Y-m-d')) {
+            throw new InvalidArgumentException('Tanggal perbaikan absen tidak boleh melebihi hari ini.');
+        }
+
+        $jenis = trim((string)($data['jenis_perbaikan'] ?? 'masuk_dan_pulang'));
+        if (!in_array($jenis, ['absen_masuk', 'absen_pulang', 'masuk_dan_pulang', 'ubah_status'], true)) {
+            $jenis = 'masuk_dan_pulang';
+        }
+
+        $statusUsulan = trim((string)($data['status_usulan'] ?? 'Hadir'));
+        $validStatuses = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Dinas Luar'];
+        if (!in_array($statusUsulan, $validStatuses, true)) {
+            $statusUsulan = 'Hadir';
+        }
+        if ($jenis !== 'ubah_status' && in_array($statusUsulan, ['Izin', 'Sakit', 'Cuti'], true)) {
+            $statusUsulan = 'Hadir';
+        }
+
+        $jamMasukRaw  = trim((string)($data['jam_masuk_usulan'] ?? ''));
+        $jamPulangRaw = trim((string)($data['jam_pulang_usulan'] ?? ''));
+        $jamMasuk  = $jamMasukRaw !== '' ? self::normalizeTimeStr($jamMasukRaw, '07:15:00') : null;
+        $jamPulang = $jamPulangRaw !== '' ? self::normalizeTimeStr($jamPulangRaw, '15:00:00') : null;
+
+        if ($jenis === 'absen_masuk' && !$jamMasuk) {
+            throw new InvalidArgumentException('Jam masuk usulan wajib diisi.');
+        }
+        if ($jenis === 'absen_pulang' && !$jamPulang) {
+            throw new InvalidArgumentException('Jam pulang usulan wajib diisi.');
+        }
+        if ($jenis === 'masuk_dan_pulang' && (!$jamMasuk || !$jamPulang)) {
+            throw new InvalidArgumentException('Jam masuk dan jam pulang usulan wajib diisi.');
+        }
+        if ($jenis === 'ubah_status' && in_array($statusUsulan, ['Izin', 'Sakit', 'Cuti'], true)) {
+            $jamMasuk = null;
+            $jamPulang = null;
+        }
+
+        $alasan = trim((string)($data['alasan'] ?? ''));
+        if (mb_strlen($alasan) < 5) {
+            throw new InvalidArgumentException('Mohon jelaskan alasan perbaikan absen minimal 5 karakter.');
+        }
+
+        // Cegah duplikasi pengajuan pending di tanggal yang sama
+        $dup = self::db()->find(
+            "SELECT id FROM `absen_pegawai_perbaikan`
+             WHERE pegawai_id = ? AND tanggal = ? AND status = 'pending'
+             LIMIT 1",
+            [$pegawaiId, $tanggal]
+        );
+        if ($dup) {
+            throw new InvalidArgumentException('Anda masih memiliki pengajuan perbaikan absen yang menunggu persetujuan untuk tanggal ' . self::formatTanggalIndoSingkat($tanggal) . '.');
+        }
+
+        // Upload bukti foto opsional
+        $buktiPath = null;
+        if (is_array($buktiFile) && !empty($buktiFile['tmp_name']) && (int)($buktiFile['error'] ?? 1) === UPLOAD_ERR_OK) {
+            $ext = strtolower(pathinfo((string)$buktiFile['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
+                throw new InvalidArgumentException('Format bukti pendukung harus JPG, PNG, WEBP, atau PDF.');
+            }
+            if ((int)($buktiFile['size'] ?? 0) > 5 * 1024 * 1024) {
+                throw new InvalidArgumentException('Ukuran file bukti maksimal 5 MB.');
+            }
+            $dir = BASE_PATH . '/public/uploads/perbaikan_absen/';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            $fname = 'perbaikan_' . $pegawaiId . '_' . date('Ymd_His') . '_' . mt_rand(100, 999) . '.' . $ext;
+            if (move_uploaded_file($buktiFile['tmp_name'], $dir . $fname)) {
+                $buktiPath = '/public/uploads/perbaikan_absen/' . $fname;
+            }
+        }
+
+        // Resolve user_id jika kosong
+        if (!$userId || $userId <= 0) {
+            $uRow = self::db()->find("SELECT id FROM `users` WHERE pegawai_id = ? AND is_active = 1 LIMIT 1", [$pegawaiId]);
+            $userId = $uRow ? (int)$uRow['id'] : null;
+        }
+
+        // Snapshot absen lama pada tanggal tsb
+        $existingLog = self::getLogByPegawaiAndDate($pegawaiId, $tanggal);
+        $dataLamaJson = $existingLog ? json_encode([
+            'status'     => $existingLog['status'] ?? null,
+            'jam_masuk'  => $existingLog['jam_masuk'] ?? null,
+            'jam_pulang' => $existingLog['jam_pulang'] ?? null,
+            'keterangan' => $existingLog['keterangan'] ?? null,
+        ], JSON_UNESCAPED_UNICODE) : null;
+
+        $newId = (int)self::db()->insert('absen_pegawai_perbaikan', [
+            'pegawai_id'        => $pegawaiId,
+            'user_id'           => $userId,
+            'tanggal'           => $tanggal,
+            'jenis_perbaikan'   => $jenis,
+            'status_usulan'     => $statusUsulan,
+            'jam_masuk_usulan'  => $jamMasuk,
+            'jam_pulang_usulan' => $jamPulang,
+            'alasan'            => $alasan,
+            'bukti_file'        => $buktiPath,
+            'data_lama_json'    => $dataLamaJson,
+            'status'            => 'pending',
+        ]);
+
+        // Kirim notifikasi ke Admin / Approver Absen Pegawai agar langsung tahu ada pengajuan baru di Dashboard
+        try {
+            $peg = self::db()->find("SELECT nama, gelar, unit_tugas FROM `pegawai` WHERE id = ? LIMIT 1", [$pegawaiId]);
+            $pegNama = trim(($peg['nama'] ?? 'Pegawai') . (!empty($peg['gelar']) ? ', ' . $peg['gelar'] : ''));
+            $pegUnit = trim((string)($peg['unit_tugas'] ?? ''));
+
+            $approverRows = self::db()->findAll("
+                SELECT DISTINCT u.id, u.allowed_jenjang
+                FROM `users` u
+                JOIN `user_roles` ur ON ur.user_id = u.id
+                JOIN `role_permissions` rp ON rp.role_id = ur.role_id
+                JOIN `permissions` p ON p.id = rp.permission_id
+                WHERE u.is_active = 1
+                  AND p.slug IN ('absen_pegawai.approve', 'absen_pegawai.update')
+                  AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
+            ");
+
+            $targetApproverUserIds = [];
+            foreach ($approverRows as $ar) {
+                $allowed = trim((string)($ar['allowed_jenjang'] ?? ''));
+                if ($allowed !== '' && strtoupper($allowed) !== 'ALL' && $pegUnit !== '') {
+                    if (stripos($allowed, $pegUnit) === false && stripos($pegUnit, $allowed) === false) {
+                        continue;
+                    }
+                }
+                $uid = (int)$ar['id'];
+                if ($uid > 0 && $uid !== (int)$userId) {
+                    $targetApproverUserIds[] = $uid;
+                }
+            }
+
+            if (!empty($targetApproverUserIds) && is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $tglLabel = self::formatTanggalIndoSingkat($tanggal);
+                $jenisLabel = self::getJenisPerbaikanLabel($jenis);
+                PusatNotifikasiModel::sendPersonalNotification($targetApproverUserIds, [], [
+                    'judul'           => '📝 Pengajuan Perbaikan Absen Baru',
+                    'pesan'           => "{$pegNama}" . ($pegUnit ? " ({$pegUnit})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
+                    'link_url'        => 'dashboard',
+                    'link_label'      => 'Review di Dashboard',
+                    'prioritas'       => 'warning',
+                    'topic'           => 'perbaikan_absen_baru',
+                    'created_by'      => $userId,
+                    'created_by_name' => $pegNama,
+                ]);
+            }
+        } catch (Throwable $e) {
+            error_log('submitPerbaikanAbsen notify approver error: ' . $e->getMessage());
+        }
+
+        return [
+            'id'      => $newId,
+            'tanggal' => $tanggal,
+            'status'  => 'pending',
+        ];
+    }
+
+    /**
+     * Riwayat pengajuan perbaikan absen milik 1 pegawai (Portal Guru Mobile)
+     */
+    public static function getPerbaikanByPegawai(int $pegawaiId, int $limit = 30): array
+    {
+        self::init();
+        if ($pegawaiId <= 0) return [];
+        $rows = self::db()->findAll("
+            SELECT *
+            FROM `absen_pegawai_perbaikan`
+            WHERE pegawai_id = ?
+            ORDER BY id DESC
+            LIMIT {$limit}
+        ", [$pegawaiId]);
+
+        foreach ($rows as &$r) {
+            $r['jenis_label'] = self::getJenisPerbaikanLabel((string)$r['jenis_perbaikan']);
+            $r['tanggal_indo'] = self::formatTanggalIndoSingkat((string)$r['tanggal']);
+            $r['data_lama'] = !empty($r['data_lama_json']) ? (json_decode((string)$r['data_lama_json'], true) ?: []) : [];
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /**
+     * Daftar pengajuan perbaikan absen untuk Dashboard & Tab Perbaikan di Kelola Absen Pegawai
+     */
+    public static function getPerbaikanList(array $filters = [], int $limit = 100): array
+    {
+        self::init();
+        $where = ['1=1'];
+        $params = [];
+
+        $status = trim((string)($filters['status'] ?? ''));
+        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+            $where[] = 'pr.status = ?';
+            $params[] = $status;
+        }
+
+        $reqUnit = trim((string)($filters['unit_tugas'] ?? ''));
+        $unitSql = self::getUnitFilterSql('p.unit_tugas', $params, $reqUnit !== '' ? $reqUnit : null);
+        if ($unitSql !== '') {
+            $where[] = $unitSql;
+        }
+
+        $search = trim((string)($filters['search'] ?? ''));
+        if ($search !== '') {
+            $term = '%' . $search . '%';
+            $where[] = '(p.nama LIKE ? OR p.niy LIKE ? OR p.unit_tugas LIKE ? OR pr.alasan LIKE ?)';
+            $params = array_merge($params, [$term, $term, $term, $term]);
+        }
+
+        $rows = self::db()->findAll("
+            SELECT pr.*,
+                   p.nama AS nama_pegawai,
+                   p.gelar,
+                   p.niy,
+                   p.unit_tugas,
+                   p.jabatan,
+                   p.foto,
+                   al.status AS log_status_sekarang,
+                   al.jam_masuk AS log_jam_masuk_sekarang,
+                   al.jam_pulang AS log_jam_pulang_sekarang
+            FROM `absen_pegawai_perbaikan` pr
+            INNER JOIN `pegawai` p ON p.id = pr.pegawai_id
+            LEFT JOIN `absen_pegawai_log` al ON al.pegawai_id = pr.pegawai_id AND al.tanggal = pr.tanggal
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY CASE WHEN pr.status = 'pending' THEN 0 ELSE 1 END ASC, pr.id DESC
+            LIMIT {$limit}
+        ", $params);
+
+        foreach ($rows as &$r) {
+            $r['nama_lengkap'] = trim(($r['nama_pegawai'] ?? '-') . (!empty($r['gelar']) ? ', ' . $r['gelar'] : ''));
+            $r['jenis_label']  = self::getJenisPerbaikanLabel((string)$r['jenis_perbaikan']);
+            $r['tanggal_indo'] = self::formatTanggalIndoSingkat((string)$r['tanggal']);
+            $r['data_lama']    = !empty($r['data_lama_json']) ? (json_decode((string)$r['data_lama_json'], true) ?: []) : [];
+        }
+        unset($r);
+        return $rows;
+    }
+
+    public static function countPendingPerbaikan(?string $requestedUnit = null): int
+    {
+        self::init();
+        $where = ["pr.status = 'pending'"];
+        $params = [];
+        $unitSql = self::getUnitFilterSql('p.unit_tugas', $params, $requestedUnit);
+        if ($unitSql !== '') {
+            $where[] = $unitSql;
+        }
+        $row = self::db()->find("
+            SELECT COUNT(*) AS c
+            FROM `absen_pegawai_perbaikan` pr
+            INNER JOIN `pegawai` p ON p.id = pr.pegawai_id
+            WHERE " . implode(' AND ', $where),
+            $params
+        );
+        return (int)($row['c'] ?? 0);
+    }
+
+    /**
+     * Ambil pengajuan perbaikan absen pending untuk banner notifikasi di Dashboard Utama
+     */
+    public static function getPendingPerbaikanForDashboard(int $limit = 12): array
+    {
+        return self::getPerbaikanList(['status' => 'pending'], $limit);
+    }
+
+    /**
+     * Proses Approve / Tolak Pengajuan Perbaikan Absen:
+     * - Jika Approved: otomatis memperbarui data absensi di `absen_pegawai_log`
+     * - Otomatis mengirim notifikasi real-time ke Portal Guru Mobile pemohon
+     */
+    public static function reviewPerbaikanAbsen(
+        int $id,
+        string $decision,
+        ?string $catatanAdmin = null,
+        ?int $reviewerId = null,
+        ?string $reviewerName = null
+    ): array {
+        self::init();
+        $decision = strtolower(trim($decision));
+        if (!in_array($decision, ['approved', 'rejected'], true)) {
+            throw new InvalidArgumentException('Keputusan review tidak valid.');
+        }
+
+        $row = self::db()->find("
+            SELECT pr.*, p.nama AS nama_pegawai, p.gelar, p.email AS pegawai_email, p.unit_tugas
+            FROM `absen_pegawai_perbaikan` pr
+            INNER JOIN `pegawai` p ON p.id = pr.pegawai_id
+            WHERE pr.id = ?
+            LIMIT 1
+        ", [$id]);
+
+        if (!$row) {
+            throw new RuntimeException('Data pengajuan perbaikan absen tidak ditemukan.');
+        }
+        if (($row['status'] ?? '') !== 'pending') {
+            throw new RuntimeException('Pengajuan ini sudah diproses sebelumnya (' . strtoupper((string)$row['status']) . ').');
+        }
+
+        // Validasi akses unit approver (jika bukan global)
+        $effUnit = self::getEffectiveUserUnit();
+        if ($effUnit && !empty($row['unit_tugas'])) {
+            $pegUnit = (string)$row['unit_tugas'];
+            if (stripos($pegUnit, $effUnit) === false && stripos($effUnit, $pegUnit) === false) {
+                throw new RuntimeException('Anda tidak memiliki kewenangan menyetujui pengajuan dari unit ' . $pegUnit . '.');
+            }
+        }
+
+        $reviewerName = trim((string)$reviewerName) ?: 'Admin / Pimpinan';
+        $catatanClean = trim((string)$catatanAdmin) ?: null;
+        $pegawaiId = (int)$row['pegawai_id'];
+        $tanggal = (string)$row['tanggal'];
+        $jenis = (string)$row['jenis_perbaikan'];
+
+        // Jika disetujui -> perbarui log presensi pegawai secara otomatis!
+        if ($decision === 'approved') {
+            $existingLog = self::getLogByPegawaiAndDate($pegawaiId, $tanggal);
+            $jamMasukFinal  = $existingLog['jam_masuk'] ?? null;
+            $jamPulangFinal = $existingLog['jam_pulang'] ?? null;
+            $statusFinal    = (string)($row['status_usulan'] ?: 'Hadir');
+
+            if ($jenis === 'absen_masuk') {
+                $jamMasukFinal = $row['jam_masuk_usulan'] ?: $jamMasukFinal ?: '07:15:00';
+                // Jika sebelumnya Alpha/kosong, jadikan Hadir (atau Terlambat sesuai batas jam)
+                $statusFinal = $row['status_usulan'] ?: 'Hadir';
+            } elseif ($jenis === 'absen_pulang') {
+                $jamPulangFinal = $row['jam_pulang_usulan'] ?: $jamPulangFinal ?: '15:00:00';
+                if (!empty($existingLog['status']) && in_array($existingLog['status'], ['Hadir', 'Terlambat', 'Dinas Luar'], true)) {
+                    $statusFinal = (string)$existingLog['status'];
+                }
+                if (empty($jamMasukFinal)) {
+                    $jamMasukFinal = '07:15:00';
+                }
+            } elseif ($jenis === 'masuk_dan_pulang') {
+                $jamMasukFinal  = $row['jam_masuk_usulan'] ?: '07:15:00';
+                $jamPulangFinal = $row['jam_pulang_usulan'] ?: '15:00:00';
+            } elseif ($jenis === 'ubah_status') {
+                $statusFinal = (string)($row['status_usulan'] ?: 'Hadir');
+                if (in_array($statusFinal, ['Izin', 'Sakit', 'Cuti'], true)) {
+                    $jamMasukFinal = null;
+                    $jamPulangFinal = null;
+                } else {
+                    if (!empty($row['jam_masuk_usulan'])) $jamMasukFinal = $row['jam_masuk_usulan'];
+                    if (!empty($row['jam_pulang_usulan'])) $jamPulangFinal = $row['jam_pulang_usulan'];
+                }
+            }
+
+            $ketBaru = 'Perbaikan absen disetujui (' . self::getJenisPerbaikanLabel($jenis) . '): ' . mb_substr((string)$row['alasan'], 0, 160);
+            self::updateLogPresensi([
+                'pegawai_id' => $pegawaiId,
+                'tanggal'    => $tanggal,
+                'status'     => $statusFinal,
+                'jam_masuk'  => $jamMasukFinal,
+                'jam_pulang' => $jamPulangFinal,
+                'keterangan' => $ketBaru,
+            ]);
+        }
+
+        // Update status pengajuan
+        self::db()->query("
+            UPDATE `absen_pegawai_perbaikan`
+            SET status = ?, catatan_admin = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW(), updated_at = NOW()
+            WHERE id = ?
+        ", [$decision, $catatanClean, $reviewerId, $reviewerName, $id]);
+
+        // Cari user_id target untuk notifikasi balik ke Portal Guru Mobile
+        $targetUserIds = [];
+        if (!empty($row['user_id'])) {
+            $targetUserIds[] = (int)$row['user_id'];
+        }
+        try {
+            $uMatches = self::db()->findAll(
+                "SELECT id FROM `users` WHERE is_active = 1 AND (pegawai_id = ?" . (!empty($row['pegawai_email']) ? " OR LOWER(email) = LOWER(?)" : "") . ")",
+                !empty($row['pegawai_email']) ? [$pegawaiId, $row['pegawai_email']] : [$pegawaiId]
+            );
+            foreach ($uMatches as $um) {
+                $uid = (int)$um['id'];
+                if ($uid > 0 && !in_array($uid, $targetUserIds, true)) {
+                    $targetUserIds[] = $uid;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
+        // Kirim Notifikasi Otomatis ke Portal Guru Mobile pemohon!
+        $notifSent = false;
+        try {
+            if ((!empty($targetUserIds) || $pegawaiId > 0) && is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $tglLabel = self::formatTanggalIndoSingkat($tanggal);
+                $jenisLabel = self::getJenisPerbaikanLabel($jenis);
+
+                if ($decision === 'approved') {
+                    $judulNotif = '✅ Pengajuan Perbaikan Absen Disetujui';
+                    $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) telah disetujui oleh {$reviewerName}. Data kehadiran Anda telah diperbarui secara otomatis.";
+                    if ($catatanClean) {
+                        $pesanNotif .= "\nCatatan: {$catatanClean}";
+                    }
+                    $prioNotif = 'success';
+                } else {
+                    $judulNotif = '❌ Pengajuan Perbaikan Absen Ditolak';
+                    $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) ditolak oleh {$reviewerName}.";
+                    if ($catatanClean) {
+                        $pesanNotif .= "\nAlasan: {$catatanClean}";
+                    }
+                    $prioNotif = 'warning';
+                }
+
+                $nRes = PusatNotifikasiModel::sendPersonalNotification($targetUserIds, [$pegawaiId], [
+                    'judul'           => $judulNotif,
+                    'pesan'           => $pesanNotif,
+                    'link_url'        => 'mobile/perbaikan-absen',
+                    'link_label'      => 'Lihat Status Perbaikan',
+                    'prioritas'       => $prioNotif,
+                    'topic'           => 'perbaikan_absen_' . $decision,
+                    'created_by'      => $reviewerId,
+                    'created_by_name' => $reviewerName,
+                ]);
+                $notifSent = !empty($nRes);
+            }
+        } catch (Throwable $e) {
+            error_log('reviewPerbaikanAbsen send notif error: ' . $e->getMessage());
+        }
+
+        $pegNama = trim(($row['nama_pegawai'] ?? 'Pegawai') . (!empty($row['gelar']) ? ', ' . $row['gelar'] : ''));
+        return [
+            'success'      => true,
+            'id'           => $id,
+            'decision'     => $decision,
+            'pegawai_nama' => $pegNama,
+            'tanggal'      => $tanggal,
+            'notif_sent'   => $notifSent,
+            'message'      => $decision === 'approved'
+                ? "Pengajuan perbaikan absen {$pegNama} tanggal " . self::formatTanggalIndoSingkat($tanggal) . " berhasil disetujui & notifikasi terkirim ke Portal Guru Mobile."
+                : "Pengajuan perbaikan absen {$pegNama} tanggal " . self::formatTanggalIndoSingkat($tanggal) . " ditolak & notifikasi terkirim ke Portal Guru Mobile.",
+        ];
     }
 }
 

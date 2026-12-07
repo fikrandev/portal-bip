@@ -74,6 +74,20 @@
         <!-- Injected dynamically by renderAttendancePageUI() based on state and device time -->
     </div>
 
+    <!-- 2b. Aksi Cepat Pengajuan Perbaikan Absen -->
+    <a href="<?= url('mobile/perbaikan-absen') ?>" class="flex items-center justify-between gap-3 bg-amber-50 hover:bg-amber-100/80 border border-amber-200/90 rounded-2xl px-4 py-3 press-bounce transition-colors">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 text-base shadow-xs">
+                🛠️
+            </div>
+            <div class="min-w-0">
+                <div class="text-xs font-extrabold text-amber-950 leading-tight">Ajukan Perbaikan Absen</div>
+                <div class="text-[10.5px] text-amber-800/90 truncate mt-0.5">Lupa absen masuk/pulang atau kendala GPS? Ajukan di sini.</div>
+            </div>
+        </div>
+        <i data-lucide="chevron-right" class="w-4 h-4 text-amber-700 shrink-0"></i>
+    </a>
+
     <!-- 3. Interactive Geolocation & Radius Status + Map -->
     <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3">
         <div class="flex items-center justify-between">

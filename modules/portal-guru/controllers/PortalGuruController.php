@@ -874,6 +874,86 @@ class PortalGuruController
     }
 
     /**
+     * Halaman Pengajuan Perbaikan Absen (Portal Guru Mobile)
+     */
+    public static function perbaikanAbsen(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: $teacher['user_id'] ?: 0);
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
+        $defaultTanggal = trim((string)($_GET['tanggal'] ?? date('Y-m-d')));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $defaultTanggal) || $defaultTanggal > date('Y-m-d')) {
+            $defaultTanggal = date('Y-m-d');
+        }
+
+        $defaultLog = AbsenPegawaiModel::getLogByPegawaiAndDate($pegawaiId, $defaultTanggal);
+        $records = AbsenPegawaiModel::getPerbaikanByPegawai($pegawaiId, 30);
+
+        self::render('perbaikan_absen', [
+            'pageTitle'      => 'Perbaikan Absen',
+            'activeTab'      => 'absen',
+            'teacher'        => $teacher,
+            'defaultTanggal' => $defaultTanggal,
+            'defaultLog'     => $defaultLog,
+            'records'        => $records,
+        ]);
+    }
+
+    /**
+     * API: Cek log absensi pegawai pada tanggal tertentu (untuk preview form Perbaikan Absen)
+     */
+    public static function apiAbsenByDate(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: $teacher['user_id'] ?: 0);
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        $tanggal = trim((string)($_GET['tanggal'] ?? date('Y-m-d')));
+        require_once MODULES_PATH . '/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
+        $log = AbsenPegawaiModel::getLogByPegawaiAndDate($pegawaiId, $tanggal);
+        echo json_encode(['success' => true, 'log' => $log], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
+     * API: Submit Pengajuan Perbaikan Absen dari Portal Guru Mobile
+     */
+    public static function submitPerbaikanAbsen(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: $teacher['user_id'] ?: 0);
+        $userId = (int)($teacher['user_id'] ?? Auth::id() ?? 0);
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once MODULES_PATH . '/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
+
+        try {
+            $res = AbsenPegawaiModel::submitPerbaikanAbsen(
+                $pegawaiId,
+                $userId > 0 ? $userId : null,
+                $_POST,
+                $_FILES['bukti_file'] ?? null
+            );
+            echo json_encode([
+                'success' => true,
+                'message' => 'Pengajuan perbaikan absen berhasil dikirim! Notifikasi telah masuk ke Dashboard untuk persetujuan.',
+                'data'    => $res,
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
      * Rekap Jurnal PIC & Monitoring KBM Guru
      */
     public static function rekapJurnal(): void

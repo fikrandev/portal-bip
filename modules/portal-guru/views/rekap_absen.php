@@ -21,9 +21,14 @@ $pEnd = $endDate ?? date('Y-m-d');
             <p class="text-[10px] text-slate-400 font-medium">Monitoring Kehadiran & Keterlambatan</p>
         </div>
     </div>
-    <a href="<?= url('mobile/absen') ?>" class="w-9 h-9 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center press-bounce" title="Buka Presensi GPS">
-        <i data-lucide="map-pin" class="w-4 h-4"></i>
-    </a>
+    <div class="flex items-center gap-1.5">
+        <a href="<?= url('mobile/perbaikan-absen') ?>" class="px-2.5 py-2 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 text-[10.5px] font-extrabold flex items-center gap-1 press-bounce" title="Ajukan Perbaikan Absen">
+            <span>🛠️</span><span>Perbaikan</span>
+        </a>
+        <a href="<?= url('mobile/absen') ?>" class="w-9 h-9 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center press-bounce" title="Buka Presensi GPS">
+            <i data-lucide="map-pin" class="w-4 h-4"></i>
+        </a>
+    </div>
 </div>
 
 <div class="p-4 space-y-4">

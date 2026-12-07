@@ -145,6 +145,14 @@ if ($hourNow < 11) {
                 </a>
             <?php endif; ?>
         </div>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+            <a href="<?= url('mobile/rekap-absen') ?>" class="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-[11px] font-bold text-slate-600 flex items-center justify-center gap-1.5 press-bounce">
+                <span>📊</span><span>Rekap Absen</span>
+            </a>
+            <a href="<?= url('mobile/perbaikan-absen') ?>" class="py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200/80 text-[11px] font-extrabold text-amber-800 flex items-center justify-center gap-1.5 press-bounce">
+                <span>🛠️</span><span>Perbaikan Absen</span>
+            </a>
+        </div>
     </div>
 
     <!-- 2. Ibadah Harian (Clean 4-Column Modular Cards) -->

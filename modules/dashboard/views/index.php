@@ -297,6 +297,158 @@ $isPersonalDash = class_exists('Auth') && Auth::isPersonalScope();
     <?php endif; ?>
 
 <?php else: ?>
+<?php if (!empty($pendingPerbaikanAbsen)): ?>
+<!-- Notifikasi Pengajuan Perbaikan Absen Masuk (1-Klik Approve -> Notif Otomatis ke Portal Guru Mobile) -->
+<div id="dash-perbaikan-absen-box" class="mb-8 rounded-3xl bg-white border-2 border-amber-300/90 shadow-md shadow-amber-500/10 overflow-hidden">
+    <div class="px-5 py-4 bg-gradient-to-r from-amber-50 via-orange-50/70 to-white border-b border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-sm shrink-0 text-lg animate-pulse">
+                🔔
+            </div>
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Pengajuan Perbaikan Absen Masuk</h3>
+                    <span id="dash-perbaikan-count-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-rose-600 text-white shadow-xs">
+                        <?= (int)($pendingPerbaikanTotal ?? count($pendingPerbaikanAbsen)) ?> Menunggu
+                    </span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">
+                    Klik <strong>Approve</strong> untuk langsung memperbarui data presensi &amp; mengirim notifikasi otomatis ke Portal Guru Mobile pegawai.
+                </p>
+            </div>
+        </div>
+        <a href="<?= url('kelola-absen-pegawai?tab=perbaikan') ?>"
+           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-xs font-bold shrink-0 self-start sm:self-center transition-colors">
+            <span>Semua Riwayat Perbaikan</span>
+            <span>&rarr;</span>
+        </a>
+    </div>
+
+    <div id="dash-perbaikan-feedback" class="hidden mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold"></div>
+
+    <div class="divide-y divide-slate-100" id="dash-perbaikan-list">
+        <?php foreach ($pendingPerbaikanAbsen as $pa):
+            $paId = (int)$pa['id'];
+            $lama = $pa['data_lama'] ?? [];
+            $lamaStatus = $lama['status'] ?? ($pa['log_status_sekarang'] ?? 'Belum Absen');
+            $lamaMasuk  = !empty($lama['jam_masuk']) ? substr((string)$lama['jam_masuk'], 0, 5) : (!empty($pa['log_jam_masuk_sekarang']) ? substr((string)$pa['log_jam_masuk_sekarang'], 0, 5) : '-');
+            $lamaPulang = !empty($lama['jam_pulang']) ? substr((string)$lama['jam_pulang'], 0, 5) : (!empty($pa['log_jam_pulang_sekarang']) ? substr((string)$pa['log_jam_pulang_sekarang'], 0, 5) : '-');
+        ?>
+            <div id="dash-perbaikan-item-<?= $paId ?>" class="p-4 sm:px-5 hover:bg-slate-50/70 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+                <div class="space-y-1.5 min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-extrabold text-sm text-slate-900"><?= e($pa['nama_lengkap']) ?></span>
+                        <?php if (!empty($pa['unit_tugas'])): ?>
+                            <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10.5px] font-bold"><?= e($pa['unit_tugas']) ?></span>
+                        <?php endif; ?>
+                        <span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10.5px] font-extrabold">
+                            📅 <?= e($pa['tanggal_indo']) ?> &bull; <?= e($pa['jenis_label']) ?>
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 text-[11.5px]">
+                        <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600">
+                            Sebelumnya: <strong><?= e($lamaStatus) ?></strong> (M: <?= e($lamaMasuk) ?> | P: <?= e($lamaPulang) ?>)
+                        </span>
+                        <span class="text-slate-400 font-bold">&rarr;</span>
+                        <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                            Usulan: <strong><?= e($pa['status_usulan']) ?></strong>
+                            <?php if (!empty($pa['jam_masuk_usulan'])): ?> &bull; Masuk <?= e(substr((string)$pa['jam_masuk_usulan'], 0, 5)) ?><?php endif; ?>
+                            <?php if (!empty($pa['jam_pulang_usulan'])): ?> &bull; Pulang <?= e(substr((string)$pa['jam_pulang_usulan'], 0, 5)) ?><?php endif; ?>
+                        </span>
+                    </div>
+
+                    <p class="text-xs text-slate-600">
+                        <strong class="text-slate-700">Alasan:</strong> <?= e($pa['alasan']) ?>
+                        <?php if (!empty($pa['bukti_file'])): ?>
+                            &bull; <a href="<?= url(ltrim((string)$pa['bukti_file'], '/')) ?>" target="_blank" class="text-sky-600 hover:underline font-bold">📎 Lihat Bukti</a>
+                        <?php endif; ?>
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" onclick="reviewPerbaikanFromDashboard(<?= $paId ?>, 'approved', this)"
+                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm shadow-emerald-600/20 cursor-pointer transition-all flex items-center gap-1.5">
+                        <span>✓</span><span>Approve</span>
+                    </button>
+                    <button type="button" onclick="reviewPerbaikanFromDashboard(<?= $paId ?>, 'rejected', this)"
+                            class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold cursor-pointer transition-all">
+                        ✕ Tolak
+                    </button>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+
+<script>
+async function reviewPerbaikanFromDashboard(id, decision, btnEl) {
+    var catatan = '';
+    if (decision === 'rejected') {
+        var inp = prompt('Masukkan alasan penolakan pengajuan perbaikan absen (opsional):');
+        if (inp === null) return;
+        catatan = inp.trim();
+    }
+    var rowEl = document.getElementById('dash-perbaikan-item-' + id);
+    var btns = rowEl ? rowEl.querySelectorAll('button') : [];
+    btns.forEach(function (b) { b.disabled = true; });
+    if (btnEl) btnEl.textContent = decision === 'approved' ? 'Menyetujui...' : 'Menolak...';
+
+    try {
+        var fd = new FormData();
+        fd.append('csrf_token', <?= json_encode(CSRF::token()) ?>);
+        fd.append('id', String(id));
+        fd.append('decision', decision);
+        fd.append('catatan_admin', catatan);
+        fd.append('ajax', '1');
+
+        var res = await fetch(<?= json_encode(url('kelola-absen-pegawai/perbaikan/review')) ?>, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        var json = await res.json();
+        var fb = document.getElementById('dash-perbaikan-feedback');
+        if (!json.success) {
+            if (fb) {
+                fb.className = 'mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200';
+                fb.textContent = '❌ ' + (json.message || 'Gagal memproses pengajuan.');
+            } else {
+                alert(json.message || 'Gagal memproses pengajuan.');
+            }
+            btns.forEach(function (b) { b.disabled = false; });
+            if (btnEl) btnEl.textContent = decision === 'approved' ? '✓ Approve' : '✕ Tolak';
+            return;
+        }
+
+        if (fb) {
+            fb.className = 'mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
+            fb.textContent = '✅ ' + (json.message || 'Pengajuan berhasil diproses.');
+        }
+
+        if (rowEl) {
+            rowEl.style.opacity = '0.35';
+            setTimeout(function () {
+                rowEl.remove();
+                var rem = document.querySelectorAll('#dash-perbaikan-list > div').length;
+                var badge = document.getElementById('dash-perbaikan-count-badge');
+                if (badge) badge.textContent = rem + ' Menunggu';
+                if (rem === 0) {
+                    var listEl = document.getElementById('dash-perbaikan-list');
+                    if (listEl) {
+                        listEl.innerHTML = '<div class="p-6 text-center text-xs font-bold text-emerald-700">✓ Semua pengajuan perbaikan absen sudah diproses!</div>';
+                    }
+                }
+            }, 350);
+        }
+    } catch (e) {
+        alert('Kesalahan jaringan: ' + e.message);
+        btns.forEach(function (b) { b.disabled = false; });
+        if (btnEl) btnEl.textContent = decision === 'approved' ? '✓ Approve' : '✕ Tolak';
+    }
+}
+</script>
+<?php endif; ?>
 <!-- Search Filter (Mobile) -->
 <div class="md:hidden mb-6">
     <div class="relative">

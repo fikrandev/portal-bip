@@ -115,7 +115,23 @@ class DashboardController
         $extraJs = '<script src="' . asset('js/dashboard.js') . '"></script>';
         
         $hideSidebar = !$isPersonalScope;
-        
+
+        // Ambil Notifikasi Pengajuan Perbaikan Absen yang menunggu persetujuan untuk Admin/Approver di Dashboard
+        $pendingPerbaikanAbsen = [];
+        $pendingPerbaikanTotal = 0;
+        if (!$isPersonalScope && (RBAC::can('absen_pegawai.approve') || RBAC::can('absen_pegawai.update'))) {
+            try {
+                $absenModelFile = MODULES_PATH . '/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
+                if (is_file($absenModelFile)) {
+                    require_once $absenModelFile;
+                    $pendingPerbaikanAbsen = AbsenPegawaiModel::getPendingPerbaikanForDashboard(12);
+                    $pendingPerbaikanTotal = AbsenPegawaiModel::countPendingPerbaikan();
+                }
+            } catch (\Throwable $e) {
+                error_log('Dashboard pending perbaikan absen error: ' . $e->getMessage());
+            }
+        }
+
         ob_start();
         include MODULES_PATH . '/dashboard/views/index.php';
         $content = ob_get_clean();

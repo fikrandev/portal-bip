@@ -35,7 +35,7 @@ class AbsenPegawaiController
         $isPersonalScope = class_exists('Auth') && Auth::isPersonalScope();
         $allowedTabs = $isPersonalScope
             ? ['dashboard', 'pegawai', 'rekap']
-            : ['dashboard', 'pegawai', 'rekap', 'unit', 'pengaturan', 'libur'];
+            : ['dashboard', 'pegawai', 'rekap', 'perbaikan', 'unit', 'pengaturan', 'libur'];
         if (!in_array($activeTab, $allowedTabs, true)) {
             $activeTab = 'dashboard';
         }
@@ -87,6 +87,15 @@ class AbsenPegawaiController
         $unitLokasiList = AbsenPegawaiModel::getAllUnitLokasi();
         $liburList = AbsenPegawaiModel::getLiburList($liburTahun);
         $urutanUnitMap = AbsenPegawaiModel::getUrutanUnitMap();
+        $perbaikanFilterStatus = trim((string)($_GET['p_status'] ?? ''));
+        $perbaikanList = !$isPersonalScope
+            ? AbsenPegawaiModel::getPerbaikanList([
+                'status'     => $perbaikanFilterStatus,
+                'unit_tugas' => $filters['unit_tugas'],
+                'search'     => trim((string)($_GET['p_search'] ?? '')),
+            ], 150)
+            : [];
+        $pendingPerbaikanCount = !$isPersonalScope ? AbsenPegawaiModel::countPendingPerbaikan($filters['unit_tugas'] ?: null) : 0;
 
         $pageTitle = 'Kelola Absen Pegawai';
         $breadcrumbs = [
@@ -94,6 +103,7 @@ class AbsenPegawaiController
             ['label' => match($activeTab) {
                 'dashboard'  => 'Dashboard & Terlambat Hari Ini',
                 'rekap'      => 'Data Absen & Rekap PDF',
+                'perbaikan'  => 'Pengajuan Perbaikan Absen',
                 'unit'       => 'Lokasi Custom Per Unit',
                 'pengaturan' => 'Radius Global & Jam Masuk',
                 'libur'      => 'Pengaturan Hari Libur',
@@ -741,6 +751,62 @@ class AbsenPegawaiController
             Response::redirect($redirectUrl, 'Nomor urut custom untuk unit ' . $unitTugas . ' berhasil disimpan.', 'success');
         } catch (Throwable $e) {
             Response::redirect($redirectUrl, 'Gagal menyimpan urutan unit: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    /**
+     * Review (Approve / Tolak) Pengajuan Perbaikan Absen dari Dashboard atau Modul Kelola Absen Pegawai.
+     * Otomatis update log presensi (bila approved) & kirim notifikasi real-time ke Portal Guru Mobile pemohon.
+     */
+    public static function reviewPerbaikanAbsen(): void
+    {
+        $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+            || (!empty($_POST['ajax']) && $_POST['ajax'] === '1');
+        $redirectUrl = url('kelola-absen-pegawai?tab=perbaikan');
+
+        if (!CSRF::validate()) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid.']);
+                exit;
+            }
+            Response::redirect($redirectUrl, 'Token keamanan tidak valid.', 'error');
+            return;
+        }
+
+        try {
+            $id = (int)($_POST['id'] ?? 0);
+            $decision = trim((string)($_POST['decision'] ?? 'approved'));
+            $catatan = trim((string)($_POST['catatan_admin'] ?? ''));
+
+            if ($id <= 0) {
+                throw new InvalidArgumentException('ID pengajuan perbaikan absen tidak valid.');
+            }
+
+            $res = AbsenPegawaiModel::reviewPerbaikanAbsen(
+                $id,
+                $decision,
+                $catatan ?: null,
+                Auth::id(),
+                Auth::name()
+            );
+
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode($res, JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            Response::redirect($redirectUrl, $res['message'] ?? 'Pengajuan berhasil diproses.', 'success');
+        } catch (Throwable $e) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            Response::redirect($redirectUrl, 'Gagal memproses perbaikan absen: ' . $e->getMessage(), 'error');
         }
     }
 }

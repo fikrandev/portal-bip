@@ -749,6 +749,7 @@ $router->post('/kelola-absen-pegawai/catatan-terlambat/delete', [AbsenPegawaiCon
 $router->post('/kelola-absen-pegawai/libur/save', [AbsenPegawaiController::class, 'saveLibur'], [Middleware::permissionRequired('absen_pegawai.update')]);
 $router->post('/kelola-absen-pegawai/libur/delete', [AbsenPegawaiController::class, 'deleteLibur'], [Middleware::permissionRequired('absen_pegawai.update')]);
 $router->post('/kelola-absen-pegawai/urutan-unit/save', [AbsenPegawaiController::class, 'saveUrutanUnit'], [Middleware::permissionRequired('absen_pegawai.update')]);
+$router->post('/kelola-absen-pegawai/perbaikan/review', [AbsenPegawaiController::class, 'reviewPerbaikanAbsen'], [Middleware::permissionRequired(['absen_pegawai.approve', 'absen_pegawai.update'])]);
 // Modul Qur'an Siswa (Hub + 3 Jenjang: SD, PAUD, SMP & SMA)
 $router->get('/kelola-quran-siswa', [QuranSiswaController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-quran-siswa-sd', [QuranSiswaController::class, 'sdIndex'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);
@@ -1205,6 +1206,9 @@ $router->get('/guru', function() {
 });
 $router->get('/mobile/absen', [PortalGuruController::class, 'absen'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/rekap-absen', [PortalGuruController::class, 'rekapAbsen'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/perbaikan-absen', [PortalGuruController::class, 'perbaikanAbsen'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/perbaikan-absen/submit', [PortalGuruController::class, 'submitPerbaikanAbsen'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/api/absen/by-date', [PortalGuruController::class, 'apiAbsenByDate'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/api/absen/today', [PortalGuruController::class, 'apiAbsenToday'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/api/absen/checkin', [PortalGuruController::class, 'apiCheckin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/api/absen/checkout', [PortalGuruController::class, 'apiCheckout'], [[PortalGuruAuthController::class, 'authRequired']]);
