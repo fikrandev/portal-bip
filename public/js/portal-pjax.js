@@ -598,8 +598,8 @@
         var title = isFilter ? 'Memuat Data...' : (options.loadingTitle || 'Memuat Halaman...');
         var sub   = isFilter ? 'Sedang memfilter data yang dipilih...' : (options.loadingSub || 'Menghubungkan ke server & mengambil data...');
 
-        // Tampilkan segera saat menghubungi server (0ms jika explicit, atau 60ms agar tetap mulus & tidak kedip jika response <60ms)
-        var delay = typeof options.delayMs === 'number' ? options.delayMs : 60;
+        // Tunda 120ms agar respon super cepat tidak kedip; jika benar-benar tarik data/UI dari server, tampil mulus
+        var delay = typeof options.delayMs === 'number' ? options.delayMs : 120;
         if (delay <= 0) {
             window.LoadingModal.show(title, sub, 15000);
         } else {
@@ -991,16 +991,10 @@
             return navigate(targetUrlObj.toString(), { isFilter: true });
         }
 
-        // POST form submission via jQuery AJAX (FormData) - tampilkan LoadingModal segera sebelum server selesai
+        // POST form submission (Simpan / Update / Hapus) via jQuery AJAX:
+        // HANYA gunakan loading tombol (ButtonLoader), JANGAN munculkan modal loading global!
         invalidateCache();
-        var skipPostModal = form.hasAttribute('data-no-loading') || !!form.closest('[data-no-loading]');
-        if (!skipPostModal) {
-            showDataLoadingModal(resolvedAction, {
-                delayMs: 0,
-                loadingTitle: form.getAttribute('data-loading-text') || 'Memproses Data...',
-                loadingSub: form.getAttribute('data-loading-sub') || 'Menghubungkan ke server & menyimpan perubahan...'
-            });
-        }
+        hideLoadingModalSmooth();
         var navId = ++currentNavId;
         var formData;
         try {

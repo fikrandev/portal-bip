@@ -294,7 +294,7 @@
             return;
         }
 
-        // POST non-download (Simpan / Update / Hapus): jika ditangani PortalRouter (PJAX), PortalRouter.submitForm sudah memunculkan LoadingModal + ButtonLoader
+        // POST non-download (Simpan / Update / Hapus): HANYA gunakan loading tombol (ButtonLoader), JANGAN tampilkan LoadingModal global!
         if (method === 'POST') {
             if (window.PortalRouter && typeof window.PortalRouter.isEligibleForm === 'function' && window.PortalRouter.isEligibleForm(form)) {
                 return;
@@ -307,11 +307,7 @@
             if (submitBtn && window.ButtonLoader) {
                 window.ButtonLoader.start(submitBtn, text, action);
             }
-            LoadingModal.show(
-                text || 'Memproses Data...',
-                sub || 'Mohon tunggu sebentar, sistem sedang menyimpan dan memuat data...',
-                15000
-            );
+            LoadingModal.hide();
             return;
         }
 
@@ -406,7 +402,9 @@
         }
     });
 
-    // 9. jQuery AJAX & Fetch Hook: Tampilkan LoadingModal saat meload data (kecuali background polling)
+    // 9. jQuery AJAX & Fetch Hook:
+    // - Mutasi (POST/PUT/PATCH/DELETE = Simpan/Update/Hapus): HANYA pakai ButtonLoader (tombol loading), TIDAK PERNAH munculkan LoadingModal global.
+    // - GET AJAX/Fetch kecil: tidak otomatis memunculkan LoadingModal (mencegah loading muncul sedikit-sedikit), kecuali diminta eksplisit via { showLoadingModal: true }.
     function getRecentActiveActionBtn() {
         var btn = window.__lastActionBtn;
         var age = Date.now() - (window.__lastActionBtnAt || 0);
@@ -476,15 +474,18 @@
 
             var reqType = String((settings && settings.type) || 'GET').toUpperCase();
             if (reqType !== 'GET') {
+                // Simpan / Update / Hapus via $.ajax -> HANYA loading tombol, tanpa modal loading global
                 xhr._loadingBtn = getRecentActiveActionBtn();
                 if (xhr._loadingBtn && window.ButtonLoader) {
                     window.ButtonLoader.start(xhr._loadingBtn, null, urlStr);
                 }
+            } else if (settings && settings.showLoadingModal === true) {
                 xhr._usesDataModal = true;
-                beginDataLoadModal('Memproses Data...', 'Mohon tunggu sebentar, sistem sedang memproses...', 120);
-            } else {
-                xhr._usesDataModal = true;
-                beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...', 120);
+                beginDataLoadModal(
+                    settings.loadingTitle || 'Memuat Data...',
+                    settings.loadingSub || 'Sedang mengambil data, mohon tunggu sebentar...',
+                    typeof settings.loadingDelayMs === 'number' ? settings.loadingDelayMs : 120
+                );
             }
         });
         $(document).ajaxComplete(function(_e, xhr, settings) {
@@ -512,16 +513,16 @@
                 window.ButtonLoader.start(activeBtn, null, urlStr);
             }
 
-            // Hanya munculkan modal untuk fetch GET pemuat data yang dipicu aksi user (bukan background/init halaman)
+            // Fetch GET tidak otomatis memunculkan LoadingModal (mencegah popup di tiap request kecil/dropdown/check),
+            // hanya tampil jika caller meminta eksplisit via { showLoadingModal: true }.
             var showFetchModal = false;
-            if (!isSilent && method === 'GET') {
-                try {
-                    var parsedUrl = new URL(urlStr, window.location.origin);
-                    if (parsedUrl.origin === window.location.origin) {
-                        showFetchModal = true;
-                        beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...', 120);
-                    }
-                } catch (e) {}
+            if (!isSilent && method === 'GET' && init && init.showLoadingModal === true) {
+                showFetchModal = true;
+                beginDataLoadModal(
+                    init.loadingTitle || 'Memuat Data...',
+                    init.loadingSub || 'Sedang mengambil data, mohon tunggu sebentar...',
+                    typeof init.loadingDelayMs === 'number' ? init.loadingDelayMs : 120
+                );
             }
 
             return origFetch(input, init).then(function(res) {
