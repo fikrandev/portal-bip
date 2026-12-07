@@ -607,7 +607,7 @@
             return;
         }
         var elapsed = Date.now() - startedAt;
-        var remaining = Math.max(0, 120 - elapsed);
+        var remaining = Math.max(0, 260 - elapsed);
         if (remaining > 0) {
             setTimeout(function() {
                 if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
@@ -917,6 +917,7 @@
         }
 
         if (cached) {
+            var cachedModalStartedAt = options.isPopstate ? 0 : showDataLoadingModal(targetUrl, options);
             var finalCachedUrl = cached.finalUrl || targetUrl;
             if (options.pushState !== false) {
                 window.history.pushState({ pjaxUrl: finalCachedUrl }, cached.title || '', finalCachedUrl);
@@ -924,7 +925,7 @@
             return hydrateParsedPage(cached, {
                 scrollToTop: options.scrollToTop !== false,
                 clearSearch: prevPath !== nextPath,
-                modalStartedAt: 0
+                modalStartedAt: cachedModalStartedAt
             });
         }
 
@@ -987,10 +988,15 @@
             return navigate(targetUrlObj.toString(), { isFilter: true });
         }
 
-        // POST form submission via jQuery AJAX (FormData) - Button Loading Only (no blocking modal)
+        // POST form submission via jQuery AJAX (FormData) - tampilkan LoadingModal + ButtonLoader
         invalidateCache();
-        if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
-            window.LoadingModal.hide();
+        var skipPostModal = form.hasAttribute('data-no-loading') || !!form.closest('[data-no-loading]');
+        var postModalStartedAt = 0;
+        if (!skipPostModal && window.LoadingModal && typeof window.LoadingModal.show === 'function') {
+            var postTitle = form.getAttribute('data-loading-text') || 'Memproses Data...';
+            var postSub   = form.getAttribute('data-loading-sub') || 'Mohon tunggu sebentar, sistem sedang menyimpan dan memuat data...';
+            window.LoadingModal.show(postTitle, postSub, 15000);
+            postModalStartedAt = Date.now();
         }
         var navId = ++currentNavId;
         var formData;
@@ -1040,10 +1046,8 @@
             }
         }).done(function(htmlText, textStatus, xhrObj) {
             finishProgressBar();
-            if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
-                window.LoadingModal.hide();
-            }
             if (navId !== currentNavId) {
+                hideLoadingModalSmooth(postModalStartedAt);
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 return;
             }
@@ -1053,6 +1057,7 @@
             var contentDisp = (xhrObj.getResponseHeader('Content-Disposition') || '').toLowerCase();
 
             if (finalUrl.indexOf('/login') !== -1 || contentDisp.indexOf('attachment') !== -1) {
+                hideLoadingModalSmooth(postModalStartedAt);
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 window.location.href = finalUrl;
                 return;
@@ -1076,9 +1081,10 @@
                     if (!isSamePostEndpoint || !looksLikePostAction) {
                         window.history.pushState({ pjaxUrl: finalUrl }, parsed.title || '', finalUrl);
                     }
-                    hydrateParsedPage(parsed, { scrollToTop: true, clearSearch: false });
+                    hydrateParsedPage(parsed, { scrollToTop: true, clearSearch: false, modalStartedAt: postModalStartedAt });
                     return;
                 }
+                hideLoadingModalSmooth(postModalStartedAt);
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 // Response was standalone HTML (e.g. print view returned by POST) - render safely without re-POSTing
                 document.open();
@@ -1087,6 +1093,7 @@
                 return;
             }
 
+            hideLoadingModalSmooth(postModalStartedAt);
             if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
             window.location.href = finalUrl;
         }).fail(function(xhrObj) {

@@ -291,9 +291,8 @@
             return;
         }
 
-        // Semua POST non-download (Simpan / Update / Hapus): loading tampil di tombol, bukan modal tengah
+        // POST non-download (Simpan / Update / Hapus): jika ditangani PortalRouter (PJAX), PortalRouter.submitForm sudah memunculkan LoadingModal + ButtonLoader
         if (method === 'POST') {
-            // Jika ditangani PortalRouter (PJAX), PortalRouter.submitForm sudah menangani ButtonLoader
             if (window.PortalRouter && typeof window.PortalRouter.isEligibleForm === 'function' && window.PortalRouter.isEligibleForm(form)) {
                 return;
             }
@@ -305,6 +304,11 @@
             if (submitBtn && window.ButtonLoader) {
                 window.ButtonLoader.start(submitBtn, text, action);
             }
+            LoadingModal.show(
+                text || 'Memproses Data...',
+                sub || 'Mohon tunggu sebentar, sistem sedang menyimpan dan memuat data...',
+                15000
+            );
             return;
         }
 
@@ -399,7 +403,7 @@
         }
     });
 
-    // 9. jQuery AJAX & Fetch Hook: GET tampilkan LoadingModal, POST/PUT/DELETE tampilkan loading di tombol
+    // 9. jQuery AJAX & Fetch Hook: Tampilkan LoadingModal saat meload data (kecuali background polling)
     function getRecentActiveActionBtn() {
         var btn = window.__lastActionBtn;
         var age = Date.now() - (window.__lastActionBtnAt || 0);
@@ -408,13 +412,56 @@
         return btn;
     }
 
+    function isBackgroundPollingUrl(urlStr) {
+        var u = String(urlStr || '').toLowerCase();
+        if (!u) return true;
+        return u.includes('status-ajax') ||
+               u.includes('/wa/api/status') ||
+               u.includes('/wa/api/qr') ||
+               u.includes('wa-gateway/status') ||
+               u.includes('wa-gateway/qr') ||
+               u.includes('pusat-notifikasi/api') ||
+               u.includes('/notifikasi/api') ||
+               u.includes('notif/feed') ||
+               u.includes('notif/poll') ||
+               u.includes('unread-count') ||
+               u.includes('?ping') ||
+               u.includes('&ping') ||
+               u.includes('sw.js') ||
+               u.includes('manifest');
+    }
+
+    var activeDataLoadCount = 0;
+    var activeDataStartedAt = 0;
+    function beginDataLoadModal(title, sub) {
+        activeDataLoadCount++;
+        if (activeDataLoadCount === 1) {
+            activeDataStartedAt = Date.now();
+            LoadingModal.show(title || 'Memuat Data...', sub || 'Sedang mengambil data, mohon tunggu sebentar...');
+        }
+    }
+    function endDataLoadModal() {
+        activeDataLoadCount = Math.max(0, activeDataLoadCount - 1);
+        if (activeDataLoadCount === 0) {
+            var elapsed = Date.now() - activeDataStartedAt;
+            var waitMs = Math.max(0, 220 - elapsed);
+            if (waitMs > 0) {
+                setTimeout(function() {
+                    if (activeDataLoadCount === 0) LoadingModal.hide();
+                }, waitMs);
+            } else {
+                LoadingModal.hide();
+            }
+        }
+    }
+
     if (window.jQuery) {
         $(document).ajaxSend(function(_e, xhr, settings) {
             if (window.__silentAjax) return;
             var hdrs = settings && settings.headers ? settings.headers : {};
             if (hdrs['X-Portal-Pjax']) return;
-            var urlStr = String((settings && settings.url) || '').toLowerCase();
-            if (urlStr.includes('status-ajax')) return;
+            var urlStr = String((settings && settings.url) || '');
+            if (isBackgroundPollingUrl(urlStr)) return;
 
             var reqType = String((settings && settings.type) || 'GET').toUpperCase();
             if (reqType !== 'GET') {
@@ -422,8 +469,11 @@
                 if (xhr._loadingBtn && window.ButtonLoader) {
                     window.ButtonLoader.start(xhr._loadingBtn, null, urlStr);
                 }
+                xhr._usesDataModal = true;
+                beginDataLoadModal('Memproses Data...', 'Mohon tunggu sebentar, sistem sedang memproses...');
             } else {
-                LoadingModal.show('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...');
+                xhr._usesDataModal = true;
+                beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...');
             }
         });
         $(document).ajaxComplete(function(_e, xhr, settings) {
@@ -431,8 +481,8 @@
                 window.ButtonLoader.stop(xhr._loadingBtn);
             }
             var hdrs = settings && settings.headers ? settings.headers : {};
-            if (!hdrs['X-Portal-Pjax']) {
-                LoadingModal.hide();
+            if (!hdrs['X-Portal-Pjax'] && xhr && xhr._usesDataModal) {
+                endDataLoadModal();
             }
         });
     }
@@ -443,16 +493,32 @@
             var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
             var urlStr = typeof input === 'string' ? input : ((input && input.url) || '');
             var isMutation = method !== 'GET' && method !== 'HEAD';
-            var activeBtn = (isMutation && !window.__silentAjax && !(init && init.silentBtn)) ? getRecentActiveActionBtn() : null;
+            var isSilent = !!window.__silentAjax || !!(init && (init.silent || init.silentBtn)) || isBackgroundPollingUrl(urlStr);
+            var activeBtn = (isMutation && !isSilent) ? getRecentActiveActionBtn() : null;
 
             if (activeBtn && window.ButtonLoader) {
                 window.ButtonLoader.start(activeBtn, null, urlStr);
             }
+
+            // Tampilkan LoadingModal untuk fetch GET pemuat data (non-polling, same-origin)
+            var showFetchModal = false;
+            if (!isSilent && method === 'GET') {
+                try {
+                    var parsedUrl = new URL(urlStr, window.location.origin);
+                    if (parsedUrl.origin === window.location.origin) {
+                        showFetchModal = true;
+                        beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...');
+                    }
+                } catch (e) {}
+            }
+
             return origFetch(input, init).then(function(res) {
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
+                if (showFetchModal) endDataLoadModal();
                 return res;
             }, function(err) {
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
+                if (showFetchModal) endDataLoadModal();
                 throw err;
             });
         };
