@@ -1,12 +1,17 @@
 <?php
 /**
  * View Utama Modul Pembayaran Siswa (Group Keuangan)
- * Tabs: dashboard | broadcast | wa_gateway
+ * Tabs: dashboard | broadcast | history | surat | wa_gateway
  */
 $waIsConn = !empty($waConnection['connected']);
 $waStatusText = (string)($waConnection['status'] ?? 'offline');
 $waPhone = $waConnection['phone'] ?? null;
 $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
+$schoolConfigs = $schoolConfigs ?? PembayaranSiswaModel::getSystemSchoolConfigs();
+$bendaharaInfo = $bendaharaInfo ?? PembayaranSiswaModel::getBendaharaInfo();
+$importedStudentOptions = $importedStudentOptions ?? [];
+$nextNomorTagihan = $nextNomorTagihan ?? PembayaranSiswaModel::generateNextNomorSurat('tagihan', 'SD');
+$nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
 ?>
 <div class="space-y-6 pb-10">
 
@@ -23,7 +28,7 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
             </div>
             <h1 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">Modul Pembayaran Siswa</h1>
             <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                Broadcast tagihan siswa berbasis import Excel (<code>id_pembayaran</code> &amp; <code>text_1</code>–<code>text_5</code>) dengan Server WA Gateway khusus Keuangan.
+                Broadcast tagihan Excel, riwayat penagihan terbanyak per siswa, Surat Tagihan &amp; Surat Panggilan Kepala Sekolah, serta WA Gateway khusus Keuangan.
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -35,6 +40,14 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
                class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors <?= $activeTab === 'broadcast' ? 'bg-sky-600 text-white border-sky-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' ?>">
                 🚀 Broadcast Tagihan
             </a>
+            <a href="<?= url('pembayaran-siswa?tab=history') ?>"
+               class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors <?= $activeTab === 'history' ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' ?>">
+                🕒 Riwayat Penagihan
+            </a>
+            <a href="<?= url('pembayaran-siswa?tab=surat') ?>"
+               class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors <?= $activeTab === 'surat' ? 'bg-rose-600 text-white border-rose-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' ?>">
+                📄 Surat Tagihan &amp; Panggilan
+            </a>
             <a href="<?= url('pembayaran-siswa?tab=wa_gateway') ?>"
                class="px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors <?= $activeTab === 'wa_gateway' ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50' ?>">
                 📡 WA Gateway
@@ -44,28 +57,36 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
 
     <?php if ($activeTab === 'dashboard'): ?>
         <!-- ══════════ TAB 1: DASHBOARD ══════════ -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-slate-400 uppercase">Master ID Pembayaran</div>
-                <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1"><?= number_format($dashboardData['total_master']) ?></div>
-                <div class="text-xs text-slate-500 mt-1"><strong class="text-emerald-700"><?= number_format($dashboardData['master_with_wa']) ?></strong> memiliki No. WA</div>
+        <div class="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-slate-400 uppercase">Master ID Pembayaran</div>
+                <div class="text-2xl font-extrabold text-slate-900 mt-1"><?= number_format($dashboardData['total_master']) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1"><strong class="text-emerald-700"><?= number_format($dashboardData['master_with_wa']) ?></strong> punya No. WA</div>
             </div>
-            <div class="bg-white rounded-2xl p-5 border border-sky-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-sky-600 uppercase">Batch Broadcast</div>
-                <div class="text-2xl sm:text-3xl font-extrabold text-sky-700 mt-1"><?= number_format($dashboardData['total_batch']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Total <strong><?= number_format($dashboardData['total_items']) ?></strong> baris tagihan</div>
+            <div class="bg-white rounded-2xl p-4 border border-sky-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-sky-600 uppercase">Batch Import</div>
+                <div class="text-2xl font-extrabold text-sky-700 mt-1"><?= number_format($dashboardData['total_batch']) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1"><strong><?= number_format($dashboardData['total_items']) ?></strong> baris tagihan</div>
             </div>
-            <div class="bg-white rounded-2xl p-5 border border-emerald-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-emerald-600 uppercase">Tagihan Terkirim</div>
-                <div class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-1"><?= number_format($dashboardData['sent_items']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">Berhasil via WA Keuangan</div>
+            <div class="bg-white rounded-2xl p-4 border border-emerald-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-emerald-600 uppercase">WA Terkirim</div>
+                <div class="text-2xl font-extrabold text-emerald-700 mt-1"><?= number_format($dashboardData['sent_items']) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1">Antrean: <strong class="text-amber-600"><?= number_format($dashboardData['pending_items']) ?></strong></div>
             </div>
-            <div class="bg-white rounded-2xl p-5 border border-amber-200/80 shadow-xs">
-                <div class="text-[11px] font-bold text-amber-600 uppercase">Antrean / Perlu Cek</div>
-                <div class="text-2xl sm:text-3xl font-extrabold text-amber-700 mt-1"><?= number_format($dashboardData['pending_items'] + $dashboardData['failed_items']) ?></div>
-                <div class="text-xs text-slate-500 mt-1">
-                    Gagal: <strong class="text-rose-600"><?= number_format($dashboardData['failed_items']) ?></strong> &bull; Tanpa WA: <strong><?= number_format($dashboardData['no_phone_items']) ?></strong>
-                </div>
+            <div class="bg-white rounded-2xl p-4 border border-indigo-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-indigo-600 uppercase">Siswa Ditagih</div>
+                <div class="text-2xl font-extrabold text-indigo-700 mt-1"><?= number_format($dashboardData['total_siswa_ditagih'] ?? 0) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1">Tercatat di riwayat</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-amber-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-amber-600 uppercase">Surat Tagihan</div>
+                <div class="text-2xl font-extrabold text-amber-700 mt-1"><?= number_format($dashboardData['total_surat_tagihan'] ?? 0) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1">Resmi tercetak</div>
+            </div>
+            <div class="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs">
+                <div class="text-[10.5px] font-bold text-rose-600 uppercase">Surat Panggilan</div>
+                <div class="text-2xl font-extrabold text-rose-700 mt-1"><?= number_format($dashboardData['total_surat_panggilan'] ?? 0) ?></div>
+                <div class="text-[11px] text-slate-500 mt-1">Oleh Kepala Sekolah</div>
             </div>
         </div>
 
@@ -146,6 +167,117 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
                                         <a href="<?= url('pembayaran-siswa?tab=broadcast&batch_id=' . (int)$rb['id']) ?>"
                                            class="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold">
                                             Buka
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Baris Dashboard 2: Siswa Paling Banyak Ditagih + Riwayat Surat Terbaru -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- Top Siswa Paling Banyak Ditagih -->
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">🔥 Siswa Paling Banyak Ditagih</h3>
+                        <p class="text-xs text-slate-500">Diurutkan otomatis dari frekuensi penagihan (Import + Surat) tertinggi.</p>
+                    </div>
+                    <a href="<?= url('pembayaran-siswa?tab=history') ?>" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold shrink-0">
+                        Lihat Semua &rarr;
+                    </a>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-500 font-bold uppercase text-[10.5px] border-b border-slate-200">
+                            <tr>
+                                <th class="py-2.5 px-3 text-center w-10">#</th>
+                                <th class="py-2.5 px-3">Siswa &amp; ID</th>
+                                <th class="py-2.5 px-3 text-center">Total Ditagih</th>
+                                <th class="py-2.5 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php if (empty($dashboardData['top_billed_students'])): ?>
+                                <tr><td colspan="4" class="py-8 text-center text-slate-400">Belum ada riwayat penagihan siswa.</td></tr>
+                            <?php else: foreach ($dashboardData['top_billed_students'] as $idx => $tb): ?>
+                                <tr class="hover:bg-slate-50/70">
+                                    <td class="py-2.5 px-3 text-center font-black <?= $idx === 0 ? 'text-rose-600' : ($idx === 1 ? 'text-amber-600' : 'text-slate-400') ?>">
+                                        #<?= $idx + 1 ?>
+                                    </td>
+                                    <td class="py-2.5 px-3">
+                                        <div class="font-extrabold text-slate-900"><?= e($tb['nama_siswa'] ?: $tb['id_pembayaran']) ?></div>
+                                        <div class="text-[10.5px] text-slate-500 font-mono">
+                                            <?= e($tb['id_pembayaran']) ?> &bull; <?= e($tb['unit_resolved']) ?><?= !empty($tb['kelas']) ? (' • ' . e($tb['kelas'])) : '' ?>
+                                        </div>
+                                    </td>
+                                    <td class="py-2.5 px-3 text-center">
+                                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                                            <?= (int)$tb['total_penagihan'] ?>x
+                                        </span>
+                                        <div class="text-[10px] text-slate-400 mt-0.5">
+                                            WA: <?= (int)$tb['total_wa_sent'] ?> &bull; Surat: <?= (int)$tb['total_surat'] ?>
+                                        </div>
+                                    </td>
+                                    <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                                        <button type="button" onclick="openSiswaHistoryModal('<?= e($tb['id_pembayaran']) ?>')"
+                                                class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold cursor-pointer text-[11px]">
+                                            Riwayat
+                                        </button>
+                                        <button type="button" onclick="openGenerateSuratModal('panggilan_kepsek', null, '<?= e($tb['id_pembayaran']) ?>')"
+                                                class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer text-[11px]">
+                                            Panggilan
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Riwayat Surat Resmi Terbaru -->
+            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">📄 Riwayat Surat Tagihan &amp; Panggilan Terbaru</h3>
+                        <p class="text-xs text-slate-500">Surat resmi tercetak beserta nama Kepala Sekolah dari Pengaturan Sistem.</p>
+                    </div>
+                    <a href="<?= url('pembayaran-siswa?tab=surat') ?>" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold shrink-0">
+                        Kelola Surat &rarr;
+                    </a>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead class="bg-slate-50 text-slate-500 font-bold uppercase text-[10.5px] border-b border-slate-200">
+                            <tr>
+                                <th class="py-2.5 px-3">Nomor &amp; Jenis</th>
+                                <th class="py-2.5 px-3">Siswa</th>
+                                <th class="py-2.5 px-3 text-right">Cetak</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php if (empty($dashboardData['recent_surat'])): ?>
+                                <tr><td colspan="3" class="py-8 text-center text-slate-400">Belum ada surat tagihan atau surat panggilan yang diterbitkan.</td></tr>
+                            <?php else: foreach ($dashboardData['recent_surat'] as $rs): $isPgl = ($rs['jenis_surat'] === 'panggilan_kepsek'); ?>
+                                <tr class="hover:bg-slate-50/70">
+                                    <td class="py-2.5 px-3">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold <?= $isPgl ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-sky-50 text-sky-700 border border-sky-200' ?>">
+                                            <?= $isPgl ? ('Panggilan Ke-' . PembayaranSiswaModel::toRoman((int)$rs['panggilan_ke'])) : 'Surat Tagihan' ?>
+                                        </span>
+                                        <div class="font-mono font-bold text-slate-800 text-[11px] mt-0.5"><?= e($rs['nomor_surat']) ?></div>
+                                    </td>
+                                    <td class="py-2.5 px-3">
+                                        <div class="font-bold text-slate-900"><?= e($rs['nama_siswa'] ?: $rs['id_pembayaran']) ?></div>
+                                        <div class="text-[10.5px] text-slate-400"><?= e($rs['unit']) ?> &bull; <?= date('d/m/Y', strtotime($rs['tanggal_surat'])) ?></div>
+                                    </td>
+                                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                                        <a href="<?= url('pembayaran-siswa/surat/cetak?id=' . (int)$rs['id']) ?>" target="_blank"
+                                           class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 text-white font-bold text-[11px]">
+                                            🖨️ Cetak
                                         </a>
                                     </td>
                                 </tr>
@@ -461,17 +593,31 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
                                                     <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">Siap Kirim</span>
                                                 <?php endif; ?>
                                             </td>
-                                            <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
-                                                <button type="button" onclick='previewItemInBox(<?= json_encode($it, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
-                                                        class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">
-                                                    Preview
-                                                </button>
-                                                <?php if ($hasPhone): ?>
-                                                    <button type="button" onclick="sendSingleItemNow(<?= $iid ?>, this)"
-                                                            class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-bold cursor-pointer transition-colors">
-                                                        Kirim
+                                            <td class="py-3 px-3 text-right whitespace-nowrap">
+                                                <div class="flex flex-wrap items-center justify-end gap-1">
+                                                    <button type="button" onclick='previewItemInBox(<?= json_encode($it, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                            class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer text-[11px]" title="Preview pesan WA">
+                                                        Preview
                                                     </button>
-                                                <?php endif; ?>
+                                                    <?php if ($hasPhone): ?>
+                                                        <button type="button" onclick="sendSingleItemNow(<?= $iid ?>, this)"
+                                                                class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 font-bold cursor-pointer transition-colors text-[11px]">
+                                                            Kirim
+                                                        </button>
+                                                    <?php endif; ?>
+                                                    <button type="button" onclick="openGenerateSuratModal('tagihan', <?= $iid ?>, '<?= e($it['id_pembayaran']) ?>')"
+                                                            class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 font-bold cursor-pointer transition-colors text-[11px]" title="Generate Surat Tagihan dari baris ini">
+                                                        📄 Tagihan
+                                                    </button>
+                                                    <button type="button" onclick="openGenerateSuratModal('panggilan_kepsek', <?= $iid ?>, '<?= e($it['id_pembayaran']) ?>')"
+                                                            class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold cursor-pointer transition-colors text-[11px]" title="Generate Surat Panggilan Kepala Sekolah">
+                                                        📩 Panggilan
+                                                    </button>
+                                                    <button type="button" onclick="openSiswaHistoryModal('<?= e($it['id_pembayaran']) ?>')"
+                                                            class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 font-bold cursor-pointer transition-colors text-[11px]" title="Lihat Riwayat Penagihan Siswa">
+                                                        🕒
+                                                    </button>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; endif; ?>
@@ -567,6 +713,361 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+
+    <?php elseif ($activeTab === 'history'): ?>
+        <!-- ══════════ TAB 3: RIWAYAT PENAGIHAN PER SISWA (URUTAN PALING BANYAK DITAGIH) ══════════ -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-5 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-900">🕒 Riwayat Penagihan Siswa (Diurutkan dari Paling Banyak Ditagih)</h2>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Merekam otomatis setiap kali siswa masuk import Excel tagihan, broadcast WA, Surat Tagihan, dan Surat Panggilan Kepala Sekolah.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" onclick="openGenerateSuratModal('tagihan', null, '')"
+                            class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer shadow-xs">
+                        + Buat Surat Tagihan
+                    </button>
+                    <button type="button" onclick="openGenerateSuratModal('panggilan_kepsek', null, '')"
+                            class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer shadow-xs">
+                        + Buat Surat Panggilan Kepsek
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filter Bar -->
+            <form method="GET" action="<?= url('pembayaran-siswa') ?>" class="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end">
+                <input type="hidden" name="tab" value="history">
+                <div class="lg:col-span-5">
+                    <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Cari Siswa / ID Pembayaran / Kelas / No WA</label>
+                    <input type="text" name="hq" value="<?= e($historySearch ?? '') ?>" placeholder="Ketik ID pembayaran, nama siswa, atau kelas..."
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:ring-2 focus:ring-indigo-500/30 outline-none">
+                </div>
+                <div class="lg:col-span-2">
+                    <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Unit Sekolah</label>
+                    <select name="hunit" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                        <option value="">Semua Unit</option>
+                        <?php foreach (['PAUD', 'SD', 'SMP', 'SMA'] as $uOpt): ?>
+                            <option value="<?= $uOpt ?>" <?= ($historyUnit ?? '') === $uOpt ? 'selected' : '' ?>><?= $uOpt ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="lg:col-span-3">
+                    <label class="block text-[10.5px] font-bold text-slate-500 uppercase mb-1">Urutkan Berdasarkan</label>
+                    <select name="hsort" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                        <option value="most_billed" <?= ($historySort ?? 'most_billed') === 'most_billed' ? 'selected' : '' ?>>🔥 Paling Banyak Ditagih (Total)</option>
+                        <option value="most_wa" <?= ($historySort ?? '') === 'most_wa' ? 'selected' : '' ?>>💬 WA Terkirim Terbanyak</option>
+                        <option value="most_import" <?= ($historySort ?? '') === 'most_import' ? 'selected' : '' ?>>📥 Paling Sering Di-Import</option>
+                        <option value="most_surat" <?= ($historySort ?? '') === 'most_surat' ? 'selected' : '' ?>>📄 Surat Tagihan/Panggilan Terbanyak</option>
+                        <option value="latest" <?= ($historySort ?? '') === 'latest' ? 'selected' : '' ?>>🕒 Terakhir Ditagih</option>
+                    </select>
+                </div>
+                <div class="lg:col-span-2 flex gap-1.5">
+                    <button type="submit" class="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer">
+                        Terapkan
+                    </button>
+                    <a href="<?= url('pembayaran-siswa?tab=history') ?>" class="py-2 px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 text-xs font-bold">
+                        Reset
+                    </a>
+                </div>
+            </form>
+
+            <!-- Tabel Ranking Penagihan -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-500 font-bold uppercase text-[10.5px] border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-4 text-center w-12">Rank</th>
+                            <th class="py-3 px-3">ID Pembayaran &amp; Siswa</th>
+                            <th class="py-3 px-3 text-center">Total Penagihan</th>
+                            <th class="py-3 px-3">Rincian Frekuensi</th>
+                            <th class="py-3 px-3">Tagihan Terakhir (Import)</th>
+                            <th class="py-3 px-4 text-right">Aksi Cepat</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <?php if (empty($historyRanking)): ?>
+                            <tr>
+                                <td colspan="6" class="py-12 text-center text-slate-400">
+                                    Belum ada riwayat penagihan siswa. Import Excel di tab <strong>Broadcast Tagihan</strong> terlebih dahulu.
+                                </td>
+                            </tr>
+                        <?php else: foreach ($historyRanking as $rankIdx => $hr):
+                            $rankNo = $rankIdx + 1;
+                            $rankBadgeClass = match ($rankNo) {
+                                1 => 'bg-rose-600 text-white shadow-xs',
+                                2 => 'bg-amber-500 text-white shadow-xs',
+                                3 => 'bg-orange-400 text-white shadow-xs',
+                                default => 'bg-slate-100 text-slate-600',
+                            };
+                        ?>
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-3.5 px-4 text-center">
+                                    <span class="inline-flex items-center justify-center w-7 h-7 rounded-xl font-black text-[11px] <?= $rankBadgeClass ?>">
+                                        #<?= $rankNo ?>
+                                    </span>
+                                </td>
+                                <td class="py-3.5 px-3">
+                                    <div class="font-extrabold text-slate-900"><?= e($hr['nama_siswa'] ?: '(Belum ada nama di Master)') ?></div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                        <span class="font-mono font-bold text-[11px] text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded"><?= e($hr['id_pembayaran']) ?></span>
+                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]"><?= e($hr['unit_resolved']) ?></span>
+                                        <?php if (!empty($hr['kelas'])): ?>
+                                            <span class="text-[11px] text-slate-500"><?= e($hr['kelas']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <?php if (!empty($hr['no_wa'])): ?>
+                                        <div class="text-[10.5px] font-mono text-emerald-700 mt-0.5">+<?= e($hr['no_wa']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-3 text-center whitespace-nowrap">
+                                    <div class="inline-flex flex-col items-center px-3 py-1 rounded-2xl <?= $hr['total_penagihan'] >= 3 ? 'bg-rose-50 border border-rose-200 text-rose-700' : 'bg-indigo-50 border border-indigo-200 text-indigo-700' ?>">
+                                        <span class="text-base font-black leading-none"><?= (int)$hr['total_penagihan'] ?>x</span>
+                                        <span class="text-[9.5px] font-bold uppercase mt-0.5">Ditagih</span>
+                                    </div>
+                                    <?php if (!empty($hr['last_billed_at']) && $hr['last_billed_at'] !== '1970-01-01 00:00:00'): ?>
+                                        <div class="text-[10px] text-slate-400 mt-1"><?= date('d/m/Y H:i', strtotime($hr['last_billed_at'])) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-3 whitespace-nowrap">
+                                    <div class="flex flex-wrap gap-1.5 text-[10.5px]">
+                                        <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold">
+                                            📥 Import: <?= (int)$hr['total_import'] ?>x
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                                            💬 WA Terkirim: <?= (int)$hr['total_wa_sent'] ?>x
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 font-bold">
+                                            📄 Surat Tagihan: <?= (int)$hr['total_surat_tagihan'] ?>x
+                                        </span>
+                                        <span class="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold">
+                                            📩 Panggilan Kepsek: <?= (int)$hr['total_surat_panggilan'] ?>x
+                                        </span>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3 max-w-xs">
+                                    <?php if (!empty($hr['latest_batch_name'])): ?>
+                                        <div class="text-[10.5px] font-bold text-slate-500 mb-0.5"><?= e($hr['latest_batch_name']) ?></div>
+                                    <?php endif; ?>
+                                    <?php
+                                    $previewSnips = array_filter([
+                                        $hr['latest_text_1'] ?? '',
+                                        $hr['latest_text_2'] ?? '',
+                                        $hr['latest_text_3'] ?? '',
+                                    ], static fn($v) => trim((string)$v) !== '');
+                                    ?>
+                                    <?php if (!empty($previewSnips)): ?>
+                                        <?php foreach (array_slice($previewSnips, 0, 2) as $sn): ?>
+                                            <div class="truncate text-[11px] text-slate-700" title="<?= e($sn) ?>">&bull; <?= e($sn) ?></div>
+                                        <?php endforeach; ?>
+                                    <?php else: ?>
+                                        <span class="text-slate-400 text-[11px]">-</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                                    <div class="flex flex-wrap items-center justify-end gap-1">
+                                        <button type="button" onclick="openSiswaHistoryModal('<?= e($hr['id_pembayaran']) ?>')"
+                                                class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer text-[11px]">
+                                            🕒 Detail Riwayat
+                                        </button>
+                                        <button type="button" onclick="openGenerateSuratModal('tagihan', <?= (int)($hr['latest_item_id'] ?: 0) ?>, '<?= e($hr['id_pembayaran']) ?>')"
+                                                class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 font-bold cursor-pointer transition-colors text-[11px]">
+                                            📄 Surat Tagihan
+                                        </button>
+                                        <button type="button" onclick="openGenerateSuratModal('panggilan_kepsek', <?= (int)($hr['latest_item_id'] ?: 0) ?>, '<?= e($hr['id_pembayaran']) ?>')"
+                                                class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 font-bold cursor-pointer transition-colors text-[11px]">
+                                            📩 Panggilan Kepsek
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    <?php elseif ($activeTab === 'surat'): ?>
+        <!-- ══════════ TAB 4: SURAT TAGIHAN & SURAT PANGGILAN KEPALA SEKOLAH + HISTORY ══════════ -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Panel Aksi Generate Surat -->
+            <div class="lg:col-span-7 bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950 rounded-3xl p-6 text-white shadow-lg flex flex-col justify-between gap-4">
+                <div>
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-sky-200">
+                        📄 Generator Surat Resmi A4 (Otomatis Tersimpan ke History)
+                    </span>
+                    <h2 class="text-xl font-black mt-2.5">Surat Tagihan &amp; Surat Panggilan Kepala Sekolah</h2>
+                    <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+                        Generate surat resmi langsung berdasarkan data siswa hasil import Excel (<code>text_1</code>–<code>text_5</code>).
+                        Kop surat, nomor surat otomatis, serta <strong>Nama Kepala Sekolah diambil langsung dari Pengaturan Sistem</strong> sesuai unit sekolah siswa.
+                    </p>
+                </div>
+                <div class="flex flex-wrap gap-2.5 pt-2">
+                    <button type="button" onclick="openGenerateSuratModal('tagihan', null, '')"
+                            class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer shadow-md transition-colors">
+                        📄 + Generate Surat Tagihan
+                    </button>
+                    <button type="button" onclick="openGenerateSuratModal('panggilan_kepsek', null, '')"
+                            class="px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black cursor-pointer shadow-md transition-colors">
+                        📩 + Generate Surat Panggilan Kepsek
+                    </button>
+                </div>
+            </div>
+
+            <!-- Panel Referensi Kepala Sekolah dari Pengaturan Sistem -->
+            <div class="lg:col-span-5 bg-white rounded-3xl border border-slate-200/80 shadow-xs p-5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">🏫 Kepala Sekolah Aktif (Pengaturan Sistem)</h3>
+                        <p class="text-[11px] text-slate-500">Digunakan otomatis pada tanda tangan surat per unit.</p>
+                    </div>
+                    <a href="<?= url('pengaturan-sistem?tab=identitas') ?>" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold shrink-0">
+                        Ubah di Pengaturan
+                    </a>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <?php foreach (['PAUD', 'SD', 'SMP', 'SMA'] as $uKey):
+                        $sc = $schoolConfigs[$uKey] ?? [];
+                    ?>
+                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                            <div class="text-[10px] font-extrabold text-sky-700 uppercase"><?= e($uKey) ?> &bull; <?= e($sc['kode_unit'] ?? '') ?></div>
+                            <div class="font-extrabold text-slate-900 truncate mt-0.5"><?= e(($sc['kepala_sekolah'] ?? '') ?: '(Belum diatur)') ?></div>
+                            <div class="text-[10px] text-slate-400 truncate"><?= e($sc['nama_sekolah'] ?? '') ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabel History Surat Resmi -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-extrabold text-slate-900">🗂️ History Surat Tagihan &amp; Surat Panggilan</h3>
+                    <p class="text-xs text-slate-500">Seluruh surat yang pernah di-generate tersimpan permanen dan dapat dicetak ulang kapan saja.</p>
+                </div>
+                <form method="GET" action="<?= url('pembayaran-siswa') ?>" class="flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="tab" value="surat">
+                    <select name="sjenis" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white">
+                        <option value="">Semua Jenis Surat</option>
+                        <option value="tagihan" <?= ($suratFilterJenis ?? '') === 'tagihan' ? 'selected' : '' ?>>📄 Surat Tagihan</option>
+                        <option value="panggilan_kepsek" <?= ($suratFilterJenis ?? '') === 'panggilan_kepsek' ? 'selected' : '' ?>>📩 Surat Panggilan Kepsek</option>
+                    </select>
+                    <select name="sunit" class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white">
+                        <option value="">Semua Unit</option>
+                        <?php foreach (['PAUD', 'SD', 'SMP', 'SMA'] as $uOpt): ?>
+                            <option value="<?= $uOpt ?>" <?= ($suratFilterUnit ?? '') === $uOpt ? 'selected' : '' ?>><?= $uOpt ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <input type="text" name="sq" value="<?= e($suratSearch ?? '') ?>" placeholder="Cari nomor surat / siswa..."
+                           class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-48">
+                    <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer">
+                        Filter
+                    </button>
+                </form>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 text-slate-500 font-bold uppercase text-[10.5px] border-b border-slate-200">
+                        <tr>
+                            <th class="py-3 px-4">Nomor &amp; Tanggal Surat</th>
+                            <th class="py-3 px-3">Jenis Surat</th>
+                            <th class="py-3 px-3">Siswa &amp; Unit</th>
+                            <th class="py-3 px-3">Kepala Sekolah / Penandatangan</th>
+                            <th class="py-3 px-3">Ringkasan / Jadwal</th>
+                            <th class="py-3 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <?php if (empty($suratList)): ?>
+                            <tr>
+                                <td colspan="6" class="py-12 text-center text-slate-400">
+                                    Belum ada riwayat surat. Klik tombol <strong>+ Generate Surat Tagihan</strong> atau <strong>+ Generate Surat Panggilan Kepsek</strong> di atas.
+                                </td>
+                            </tr>
+                        <?php else: foreach ($suratList as $sl):
+                            $isPgl = ($sl['jenis_surat'] === 'panggilan_kepsek');
+                        ?>
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-3.5 px-4 whitespace-nowrap">
+                                    <div class="font-mono font-extrabold text-slate-900"><?= e($sl['nomor_surat']) ?></div>
+                                    <div class="text-[10.5px] text-slate-400 mt-0.5">
+                                        <?= PembayaranSiswaModel::formatTanggalIndo($sl['tanggal_surat']) ?>
+                                        <?php if (!empty($sl['creator_name'])): ?> &bull; oleh <?= e($sl['creator_name']) ?><?php endif; ?>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3 whitespace-nowrap">
+                                    <?php if ($isPgl): ?>
+                                        <span class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                                            📩 Panggilan Kepsek Ke-<?= PembayaranSiswaModel::toRoman((int)$sl['panggilan_ke']) ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span class="px-2.5 py-1 rounded-full text-[10.5px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">
+                                            📄 Surat Tagihan
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-3">
+                                    <div class="font-extrabold text-slate-900"><?= e($sl['nama_siswa'] ?: '-') ?></div>
+                                    <div class="text-[10.5px] text-slate-500">
+                                        <span class="font-mono font-bold text-sky-700"><?= e($sl['id_pembayaran']) ?></span>
+                                        &bull; <span class="font-bold"><?= e($sl['unit']) ?></span>
+                                        <?php if (!empty($sl['kelas'])): ?> &bull; <?= e($sl['kelas']) ?><?php endif; ?>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3">
+                                    <div class="font-bold text-slate-800"><?= e($sl['kepala_sekolah_nama'] ?: '-') ?></div>
+                                    <div class="text-[10.5px] text-slate-400">
+                                        <?= $isPgl ? 'Kepala Sekolah (' . e($sl['unit']) . ')' : ('Kepsek &amp; ' . e($sl['penandatangan_keuangan_nama'] ?: 'Bagian Keuangan')) ?>
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-3 max-w-xs">
+                                    <?php if ($isPgl): ?>
+                                        <div class="font-semibold text-rose-700 text-[11px]">
+                                            📅 <?= e($sl['jadwal_hari_tanggal'] ?: '-') ?> <?= e($sl['jadwal_waktu'] ? ('• ' . $sl['jadwal_waktu']) : '') ?>
+                                        </div>
+                                        <div class="truncate text-[10.5px] text-slate-500" title="<?= e($sl['jadwal_tempat'] ?? '') ?>">
+                                            📍 <?= e($sl['jadwal_tempat'] ?: '-') ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <?php if (!empty($sl['total_tagihan_teks'])): ?>
+                                            <div class="font-bold text-slate-800 text-[11px]"><?= e($sl['total_tagihan_teks']) ?></div>
+                                        <?php elseif (!empty($sl['text_1'])): ?>
+                                            <div class="truncate text-[11px] text-slate-700" title="<?= e($sl['text_1']) ?>"><?= e($sl['text_1']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($sl['jatuh_tempo'])): ?>
+                                            <div class="text-[10.5px] text-amber-700 font-semibold">Jatuh Tempo: <?= e($sl['jatuh_tempo']) ?></div>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                                    <div class="flex items-center justify-end gap-1.5">
+                                        <a href="<?= url('pembayaran-siswa/surat/cetak?id=' . (int)$sl['id']) ?>" target="_blank"
+                                           class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 text-white font-bold text-[11px]">
+                                            🖨️ Cetak A4
+                                        </a>
+                                        <button type="button" onclick="openSiswaHistoryModal('<?= e($sl['id_pembayaran']) ?>')"
+                                                class="px-2 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-[11px] cursor-pointer" title="Lihat Riwayat Siswa">
+                                            🕒
+                                        </button>
+                                        <form method="POST" action="<?= url('pembayaran-siswa/surat/delete') ?>" data-no-pjax class="inline"
+                                              onsubmit="return confirm('Hapus riwayat surat <?= e($sl['nomor_surat']) ?>?')">
+                                            <?= CSRF::field() ?>
+                                            <input type="hidden" name="surat_id" value="<?= (int)$sl['id'] ?>">
+                                            <button type="submit" class="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[11px] cursor-pointer" title="Hapus">
+                                                ✕
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
             </div>
         </div>
 
@@ -795,12 +1296,271 @@ $waDelaySec = max(0, (int)($waSettings['delay_seconds'] ?? 2));
             </div>
         </div>
     <?php endif; ?>
+
+    <!-- ══════════ MODAL GLOBAL 1: GENERATE SURAT TAGIHAN & SURAT PANGGILAN KEPALA SEKOLAH ══════════ -->
+    <div id="modalGenerateSurat" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-6">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h3 id="gsModalTitle" class="text-base font-extrabold text-slate-900">📄 Generate Surat Tagihan Resmi</h3>
+                    <p id="gsModalSubtitle" class="text-xs text-slate-500">Data rincian tagihan ditarik dari hasil import Excel &amp; nama Kepala Sekolah otomatis dari Pengaturan Sistem.</p>
+                </div>
+                <button type="button" onclick="closeGenerateSuratModal()" class="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-800 cursor-pointer shrink-0">✕</button>
+            </div>
+
+            <form id="formGenerateSurat" method="POST" action="<?= url('pembayaran-siswa/surat/generate') ?>" data-no-pjax class="p-6 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+                <?= CSRF::field() ?>
+                <input type="hidden" name="return_tab" value="<?= e($activeTab) ?>">
+                <input type="hidden" name="batch_id" id="gs_batch_id" value="">
+                <input type="hidden" name="item_id" id="gs_item_id" value="">
+                <input type="hidden" name="ajax" value="1">
+
+                <!-- Switch Jenis Surat -->
+                <div class="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-slate-100">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="jenis_surat" value="tagihan" id="gs_jenis_tagihan" checked onchange="onSuratJenisChange()" class="peer hidden">
+                        <div class="py-2.5 px-3 rounded-xl text-center font-extrabold text-slate-600 peer-checked:bg-sky-600 peer-checked:text-white transition-all">
+                            📄 Surat Tagihan Pembayaran
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="jenis_surat" value="panggilan_kepsek" id="gs_jenis_panggilan" onchange="onSuratJenisChange()" class="peer hidden">
+                        <div class="py-2.5 px-3 rounded-xl text-center font-extrabold text-slate-600 peer-checked:bg-rose-600 peer-checked:text-white transition-all">
+                            📩 Surat Panggilan Kepala Sekolah
+                        </div>
+                    </label>
+                </div>
+
+                <!-- Pilih Cepat Siswa dari Data Import -->
+                <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-1.5">
+                    <label class="block text-[11px] font-extrabold text-indigo-900">Ambil Data Otomatis dari Siswa yang Sudah Di-Import</label>
+                    <select id="gs_student_picker" onchange="onStudentPickerChange(this.value)"
+                            class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-semibold">
+                        <option value="">-- Pilih Siswa Hasil Import (diurutkan dari paling banyak ditagih) --</option>
+                        <?php foreach ($importedStudentOptions as $opt): ?>
+                            <option value="<?= e($opt['id_pembayaran']) ?>">
+                                <?= e($opt['id_pembayaran']) ?> — <?= e($opt['nama_siswa'] ?: 'Tanpa Nama') ?> (<?= e($opt['unit_resolved']) ?><?= !empty($opt['kelas']) ? (' • ' . e($opt['kelas'])) : '' ?>) [Ditagih <?= (int)$opt['total_penagihan'] ?>x]
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div id="gs_prefill_status" class="text-[11px] text-indigo-700 font-semibold hidden"></div>
+                </div>
+
+                <!-- Identitas Siswa & Unit -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">ID Pembayaran *</label>
+                        <input type="text" name="id_pembayaran" id="gs_id_pembayaran" required placeholder="Contoh: 20260001"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Nama Siswa</label>
+                        <input type="text" name="nama_siswa" id="gs_nama_siswa" placeholder="Nama lengkap siswa"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Unit Sekolah (Penentu Kepala Sekolah) *</label>
+                        <select name="unit" id="gs_unit" onchange="onSuratUnitChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white">
+                            <option value="PAUD">PAUD</option>
+                            <option value="SD" selected>SD</option>
+                            <option value="SMP">SMP</option>
+                            <option value="SMA">SMA</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Info Otomatis Kepala Sekolah dari Pengaturan Sistem -->
+                <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <div class="text-[10.5px] font-extrabold text-emerald-700 uppercase">Kepala Sekolah (Otomatis dari Pengaturan Sistem)</div>
+                        <div id="gs_kepsek_preview_name" class="text-sm font-black text-emerald-950 mt-0.5">-</div>
+                        <div id="gs_kepsek_preview_school" class="text-[11px] text-emerald-800">-</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-lg bg-white text-emerald-700 border border-emerald-200 text-[10.5px] font-bold self-start sm:self-center">
+                        Sinkron Pengaturan Sistem
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Kelas</label>
+                        <input type="text" name="kelas" id="gs_kelas" placeholder="Misal: 3 Abdurrahman"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Nama Orang Tua / Wali (Tujuan)</label>
+                        <input type="text" name="nama_wali" id="gs_nama_wali" value="Bapak/Ibu Orang Tua / Wali Murid"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">No. WA (Opsional)</label>
+                        <input type="text" name="no_wa" id="gs_no_wa" placeholder="08..."
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono">
+                    </div>
+                </div>
+
+                <!-- Nomor, Tanggal & Perihal Surat -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Nomor Surat (Otomatis / Bisa Edit)</label>
+                        <input type="text" name="nomor_surat" id="gs_nomor_surat"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Tanggal Surat</label>
+                        <input type="date" name="tanggal_surat" id="gs_tanggal_surat" value="<?= date('Y-m-d') ?>"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Lampiran</label>
+                        <input type="text" name="lampiran" id="gs_lampiran" value="-"
+                               class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-700 mb-1">Perihal Surat</label>
+                    <input type="text" name="perihal" id="gs_perihal" value="Pemberitahuan & Tagihan Pembayaran Biaya Pendidikan"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                </div>
+
+                <!-- Blok Khusus SURAT TAGIHAN -->
+                <div id="gs_section_tagihan" class="p-4 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-3">
+                    <div class="font-extrabold text-sky-900">Detail Khusus Surat Tagihan</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Total / Ringkasan Tagihan (Opsional)</label>
+                            <input type="text" name="total_tagihan_teks" id="gs_total_tagihan_teks" placeholder="Contoh: Rp 1.350.000 (3 Bulan)"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Batas Waktu / Jatuh Tempo</label>
+                            <input type="text" name="jatuh_tempo" id="gs_jatuh_tempo" placeholder="Contoh: 15 Desember 2026"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Penandatangan Bagian Keuangan</label>
+                            <input type="text" name="penandatangan_keuangan_nama" id="gs_keu_nama" value="<?= e($bendaharaInfo['nama'] ?? '') ?>" placeholder="Nama Bendahara Yayasan"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Jabatan Bagian Keuangan</label>
+                            <input type="text" name="penandatangan_keuangan_jabatan" id="gs_keu_jab" value="<?= e($bendaharaInfo['jabatan'] ?? 'Bendahara Yayasan / Bagian Keuangan') ?>"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-700 mb-1">Informasi Rekening / Cara Pembayaran</label>
+                        <textarea name="info_rekening" id="gs_info_rekening" rows="2" placeholder="Misal: Pembayaran dapat dilakukan langsung ke loket Keuangan Yayasan atau transfer BSI a.n. Yayasan Bina Insan Palu..."
+                                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white"></textarea>
+                    </div>
+                </div>
+
+                <!-- Blok Khusus SURAT PANGGILAN KEPALA SEKOLAH -->
+                <div id="gs_section_panggilan" class="hidden p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-3">
+                    <div class="font-extrabold text-rose-900">Detail Jadwal Surat Panggilan Kepala Sekolah</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Panggilan Ke-</label>
+                            <select name="panggilan_ke" id="gs_panggilan_ke" onchange="onPanggilanKeChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
+                                <option value="1">Panggilan Ke-I (Pertama)</option>
+                                <option value="2">Panggilan Ke-II (Kedua)</option>
+                                <option value="3">Panggilan Ke-III (Ketiga)</option>
+                                <option value="4">Panggilan Ke-IV</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Hari / Tanggal Pertemuan *</label>
+                            <input type="text" name="jadwal_hari_tanggal" id="gs_jadwal_hari_tanggal" placeholder="Misal: Rabu, 10 Desember 2026"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Waktu *</label>
+                            <input type="text" name="jadwal_waktu" id="gs_jadwal_waktu" value="08.30 WITA s.d. Selesai"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Tempat Pertemuan</label>
+                            <input type="text" name="jadwal_tempat" id="gs_jadwal_tempat" value="Ruang Kepala Sekolah"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Agenda Pertemuan</label>
+                            <input type="text" name="jadwal_agenda" id="gs_jadwal_agenda" value="Silaturahmi dan Koordinasi Penyelesaian Administrasi Pembayaran Pendidikan Ananda"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Rincian Tagihan dari Import Excel (text_1..text_5) -->
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="font-extrabold text-slate-800">Rincian Data Tagihan (dari Import Excel <code>text_1</code>–<code>text_5</code>)</span>
+                        <span class="text-[10.5px] text-slate-400">Baris kosong tidak ditampilkan di surat</span>
+                    </div>
+                    <div class="grid grid-cols-1 gap-2">
+                        <?php for ($ti = 1; $ti <= 5; $ti++): ?>
+                            <div class="flex items-center gap-2">
+                                <span class="w-12 text-center py-1 rounded bg-slate-200 text-slate-700 font-mono text-[10px] font-bold shrink-0">text_<?= $ti ?></span>
+                                <input type="text" name="text_<?= $ti ?>" id="gs_text_<?= $ti ?>" placeholder="Rincian tagihan baris <?= $ti ?> (opsional)"
+                                       class="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white">
+                            </div>
+                        <?php endfor; ?>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-700 mb-1">Catatan Tambahan di Surat (Opsional)</label>
+                    <textarea name="catatan_tambahan" id="gs_catatan_tambahan" rows="2" placeholder="Catatan khusus bila diperlukan..."
+                              class="w-full px-3 py-2 rounded-xl border border-slate-200"></textarea>
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-end gap-2">
+                    <button type="button" onclick="closeGenerateSuratModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">
+                        Batal
+                    </button>
+                    <button type="button" id="btnGsSaveOnly" onclick="submitGenerateSurat(false)"
+                            class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold cursor-pointer">
+                        💾 Simpan ke Riwayat
+                    </button>
+                    <button type="button" id="btnGsSaveAndPrint" onclick="submitGenerateSurat(true)"
+                            class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold shadow-md cursor-pointer">
+                        🖨️ Simpan &amp; Cetak Surat (A4)
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ══════════ MODAL GLOBAL 2: TIMELINE RIWAYAT PENAGIHAN SISWA ══════════ -->
+    <div id="modalSiswaHistory" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-6">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <h3 id="shModalTitle" class="text-base font-extrabold text-slate-900">🕒 Detail Riwayat Penagihan Siswa</h3>
+                    <p id="shModalSub" class="text-xs text-slate-500">Memuat data riwayat...</p>
+                </div>
+                <button type="button" onclick="closeSiswaHistoryModal()" class="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-800 cursor-pointer shrink-0">✕</button>
+            </div>
+            <div id="shModalBody" class="p-6 max-h-[80vh] overflow-y-auto space-y-4 text-xs">
+                <div class="py-10 text-center text-slate-400">Memuat riwayat penagihan siswa...</div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
 var PS_ACTIVE_TAB = <?= json_encode($activeTab) ?>;
 var PS_WA_DELAY_MS = <?= (int)($waDelaySec * 1000) ?>;
 var PS_CURRENT_PREVIEW_ITEM = <?= json_encode($samplePreviewItem ?? null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+var PS_SCHOOL_CONFIGS = <?= json_encode($schoolConfigs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+var PS_NEXT_NOMOR_TAGIHAN = <?= json_encode($nextNomorTagihan) ?>;
+var PS_NEXT_NOMOR_PANGGILAN = <?= json_encode($nextNomorPanggilanByUnit, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+var PS_CETAK_SURAT_BASE = <?= json_encode(url('pembayaran-siswa/surat/cetak?id=')) ?>;
 var psBroadcastRunning = false;
 var psBroadcastStopFlag = false;
 
@@ -1154,5 +1914,347 @@ if (PS_ACTIVE_TAB === 'broadcast') {
         }
         pollKeuanganWaStatus(false);
     }, 3500);
+}
+
+// ══════════ MODAL GENERATE SURAT TAGIHAN & PANGGILAN KEPSEK ══════════
+function psToRomanJS(n) {
+    var map = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
+    return map[n] || String(n);
+}
+
+function psEscapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getSelectedSuratJenis() {
+    var pgl = document.getElementById('gs_jenis_panggilan');
+    return (pgl && pgl.checked) ? 'panggilan_kepsek' : 'tagihan';
+}
+
+function updateKepsekPreviewAndNomor(forceNomor) {
+    var unitEl = document.getElementById('gs_unit');
+    var unit = unitEl ? unitEl.value : 'SD';
+    var cfg = (PS_SCHOOL_CONFIGS && PS_SCHOOL_CONFIGS[unit]) ? PS_SCHOOL_CONFIGS[unit] : {};
+    var nameEl = document.getElementById('gs_kepsek_preview_name');
+    var schoolEl = document.getElementById('gs_kepsek_preview_school');
+    if (nameEl) {
+        nameEl.textContent = (cfg.kepala_sekolah && cfg.kepala_sekolah.trim())
+            ? cfg.kepala_sekolah
+            : '(Nama Kepala Sekolah Unit ' + unit + ' belum diisi di Pengaturan Sistem)';
+    }
+    if (schoolEl) {
+        schoolEl.textContent = (cfg.nama_sekolah || ('Unit ' + unit)) + (cfg.nip_kepsek ? (' • NIP/NIY: ' + cfg.nip_kepsek) : '');
+    }
+
+    var tempatEl = document.getElementById('gs_jadwal_tempat');
+    if (tempatEl && (!tempatEl.value || tempatEl.value.indexOf('Ruang Kepala Sekolah') === 0)) {
+        tempatEl.value = 'Ruang Kepala Sekolah ' + (cfg.nama_sekolah || unit);
+    }
+
+    var nomorEl = document.getElementById('gs_nomor_surat');
+    if (nomorEl && forceNomor) {
+        var jenis = getSelectedSuratJenis();
+        nomorEl.value = (jenis === 'panggilan_kepsek')
+            ? ((PS_NEXT_NOMOR_PANGGILAN && PS_NEXT_NOMOR_PANGGILAN[unit]) ? PS_NEXT_NOMOR_PANGGILAN[unit] : '')
+            : (PS_NEXT_NOMOR_TAGIHAN || '');
+    }
+}
+
+function onSuratUnitChange() {
+    updateKepsekPreviewAndNomor(true);
+}
+
+function onPanggilanKeChange() {
+    if (getSelectedSuratJenis() !== 'panggilan_kepsek') return;
+    var ke = parseInt(document.getElementById('gs_panggilan_ke')?.value || '1', 10);
+    var perihalEl = document.getElementById('gs_perihal');
+    if (perihalEl) {
+        perihalEl.value = 'Surat Panggilan Orang Tua / Wali Murid (Panggilan Ke-' + psToRomanJS(ke) + ')';
+    }
+}
+
+function onSuratJenisChange() {
+    var jenis = getSelectedSuratJenis();
+    var isPgl = (jenis === 'panggilan_kepsek');
+    document.getElementById('gs_section_tagihan')?.classList.toggle('hidden', isPgl);
+    document.getElementById('gs_section_panggilan')?.classList.toggle('hidden', !isPgl);
+
+    var titleEl = document.getElementById('gsModalTitle');
+    if (titleEl) {
+        titleEl.textContent = isPgl ? '📩 Generate Surat Panggilan Kepala Sekolah' : '📄 Generate Surat Tagihan Resmi';
+    }
+
+    var perihalEl = document.getElementById('gs_perihal');
+    if (perihalEl) {
+        if (isPgl) {
+            var ke = parseInt(document.getElementById('gs_panggilan_ke')?.value || '1', 10);
+            perihalEl.value = 'Surat Panggilan Orang Tua / Wali Murid (Panggilan Ke-' + psToRomanJS(ke) + ')';
+        } else {
+            perihalEl.value = 'Pemberitahuan & Tagihan Pembayaran Biaya Pendidikan';
+        }
+    }
+    updateKepsekPreviewAndNomor(true);
+}
+
+async function fetchPrefillForSurat(itemId, idPembayaran) {
+    var statusEl = document.getElementById('gs_prefill_status');
+    if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = 'Mengambil data import terbaru siswa...';
+    }
+    try {
+        var qs = [];
+        if (itemId) qs.push('item_id=' + encodeURIComponent(itemId));
+        if (idPembayaran) qs.push('id_pembayaran=' + encodeURIComponent(idPembayaran));
+        var res = await fetch('<?= url('pembayaran-siswa/api/import-data') ?>?' + qs.join('&'), { cache: 'no-store' });
+        var json = await res.json();
+        if (!json.success || !json.data) {
+            if (statusEl) statusEl.textContent = 'Data import tidak ditemukan, silakan isi manual.';
+            return;
+        }
+        var d = json.data;
+        if (json.next_nomor_tagihan) PS_NEXT_NOMOR_TAGIHAN = json.next_nomor_tagihan;
+        if (json.next_nomor_panggilan && d.unit) {
+            PS_NEXT_NOMOR_PANGGILAN[d.unit] = json.next_nomor_panggilan;
+        }
+
+        document.getElementById('gs_batch_id').value = d.batch_id || '';
+        document.getElementById('gs_item_id').value = d.item_id || '';
+        document.getElementById('gs_id_pembayaran').value = d.id_pembayaran || '';
+        document.getElementById('gs_nama_siswa').value = d.nama_siswa || '';
+        document.getElementById('gs_kelas').value = d.kelas || '';
+        document.getElementById('gs_no_wa').value = d.no_wa || '';
+
+        var unitEl = document.getElementById('gs_unit');
+        if (unitEl && d.unit) unitEl.value = d.unit;
+
+        for (var i = 1; i <= 5; i++) {
+            var ti = document.getElementById('gs_text_' + i);
+            if (ti) ti.value = d['text_' + i] || '';
+        }
+
+        var keEl = document.getElementById('gs_panggilan_ke');
+        if (keEl && d.next_panggilan_ke) {
+            var nextKe = Math.min(4, Math.max(1, parseInt(d.next_panggilan_ke, 10)));
+            keEl.value = String(nextKe);
+        }
+
+        var picker = document.getElementById('gs_student_picker');
+        if (picker && d.id_pembayaran) picker.value = d.id_pembayaran;
+
+        onSuratJenisChange();
+
+        if (statusEl) {
+            statusEl.textContent = '✓ Data terisi otomatis'
+                + (d.nama_batch ? (' dari batch "' + d.nama_batch + '"') : '')
+                + ' • Riwayat sebelumnya: ' + (d.total_import || 0) + 'x import, '
+                + (d.total_wa_sent || 0) + 'x WA terkirim, '
+                + (d.total_surat_tagihan || 0) + 'x Surat Tagihan, '
+                + (d.total_surat_panggilan || 0) + 'x Surat Panggilan.';
+        }
+    } catch (e) {
+        if (statusEl) statusEl.textContent = 'Gagal memuat data otomatis: ' + e.message;
+    }
+}
+
+function onStudentPickerChange(idPembayaran) {
+    if (!idPembayaran) return;
+    fetchPrefillForSurat(null, idPembayaran);
+}
+
+function openGenerateSuratModal(jenis, itemId, idPembayaran) {
+    closeSiswaHistoryModal();
+    var m = document.getElementById('modalGenerateSurat');
+    if (!m) return;
+
+    var rTag = document.getElementById('gs_jenis_tagihan');
+    var rPgl = document.getElementById('gs_jenis_panggilan');
+    if (jenis === 'panggilan_kepsek' && rPgl) {
+        rPgl.checked = true;
+    } else if (rTag) {
+        rTag.checked = true;
+    }
+
+    // Reset ringkas jika dibuka kosong
+    if (!itemId && !idPembayaran) {
+        document.getElementById('gs_batch_id').value = '';
+        document.getElementById('gs_item_id').value = '';
+        document.getElementById('gs_id_pembayaran').value = '';
+        document.getElementById('gs_nama_siswa').value = '';
+        document.getElementById('gs_kelas').value = '';
+        document.getElementById('gs_no_wa').value = '';
+        for (var i = 1; i <= 5; i++) {
+            var ti = document.getElementById('gs_text_' + i);
+            if (ti) ti.value = '';
+        }
+        var picker = document.getElementById('gs_student_picker');
+        if (picker) picker.value = '';
+        document.getElementById('gs_prefill_status')?.classList.add('hidden');
+        onSuratJenisChange();
+    } else {
+        onSuratJenisChange();
+        fetchPrefillForSurat(itemId, idPembayaran);
+    }
+
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+}
+
+function closeGenerateSuratModal() {
+    var m = document.getElementById('modalGenerateSurat');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+}
+
+async function submitGenerateSurat(openPrintAfter) {
+    var form = document.getElementById('formGenerateSurat');
+    if (!form) return;
+    var idPay = document.getElementById('gs_id_pembayaran')?.value.trim() || '';
+    if (!idPay) {
+        alert('ID Pembayaran siswa wajib diisi (atau pilih siswa dari dropdown di atas).');
+        return;
+    }
+
+    var btnSave = document.getElementById('btnGsSaveOnly');
+    var btnPrint = document.getElementById('btnGsSaveAndPrint');
+    if (btnSave) btnSave.disabled = true;
+    if (btnPrint) { btnPrint.disabled = true; btnPrint.textContent = 'Menyimpan & menyiapkan surat...'; }
+
+    try {
+        var fd = new FormData(form);
+        var res = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        var json = await res.json();
+        if (!json.success) {
+            alert(json.message || 'Gagal menyimpan surat.');
+            return;
+        }
+        closeGenerateSuratModal();
+        if (openPrintAfter && json.cetak_url) {
+            window.open(json.cetak_url, '_blank');
+        }
+        window.location.reload();
+    } catch (e) {
+        alert('Kesalahan jaringan saat menyimpan surat: ' + e.message);
+    } finally {
+        if (btnSave) btnSave.disabled = false;
+        if (btnPrint) { btnPrint.disabled = false; btnPrint.textContent = '🖨️ Simpan & Cetak Surat (A4)'; }
+    }
+}
+
+// ══════════ MODAL TIMELINE RIWAYAT PENAGIHAN SISWA ══════════
+async function openSiswaHistoryModal(idPembayaran) {
+    var m = document.getElementById('modalSiswaHistory');
+    var titleEl = document.getElementById('shModalTitle');
+    var subEl = document.getElementById('shModalSub');
+    var bodyEl = document.getElementById('shModalBody');
+    if (!m || !bodyEl) return;
+
+    if (titleEl) titleEl.textContent = '🕒 Riwayat Penagihan — ' + idPembayaran;
+    if (subEl) subEl.textContent = 'Memuat seluruh riwayat import, broadcast WA, dan surat resmi...';
+    bodyEl.innerHTML = '<div class="py-10 text-center text-slate-400">Memuat riwayat penagihan...</div>';
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+
+    try {
+        var res = await fetch('<?= url('pembayaran-siswa/api/siswa-history') ?>?id_pembayaran=' + encodeURIComponent(idPembayaran), { cache: 'no-store' });
+        var json = await res.json();
+        if (!json.success || !json.data) {
+            bodyEl.innerHTML = '<div class="py-8 text-center text-rose-500 font-bold">Gagal memuat riwayat siswa.</div>';
+            return;
+        }
+        var d = json.data;
+        if (titleEl) titleEl.textContent = '🕒 ' + (d.nama_siswa || d.id_pembayaran);
+        if (subEl) {
+            subEl.textContent = 'ID: ' + d.id_pembayaran + ' • Unit ' + (d.unit || '-')
+                + (d.kelas ? (' • Kelas ' + d.kelas) : '')
+                + (d.no_wa ? (' • WA +' + d.no_wa) : '');
+        }
+
+        var latestItemId = d.latest_import ? d.latest_import.id : 0;
+        var html = '';
+        html += '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">';
+        html += '  <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200"><div class="text-[10px] font-bold text-slate-400 uppercase">Masuk Import</div><div class="text-xl font-black text-slate-900 mt-0.5">' + (d.total_import || 0) + 'x</div></div>';
+        html += '  <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] font-bold text-emerald-600 uppercase">WA Terkirim</div><div class="text-xl font-black text-emerald-700 mt-0.5">' + (d.total_wa_sent || 0) + 'x</div></div>';
+        html += '  <div class="p-3 rounded-2xl bg-sky-50 border border-sky-200"><div class="text-[10px] font-bold text-sky-600 uppercase">Surat Tagihan</div><div class="text-xl font-black text-sky-700 mt-0.5">' + (d.total_surat_tagihan || 0) + 'x</div></div>';
+        html += '  <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200"><div class="text-[10px] font-bold text-rose-600 uppercase">Surat Panggilan</div><div class="text-xl font-black text-rose-700 mt-0.5">' + (d.total_surat_panggilan || 0) + 'x</div></div>';
+        html += '</div>';
+
+        html += '<div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200">';
+        html += '  <div class="font-bold text-indigo-900">Total Aktivitas Penagihan: <span class="text-rose-600 font-black">' + (d.total_penagihan || 0) + ' kali</span></div>';
+        html += '  <div class="flex flex-wrap gap-1.5">';
+        html += '    <button type="button" onclick="openGenerateSuratModal(\'tagihan\', ' + latestItemId + ', \'' + psEscapeHtml(d.id_pembayaran) + '\')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer">📄 + Surat Tagihan</button>';
+        html += '    <button type="button" onclick="openGenerateSuratModal(\'panggilan_kepsek\', ' + latestItemId + ', \'' + psEscapeHtml(d.id_pembayaran) + '\')" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer">📩 + Panggilan Kepsek</button>';
+        html += '  </div>';
+        html += '</div>';
+
+        var tl = d.timeline || [];
+        if (!tl.length) {
+            html += '<div class="py-8 text-center text-slate-400">Belum ada aktivitas penagihan tercatat.</div>';
+        } else {
+            html += '<div class="space-y-2.5">';
+            tl.forEach(function (ev) {
+                var badge = '';
+                var borderCls = 'border-slate-200 bg-white';
+                var extraBtn = '';
+                if (ev.type === 'broadcast') {
+                    var stMap = {
+                        sent: '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">✓ WA Terkirim</span>',
+                        failed: '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">✕ WA Gagal</span>',
+                        no_phone: '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">Tanpa WA</span>',
+                        pending: '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">Menunggu Kirim</span>'
+                    };
+                    badge = stMap[ev.status] || stMap.pending;
+                } else if (ev.type === 'surat_tagihan') {
+                    borderCls = 'border-sky-200 bg-sky-50/30';
+                    badge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800">📄 Surat Tagihan</span>';
+                    extraBtn = '<a href="' + PS_CETAK_SURAT_BASE + ev.surat_id + '" target="_blank" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 text-white font-bold text-[10.5px]">🖨️ Cetak A4</a>';
+                } else {
+                    borderCls = 'border-rose-200 bg-rose-50/30';
+                    badge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800">📩 Panggilan Kepsek</span>';
+                    extraBtn = '<a href="' + PS_CETAK_SURAT_BASE + ev.surat_id + '" target="_blank" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-700 text-white font-bold text-[10.5px]">🖨️ Cetak A4</a>';
+                }
+
+                html += '<div class="p-3.5 rounded-2xl border ' + borderCls + ' space-y-1.5">';
+                html += '  <div class="flex flex-wrap items-center justify-between gap-2">';
+                html += '    <div class="flex flex-wrap items-center gap-2">' + badge + '<span class="font-extrabold text-slate-900">' + psEscapeHtml(ev.title) + '</span></div>';
+                html += '    <div class="flex items-center gap-2"><span class="text-[10.5px] text-slate-400 font-mono">' + psEscapeHtml(ev.timestamp || '') + '</span>' + extraBtn + '</div>';
+                html += '  </div>';
+                if (ev.subtitle) {
+                    html += '  <div class="text-[11px] text-slate-500 font-semibold">' + psEscapeHtml(ev.subtitle) + '</div>';
+                }
+                if (ev.kepsek) {
+                    html += '  <div class="text-[11px] text-slate-600">Kepala Sekolah (' + psEscapeHtml(ev.unit || '') + '): <strong>' + psEscapeHtml(ev.kepsek) + '</strong>' + (ev.jadwal ? (' • Jadwal: <strong>' + psEscapeHtml(ev.jadwal) + '</strong>') : '') + '</div>';
+                }
+                if (ev.texts && ev.texts.length) {
+                    html += '  <div class="mt-1 pl-2.5 border-l-2 border-slate-200 space-y-0.5 text-[11px] text-slate-600">';
+                    ev.texts.forEach(function (t) {
+                        html += '<div>&bull; ' + psEscapeHtml(t) + '</div>';
+                    });
+                    html += '  </div>';
+                }
+                if (ev.last_error) {
+                    html += '  <div class="text-[10.5px] text-rose-600">Error: ' + psEscapeHtml(ev.last_error) + '</div>';
+                }
+                html += '</div>';
+            });
+            html += '</div>';
+        }
+        bodyEl.innerHTML = html;
+    } catch (e) {
+        bodyEl.innerHTML = '<div class="py-8 text-center text-rose-500 font-bold">Kesalahan jaringan: ' + psEscapeHtml(e.message) + '</div>';
+    }
+}
+
+function closeSiswaHistoryModal() {
+    var m = document.getElementById('modalSiswaHistory');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
 }
 </script>

@@ -15,6 +15,8 @@ $waIsConnSb = !empty($waConnSb['connected']);
 $totalBatchSb = (int)($dashboardData['total_batch'] ?? 0);
 $sentItemsSb = (int)($dashboardData['sent_items'] ?? 0);
 $pendingItemsSb = (int)($dashboardData['pending_items'] ?? 0);
+$totalSiswaDitagihSb = (int)($dashboardData['total_siswa_ditagih'] ?? 0);
+$totalSuratSb = (int)($dashboardData['total_surat'] ?? 0);
 ?>
 <aside id="sidebar"
        class="fixed top-0 left-0 z-50 w-[280px] h-screen transition-transform duration-300 ease-in-out -translate-x-full lg:translate-x-0 bg-primary-900 border-r border-primary-800 flex flex-col"
@@ -84,6 +86,18 @@ $pendingItemsSb = (int)($dashboardData['pending_items'] ?? 0);
                         'label' => 'Broadcast Tagihan',
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" /></svg>',
                         'badge' => $pendingItemsSb > 0 ? $pendingItemsSb : null,
+                    ],
+                    [
+                        'key'   => 'history',
+                        'label' => 'Riwayat Penagihan',
+                        'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>',
+                        'badge' => $totalSiswaDitagihSb > 0 ? $totalSiswaDitagihSb : null,
+                    ],
+                    [
+                        'key'   => 'surat',
+                        'label' => 'Surat Tagihan & Panggilan',
+                        'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>',
+                        'badge' => $totalSuratSb > 0 ? $totalSuratSb : null,
                     ],
                     [
                         'key'   => 'wa_gateway',

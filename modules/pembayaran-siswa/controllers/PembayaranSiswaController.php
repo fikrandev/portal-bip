@@ -14,7 +14,7 @@ class PembayaranSiswaController
         PembayaranSiswaModel::init();
 
         $activeTab = trim((string)($_GET['tab'] ?? 'dashboard'));
-        if (!in_array($activeTab, ['dashboard', 'broadcast', 'wa_gateway'], true)) {
+        if (!in_array($activeTab, ['dashboard', 'broadcast', 'history', 'surat', 'wa_gateway'], true)) {
             $activeTab = 'dashboard';
         }
 
@@ -41,6 +41,37 @@ class PembayaranSiswaController
             ? PembayaranSiswaModel::getMasterList($masterSearch ?: null, 200)
             : [];
 
+        // Data History Penagihan & Ranking Terbanyak Ditagih
+        $historySearch = trim((string)($_GET['hq'] ?? ''));
+        $historyUnit   = strtoupper(trim((string)($_GET['hunit'] ?? '')));
+        $historySort   = trim((string)($_GET['hsort'] ?? 'most_billed'));
+        if (!in_array($historySort, ['most_billed', 'most_wa', 'most_import', 'most_surat', 'latest'], true)) {
+            $historySort = 'most_billed';
+        }
+        $historyRanking = ($activeTab === 'history')
+            ? PembayaranSiswaModel::getBillingHistoryRanking($historySearch ?: null, $historyUnit ?: null, $historySort, 300)
+            : [];
+
+        // Data Surat Tagihan & Surat Panggilan Kepsek
+        $suratFilterJenis = trim((string)($_GET['sjenis'] ?? ''));
+        $suratFilterUnit  = strtoupper(trim((string)($_GET['sunit'] ?? '')));
+        $suratSearch      = trim((string)($_GET['sq'] ?? ''));
+        $suratList = ($activeTab === 'surat')
+            ? PembayaranSiswaModel::getSuratList($suratFilterJenis ?: null, $suratFilterUnit ?: null, $suratSearch ?: null, 250)
+            : [];
+
+        // Pengaturan Sistem: Kepala Sekolah per Unit & Bendahara (selalu siap untuk modal generate surat di tab dashboard/broadcast/history/surat)
+        $schoolConfigs = PembayaranSiswaModel::getSystemSchoolConfigs();
+        $bendaharaInfo = PembayaranSiswaModel::getBendaharaInfo();
+        $importedStudentOptions = in_array($activeTab, ['surat', 'history', 'dashboard'], true)
+            ? PembayaranSiswaModel::getImportedStudentOptions(300)
+            : [];
+        $nextNomorTagihan = PembayaranSiswaModel::generateNextNomorSurat('tagihan', 'SD');
+        $nextNomorPanggilanByUnit = [];
+        foreach (['PAUD', 'SD', 'SMP', 'SMA'] as $uCode) {
+            $nextNomorPanggilanByUnit[$uCode] = PembayaranSiswaModel::generateNextNomorSurat('panggilan_kepsek', $uCode);
+        }
+
         $waSettings = PembayaranWaService::getSettings();
         $waConnection = $dashboardData['wa_connection'];
         $waLogs = ($activeTab === 'wa_gateway') ? PembayaranWaService::getRecentLogs(40) : [];
@@ -51,6 +82,8 @@ class PembayaranSiswaController
             ['label' => 'Pembayaran Siswa', 'url' => url('pembayaran-siswa')],
             ['label' => match ($activeTab) {
                 'broadcast'  => 'Broadcast Tagihan',
+                'history'    => 'Riwayat Penagihan',
+                'surat'      => 'Surat Tagihan & Panggilan',
                 'wa_gateway' => 'WA Gateway Keuangan',
                 default      => 'Dashboard',
             }],
@@ -349,5 +382,147 @@ class PembayaranSiswaController
         }
         PembayaranWaService::clearLogs();
         Response::redirect($redirect, 'Log pengiriman WA Gateway Keuangan berhasil dibersihkan.', 'success');
+    }
+
+    // ══════════ SURAT TAGIHAN & SURAT PANGGILAN KEPALA SEKOLAH ══════════
+
+    public static function generateSurat(): void
+    {
+        $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+            || (!empty($_POST['ajax']) && $_POST['ajax'] === '1');
+
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'surat'));
+        if (!in_array($returnTab, ['dashboard', 'broadcast', 'history', 'surat'], true)) {
+            $returnTab = 'surat';
+        }
+        $redirect = url('pembayaran-siswa?tab=' . $returnTab);
+
+        if (!CSRF::validate()) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid.']);
+                exit;
+            }
+            Response::redirect($redirect, 'Token keamanan tidak valid.', 'error');
+            return;
+        }
+
+        try {
+            $surat = PembayaranSiswaModel::createSurat($_POST, Auth::id());
+            $cetakUrl = url('pembayaran-siswa/surat/cetak?id=' . (int)$surat['id']);
+            $labelJenis = ($surat['jenis_surat'] ?? '') === 'panggilan_kepsek'
+                ? 'Surat Panggilan Kepala Sekolah'
+                : 'Surat Tagihan';
+
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success'     => true,
+                    'message'     => "{$labelJenis} ({$surat['nomor_surat']}) berhasil dibuat dan disimpan ke riwayat.",
+                    'surat'       => $surat,
+                    'cetak_url'   => $cetakUrl,
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                exit;
+            }
+
+            if (!empty($_POST['open_print']) && $_POST['open_print'] === '1') {
+                header('Location: ' . $cetakUrl);
+                exit;
+            }
+
+            Response::redirect(
+                url('pembayaran-siswa?tab=surat'),
+                "{$labelJenis} nomor {$surat['nomor_surat']} berhasil diterbitkan dan masuk riwayat.",
+                'success'
+            );
+        } catch (Throwable $e) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+                exit;
+            }
+            Response::redirect($redirect, 'Gagal membuat surat: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function cetakSurat(): void
+    {
+        PembayaranSiswaModel::init();
+        $id = (int)($_GET['id'] ?? 0);
+        $surat = $id > 0 ? PembayaranSiswaModel::getSuratById($id) : null;
+        if (!$surat) {
+            http_response_code(404);
+            echo '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px;text-align:center;"><h3>Surat tidak ditemukan</h3><p>Data surat sudah dihapus atau tidak tersedia.</p><a href="' . htmlspecialchars(url('pembayaran-siswa?tab=surat')) . '">&larr; Kembali ke Pembayaran Siswa</a></body>';
+            exit;
+        }
+
+        $schoolConfigs = PembayaranSiswaModel::getSystemSchoolConfigs();
+        $unitKey = PembayaranSiswaModel::detectUnitFromText($surat['unit'] ?? 'SD', $surat['kelas'] ?? '');
+        $schoolCfg = $schoolConfigs[$unitKey] ?? $schoolConfigs['SD'];
+        $bendaharaInfo = PembayaranSiswaModel::getBendaharaInfo();
+
+        // Sinkronisasi nama Kepala Sekolah terbaru dari Pengaturan Sistem jika saat buat kosong atau tetap hormati snapshot
+        if (trim((string)($surat['kepala_sekolah_nama'] ?? '')) === '' && !empty($schoolCfg['kepala_sekolah'])) {
+            $surat['kepala_sekolah_nama'] = $schoolCfg['kepala_sekolah'];
+        }
+        if (trim((string)($surat['kepala_sekolah_nip'] ?? '')) === '' && !empty($schoolCfg['nip_kepsek'])) {
+            $surat['kepala_sekolah_nip'] = $schoolCfg['nip_kepsek'];
+        }
+        if (trim((string)($surat['penandatangan_keuangan_nama'] ?? '')) === '' && !empty($bendaharaInfo['nama'])) {
+            $surat['penandatangan_keuangan_nama'] = $bendaharaInfo['nama'];
+        }
+
+        include BASE_PATH . '/modules/pembayaran-siswa/views/cetak_surat.php';
+        exit;
+    }
+
+    public static function deleteSurat(): void
+    {
+        $redirect = url('pembayaran-siswa?tab=surat');
+        if (!CSRF::validate()) {
+            Response::redirect($redirect, 'Token keamanan tidak valid.', 'error');
+            return;
+        }
+        $id = (int)($_POST['surat_id'] ?? 0);
+        if ($id > 0 && PembayaranSiswaModel::deleteSurat($id)) {
+            Response::redirect($redirect, 'Riwayat surat berhasil dihapus.', 'success');
+        } else {
+            Response::redirect($redirect, 'Data surat tidak ditemukan.', 'error');
+        }
+    }
+
+    public static function apiSiswaHistory(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $idPembayaran = trim((string)($_GET['id_pembayaran'] ?? ''));
+        if ($idPembayaran === '') {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Parameter id_pembayaran wajib diisi.']);
+            exit;
+        }
+        $history = PembayaranSiswaModel::getStudentFullHistory($idPembayaran);
+        echo json_encode(['success' => true, 'data' => $history], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public static function apiImportDataForSurat(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        $itemId = !empty($_GET['item_id']) ? (int)$_GET['item_id'] : null;
+        $idPembayaran = trim((string)($_GET['id_pembayaran'] ?? ''));
+        $prefill = PembayaranSiswaModel::getPrefillDataForSurat($itemId, $idPembayaran ?: null);
+        $configs = PembayaranSiswaModel::getSystemSchoolConfigs();
+        $unit = $prefill['unit'] ?: 'SD';
+
+        echo json_encode([
+            'success'               => true,
+            'data'                  => $prefill,
+            'next_nomor_tagihan'    => PembayaranSiswaModel::generateNextNomorSurat('tagihan', $unit),
+            'next_nomor_panggilan'  => PembayaranSiswaModel::generateNextNomorSurat('panggilan_kepsek', $unit),
+            'school_config'         => $configs[$unit] ?? $configs['SD'],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
     }
 }

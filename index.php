@@ -871,6 +871,11 @@ $router->post('/pembayaran-siswa/wa/api/start', [PembayaranSiswaController::clas
 $router->post('/pembayaran-siswa/wa/api/logout', [PembayaranSiswaController::class, 'apiWaLogout'], [Middleware::permissionRequired('pembayaran_siswa.update')]);
 $router->post('/pembayaran-siswa/wa/api/test', [PembayaranSiswaController::class, 'apiWaTestSend'], [Middleware::permissionRequired(['pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 $router->post('/pembayaran-siswa/wa/logs/clear', [PembayaranSiswaController::class, 'clearWaLogs'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
+$router->post('/pembayaran-siswa/surat/generate', [PembayaranSiswaController::class, 'generateSurat'], [Middleware::permissionRequired(['pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/surat/cetak', [PembayaranSiswaController::class, 'cetakSurat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->post('/pembayaran-siswa/surat/delete', [PembayaranSiswaController::class, 'deleteSurat'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
+$router->get('/pembayaran-siswa/api/siswa-history', [PembayaranSiswaController::class, 'apiSiswaHistory'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/api/import-data', [PembayaranSiswaController::class, 'apiImportDataForSurat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);
