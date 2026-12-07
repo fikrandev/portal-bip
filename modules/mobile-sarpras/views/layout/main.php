@@ -792,5 +792,6 @@ endif;
         } catch (e) {}
     </script>
     <?php endif; ?>
+    <?php include BASE_PATH . '/modules/kelola-sarpras/views/_image_lightbox.php'; ?>
 </body>
 </html>

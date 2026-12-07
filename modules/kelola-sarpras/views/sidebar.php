@@ -294,3 +294,4 @@ if (defined('SYS_APP_FAVICON') && !empty(SYS_APP_FAVICON)) {
         </a>
     </div>
 </aside>
+<?php include BASE_PATH . '/modules/kelola-sarpras/views/_image_lightbox.php'; ?>

@@ -1544,12 +1544,12 @@ function openGalleryModal(images, title) {
             `;
         } else {
             card.innerHTML = `
-                <img src="<?= url('') ?>/${img}" class="w-full h-48 object-cover cursor-pointer hover:scale-105 transition-transform" onclick="window.open(this.src, '_blank')">
+                <img src="<?= url('') ?>/${img}" alt="Sertifikat: ${cleanTitle}" data-sarpras-caption="Sertifikat: ${cleanTitle}" class="w-full h-48 object-cover cursor-zoom-in hover:scale-105 transition-transform">
                 <div class="p-2.5 bg-white border-t border-slate-200 flex items-center justify-between">
                     <span class="text-xs text-slate-500 font-mono">${img.split('/').pop()}</span>
-                    <a href="<?= url('') ?>/${img}" target="_blank" class="text-xs text-primary-600 font-bold hover:underline">
-                        Lihat Full
-                    </a>
+                    <button type="button" onclick="var im=this.closest('.rounded-2xl')?.querySelector('img'); if(im) im.click();" class="text-xs text-primary-600 font-bold hover:underline cursor-pointer">
+                        Lihat Besar
+                    </button>
                 </div>
             `;
         }
