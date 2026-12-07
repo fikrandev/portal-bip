@@ -584,37 +584,41 @@
         return next();
     }
 
-    // ── Loading Modal Helper for Data & Filter Navigation ───────────────────────
+    var pjaxModalTimer = null;
+
+    // ── Loading Modal Helper for Server Fetch & Filter Navigation ───────────────
     function showDataLoadingModal(targetUrl, options) {
         if (!window.LoadingModal || typeof window.LoadingModal.show !== 'function') return 0;
         options = options || {};
+        if (pjaxModalTimer) {
+            clearTimeout(pjaxModalTimer);
+            pjaxModalTimer = null;
+        }
         var isFilter = !!options.isFilter || /[?&](filter|search|q|jenjang|unit|kelas|tanggal|bulan|tahun|status|tab|page)=/i.test(String(targetUrl || ''));
-        if (isFilter) {
-            window.LoadingModal.show('Memuat Data...', 'Sedang memfilter data yang dipilih...');
+        var title = isFilter ? 'Memuat Data...' : (options.loadingTitle || 'Memuat Halaman...');
+        var sub   = isFilter ? 'Sedang memfilter data yang dipilih...' : (options.loadingSub || 'Menghubungkan ke server & mengambil data...');
+
+        // Tampilkan segera saat menghubungi server (0ms jika explicit, atau 60ms agar tetap mulus & tidak kedip jika response <60ms)
+        var delay = typeof options.delayMs === 'number' ? options.delayMs : 60;
+        if (delay <= 0) {
+            window.LoadingModal.show(title, sub, 15000);
         } else {
-            window.LoadingModal.show(
-                options.loadingTitle || 'Memuat Halaman...',
-                options.loadingSub || 'Sedang mengambil data, mohon tunggu sebentar...'
-            );
+            pjaxModalTimer = setTimeout(function() {
+                pjaxModalTimer = null;
+                if (window.LoadingModal && typeof window.LoadingModal.show === 'function') {
+                    window.LoadingModal.show(title, sub, 15000);
+                }
+            }, delay);
         }
         return Date.now();
     }
 
-    function hideLoadingModalSmooth(startedAt) {
-        if (!window.LoadingModal || typeof window.LoadingModal.hide !== 'function') return;
-        if (!startedAt) {
-            window.LoadingModal.hide();
-            return;
+    function hideLoadingModalSmooth() {
+        if (pjaxModalTimer) {
+            clearTimeout(pjaxModalTimer);
+            pjaxModalTimer = null;
         }
-        var elapsed = Date.now() - startedAt;
-        var remaining = Math.max(0, 260 - elapsed);
-        if (remaining > 0) {
-            setTimeout(function() {
-                if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
-                    window.LoadingModal.hide();
-                }
-            }, remaining);
-        } else {
+        if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
             window.LoadingModal.hide();
         }
     }
@@ -689,7 +693,10 @@
             $('#global-search').val('');
         }
 
-        // 6. Swap main content with opacity-only transition (clean up class immediately so fixed modals center on viewport)
+        // 6. Tutup loading SEBELUM konten baru tampil agar tidak pernah "data tampil dulu baru loading"
+        hideLoadingModalSmooth();
+
+        // Swap main content secara halus tanpa forced synchronous reflow (menghindari patah-patah)
         var $main = $('#main-content');
         var mainEl = $main[0];
         if (mainEl && mainEl._pjaxEnterTimer) {
@@ -697,20 +704,15 @@
             mainEl._pjaxEnterTimer = null;
         }
         $main.off('animationend.pjaxEnter').removeClass('portal-pjax-enter').html(parsed.mainHtml || '');
-        if (mainEl) void mainEl.offsetWidth;
-        $main.addClass('portal-pjax-enter').one('animationend.pjaxEnter', function() {
-            $main.removeClass('portal-pjax-enter');
-            if (mainEl && mainEl._pjaxEnterTimer) {
-                clearTimeout(mainEl._pjaxEnterTimer);
-                mainEl._pjaxEnterTimer = null;
+        window.requestAnimationFrame(function() {
+            $main.addClass('portal-pjax-enter');
+            if (mainEl) {
+                mainEl._pjaxEnterTimer = setTimeout(function() {
+                    $main.removeClass('portal-pjax-enter');
+                    mainEl._pjaxEnterTimer = null;
+                }, 140);
             }
         });
-        if (mainEl) {
-            mainEl._pjaxEnterTimer = setTimeout(function() {
-                $main.removeClass('portal-pjax-enter');
-                mainEl._pjaxEnterTimer = null;
-            }, 220);
-        }
 
         $('#portal-extra-js').html(parsed.extraHtml || '');
 
@@ -740,17 +742,20 @@
                 }
                 window.__portalFlushingReady = false;
 
-                if (window.SearchableSelect && typeof window.SearchableSelect.init === 'function') {
-                    window.SearchableSelect.init(document.getElementById('main-content'));
-                }
-                if (window.lucide && typeof window.lucide.createIcons === 'function') {
-                    window.lucide.createIcons();
-                }
-                if (typeof window.handleDeviceResolution === 'function') {
-                    window.handleDeviceResolution();
-                }
+                // Jalankan inisialisasi UI sekunder di frame berikutnya agar render awal mulus 60fps
+                window.requestAnimationFrame(function() {
+                    if (window.SearchableSelect && typeof window.SearchableSelect.init === 'function') {
+                        window.SearchableSelect.init(document.getElementById('main-content'));
+                    }
+                    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                        window.lucide.createIcons();
+                    }
+                    if (typeof window.handleDeviceResolution === 'function') {
+                        window.handleDeviceResolution();
+                    }
+                });
 
-                hideLoadingModalSmooth(options.modalStartedAt || 0);
+                hideLoadingModalSmooth();
                 if (window.ButtonLoader && typeof window.ButtonLoader.stopAll === 'function') {
                     window.ButtonLoader.stopAll();
                 }
@@ -917,19 +922,20 @@
         }
 
         if (cached) {
-            var cachedModalStartedAt = options.isPopstate ? 0 : showDataLoadingModal(targetUrl, options);
+            // Data sudah siap di memori (prefetch cache) -> langsung tampil instan & mulus tanpa memunculkan loading belakangan!
+            hideLoadingModalSmooth();
             var finalCachedUrl = cached.finalUrl || targetUrl;
             if (options.pushState !== false) {
                 window.history.pushState({ pjaxUrl: finalCachedUrl }, cached.title || '', finalCachedUrl);
             }
             return hydrateParsedPage(cached, {
                 scrollToTop: options.scrollToTop !== false,
-                clearSearch: prevPath !== nextPath,
-                modalStartedAt: cachedModalStartedAt
+                clearSearch: prevPath !== nextPath
             });
         }
 
-        var modalStartedAt = showDataLoadingModal(targetUrl, options);
+        // Menghubungi server / tarik data -> tampilkan modal loading segera SEBELUM data datang
+        showDataLoadingModal(targetUrl, options);
 
         startProgressBar();
         var reqPromise = fetchPageViaJQuery(targetUrl);
@@ -946,16 +952,13 @@
             }
             return hydrateParsedPage(parsed, {
                 scrollToTop: options.scrollToTop !== false,
-                clearSearch: prevPath !== nextPath,
-                modalStartedAt: modalStartedAt
+                clearSearch: prevPath !== nextPath
             });
         }, function(err) {
             activeNavXhr = null;
             if (err && err.aborted) return;
             finishProgressBar();
-            if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
-                window.LoadingModal.hide();
-            }
+            hideLoadingModalSmooth();
             if (navId !== currentNavId) return;
             window.location.href = (err && err.fallbackHardRedirect) ? err.fallbackHardRedirect : targetUrl;
         });
@@ -988,15 +991,15 @@
             return navigate(targetUrlObj.toString(), { isFilter: true });
         }
 
-        // POST form submission via jQuery AJAX (FormData) - tampilkan LoadingModal + ButtonLoader
+        // POST form submission via jQuery AJAX (FormData) - tampilkan LoadingModal segera sebelum server selesai
         invalidateCache();
         var skipPostModal = form.hasAttribute('data-no-loading') || !!form.closest('[data-no-loading]');
-        var postModalStartedAt = 0;
-        if (!skipPostModal && window.LoadingModal && typeof window.LoadingModal.show === 'function') {
-            var postTitle = form.getAttribute('data-loading-text') || 'Memproses Data...';
-            var postSub   = form.getAttribute('data-loading-sub') || 'Mohon tunggu sebentar, sistem sedang menyimpan dan memuat data...';
-            window.LoadingModal.show(postTitle, postSub, 15000);
-            postModalStartedAt = Date.now();
+        if (!skipPostModal) {
+            showDataLoadingModal(resolvedAction, {
+                delayMs: 0,
+                loadingTitle: form.getAttribute('data-loading-text') || 'Memproses Data...',
+                loadingSub: form.getAttribute('data-loading-sub') || 'Menghubungkan ke server & menyimpan perubahan...'
+            });
         }
         var navId = ++currentNavId;
         var formData;
@@ -1047,7 +1050,7 @@
         }).done(function(htmlText, textStatus, xhrObj) {
             finishProgressBar();
             if (navId !== currentNavId) {
-                hideLoadingModalSmooth(postModalStartedAt);
+                hideLoadingModalSmooth();
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 return;
             }
@@ -1057,7 +1060,7 @@
             var contentDisp = (xhrObj.getResponseHeader('Content-Disposition') || '').toLowerCase();
 
             if (finalUrl.indexOf('/login') !== -1 || contentDisp.indexOf('attachment') !== -1) {
-                hideLoadingModalSmooth(postModalStartedAt);
+                hideLoadingModalSmooth();
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 window.location.href = finalUrl;
                 return;
@@ -1081,10 +1084,10 @@
                     if (!isSamePostEndpoint || !looksLikePostAction) {
                         window.history.pushState({ pjaxUrl: finalUrl }, parsed.title || '', finalUrl);
                     }
-                    hydrateParsedPage(parsed, { scrollToTop: true, clearSearch: false, modalStartedAt: postModalStartedAt });
+                    hydrateParsedPage(parsed, { scrollToTop: true, clearSearch: false });
                     return;
                 }
-                hideLoadingModalSmooth(postModalStartedAt);
+                hideLoadingModalSmooth();
                 if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
                 // Response was standalone HTML (e.g. print view returned by POST) - render safely without re-POSTing
                 document.open();
@@ -1093,15 +1096,13 @@
                 return;
             }
 
-            hideLoadingModalSmooth(postModalStartedAt);
+            hideLoadingModalSmooth();
             if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
             window.location.href = finalUrl;
         }).fail(function(xhrObj) {
             finishProgressBar();
             if (activeBtn && window.ButtonLoader) window.ButtonLoader.stop(activeBtn);
-            if (window.LoadingModal && typeof window.LoadingModal.hide === 'function') {
-                window.LoadingModal.hide();
-            }
+            hideLoadingModalSmooth();
             if (xhrObj && xhrObj.status >= 400 && xhrObj.responseText) {
                 var errFinalUrl = resolveFinalResponseUrl(xhrObj, nativePostXhr, xhrObj.responseText, '');
                 if (errFinalUrl && normalizeUrl(errFinalUrl) !== normalizeUrl(resolvedAction)) {

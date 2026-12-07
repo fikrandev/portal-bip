@@ -1,12 +1,12 @@
-<!-- Global Loading Modal Indicator -->
+<!-- Global Loading Modal Indicator (Lightweight GPU-friendly, zero backdrop-blur jank) -->
 <div id="global-loading-modal" 
-     class="fixed inset-0 z-[999999] flex items-center justify-center bg-slate-950/40 backdrop-blur-sm transition-all duration-250 opacity-0 pointer-events-none cursor-pointer"
+     class="fixed inset-0 z-[999999] flex items-center justify-center bg-slate-950/35 transition-opacity duration-150 opacity-0 pointer-events-none cursor-pointer"
      role="status" 
      aria-live="polite" 
      aria-hidden="true"
      title="Klik di luar untuk menutup loading jika macet">
     
-    <div class="loading-modal-card relative w-[90%] max-w-[340px] bg-white/95 backdrop-blur-xl rounded-[28px] p-6 text-center shadow-2xl shadow-slate-950/20 border border-white/60 transform scale-95 transition-all duration-250 cursor-default" onclick="event.stopPropagation();">
+    <div class="loading-modal-card relative w-[90%] max-w-[330px] bg-white rounded-[24px] p-6 text-center shadow-2xl shadow-slate-950/20 border border-slate-100 transform scale-95 transition-transform duration-150 cursor-default" onclick="event.stopPropagation();">
         
         <!-- Subtle Cancel/Close Button -->
         <button type="button" 
@@ -19,21 +19,17 @@
             </svg>
         </button>
 
-        <!-- Animated Spinner & Pulse Glow -->
-        <div class="relative w-16 h-16 mx-auto mb-4 flex items-center justify-center">
-            <!-- Pulsing soft glow backdrop -->
-            <div class="absolute inset-0 rounded-full bg-primary-500/20 animate-ping opacity-50"></div>
+        <!-- Clean Lightweight Spinner (No heavy animate-ping blur) -->
+        <div class="relative w-14 h-14 mx-auto mb-3.5 flex items-center justify-center">
+            <div class="w-14 h-14 rounded-full border-4 border-slate-100 border-t-primary-600 border-r-indigo-500 animate-spin" style="will-change:transform;"></div>
             
-            <!-- Outer spinning gradient ring -->
-            <div class="w-16 h-16 rounded-full border-4 border-slate-100 border-t-primary-600 border-r-indigo-500 animate-spin"></div>
-            
-            <!-- Center Brand / Pulse Icon -->
+            <!-- Center Brand Icon -->
             <div class="absolute inset-0 flex items-center justify-center">
-                <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center text-primary-600 shadow-md shadow-primary-500/30 overflow-hidden">
+                <div class="w-7 h-7 rounded-full bg-white flex items-center justify-center text-primary-600 overflow-hidden">
                     <?php if (defined('SYS_APP_FAVICON') && SYS_APP_FAVICON): ?>
-                        <img src="<?= url(ltrim(SYS_APP_FAVICON, '/')) ?>" alt="Loading" class="w-5 h-5 object-contain animate-pulse">
+                        <img src="<?= url(ltrim(SYS_APP_FAVICON, '/')) ?>" alt="Loading" class="w-5 h-5 object-contain">
                     <?php else: ?>
-                        <svg class="w-4 h-4 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
                         </svg>
                     <?php endif; ?>
@@ -67,9 +63,16 @@
 .swal2-container {
     z-index: 100000000 !important;
 }
+#global-loading-modal {
+    will-change: opacity;
+    contain: layout style;
+}
 #global-loading-modal.is-active {
     opacity: 1 !important;
     pointer-events: auto !important;
+}
+#global-loading-modal .loading-modal-card {
+    will-change: transform;
 }
 #global-loading-modal.is-active .loading-modal-card {
     transform: scale(1) !important;
@@ -416,48 +419,56 @@
         var u = String(urlStr || '').toLowerCase();
         if (!u) return true;
         return u.includes('status-ajax') ||
-               u.includes('/wa/api/status') ||
-               u.includes('/wa/api/qr') ||
+               u.includes('/api/status') ||
+               u.includes('/api/qr') ||
                u.includes('wa-gateway/status') ||
                u.includes('wa-gateway/qr') ||
-               u.includes('pusat-notifikasi/api') ||
-               u.includes('/notifikasi/api') ||
+               u.includes('pusat-notifikasi') ||
+               u.includes('/notifikasi') ||
                u.includes('notif/feed') ||
                u.includes('notif/poll') ||
-               u.includes('unread-count') ||
+               u.includes('unread') ||
                u.includes('?ping') ||
                u.includes('&ping') ||
+               u.includes('heartbeat') ||
                u.includes('sw.js') ||
                u.includes('manifest');
     }
 
     var activeDataLoadCount = 0;
-    var activeDataStartedAt = 0;
-    function beginDataLoadModal(title, sub) {
+    var delayedModalTimer = null;
+    function beginDataLoadModal(title, sub, delayMs) {
         activeDataLoadCount++;
         if (activeDataLoadCount === 1) {
-            activeDataStartedAt = Date.now();
-            LoadingModal.show(title || 'Memuat Data...', sub || 'Sedang mengambil data, mohon tunggu sebentar...');
+            if (delayedModalTimer) clearTimeout(delayedModalTimer);
+            var wait = typeof delayMs === 'number' ? delayMs : 110;
+            if (wait <= 0) {
+                LoadingModal.show(title || 'Memuat Data...', sub || 'Sedang mengambil data, mohon tunggu sebentar...');
+            } else {
+                // Tunda sebentar agar request lokal instan (<110ms) tidak kedip; jika benar-benar tarik data server, langsung tampil mulus
+                delayedModalTimer = setTimeout(function() {
+                    delayedModalTimer = null;
+                    if (activeDataLoadCount > 0) {
+                        LoadingModal.show(title || 'Memuat Data...', sub || 'Sedang mengambil data, mohon tunggu sebentar...');
+                    }
+                }, wait);
+            }
         }
     }
     function endDataLoadModal() {
         activeDataLoadCount = Math.max(0, activeDataLoadCount - 1);
         if (activeDataLoadCount === 0) {
-            var elapsed = Date.now() - activeDataStartedAt;
-            var waitMs = Math.max(0, 220 - elapsed);
-            if (waitMs > 0) {
-                setTimeout(function() {
-                    if (activeDataLoadCount === 0) LoadingModal.hide();
-                }, waitMs);
-            } else {
-                LoadingModal.hide();
+            if (delayedModalTimer) {
+                clearTimeout(delayedModalTimer);
+                delayedModalTimer = null;
             }
+            LoadingModal.hide();
         }
     }
 
     if (window.jQuery) {
         $(document).ajaxSend(function(_e, xhr, settings) {
-            if (window.__silentAjax) return;
+            if (window.__silentAjax || window.__portalPjaxHydrating || window.__portalFlushingReady) return;
             var hdrs = settings && settings.headers ? settings.headers : {};
             if (hdrs['X-Portal-Pjax']) return;
             var urlStr = String((settings && settings.url) || '');
@@ -470,10 +481,10 @@
                     window.ButtonLoader.start(xhr._loadingBtn, null, urlStr);
                 }
                 xhr._usesDataModal = true;
-                beginDataLoadModal('Memproses Data...', 'Mohon tunggu sebentar, sistem sedang memproses...');
+                beginDataLoadModal('Memproses Data...', 'Mohon tunggu sebentar, sistem sedang memproses...', 120);
             } else {
                 xhr._usesDataModal = true;
-                beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...');
+                beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...', 120);
             }
         });
         $(document).ajaxComplete(function(_e, xhr, settings) {
@@ -493,21 +504,22 @@
             var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
             var urlStr = typeof input === 'string' ? input : ((input && input.url) || '');
             var isMutation = method !== 'GET' && method !== 'HEAD';
-            var isSilent = !!window.__silentAjax || !!(init && (init.silent || init.silentBtn)) || isBackgroundPollingUrl(urlStr);
+            var isPageInit = !!(window.__portalPjaxHydrating || window.__portalFlushingReady);
+            var isSilent = !!window.__silentAjax || isPageInit || !!(init && (init.silent || init.silentBtn)) || isBackgroundPollingUrl(urlStr);
             var activeBtn = (isMutation && !isSilent) ? getRecentActiveActionBtn() : null;
 
             if (activeBtn && window.ButtonLoader) {
                 window.ButtonLoader.start(activeBtn, null, urlStr);
             }
 
-            // Tampilkan LoadingModal untuk fetch GET pemuat data (non-polling, same-origin)
+            // Hanya munculkan modal untuk fetch GET pemuat data yang dipicu aksi user (bukan background/init halaman)
             var showFetchModal = false;
             if (!isSilent && method === 'GET') {
                 try {
                     var parsedUrl = new URL(urlStr, window.location.origin);
                     if (parsedUrl.origin === window.location.origin) {
                         showFetchModal = true;
-                        beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...');
+                        beginDataLoadModal('Memuat Data...', 'Sedang mengambil data, mohon tunggu sebentar...', 120);
                     }
                 } catch (e) {}
             }
