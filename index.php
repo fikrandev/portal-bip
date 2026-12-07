@@ -210,6 +210,8 @@ spl_autoload_register(static function (string $class): void {
         'PortalGuruAuthController'  => '/modules/portal-guru/controllers/PortalGuruAuthController.php',
         'PerangkatController'       => '/modules/kelola-perangkat-pembelajaran/controllers/PerangkatController.php',
         'JadwalController'          => '/modules/kelola-perangkat-pembelajaran/controllers/JadwalController.php',
+        'BukuNilaiController'       => '/modules/kelola-perangkat-pembelajaran/controllers/BukuNilaiController.php',
+        'BukuNilaiModel'            => '/modules/kelola-perangkat-pembelajaran/models/BukuNilaiModel.php',
         'NilaiController'           => '/modules/kelola-nilai/controllers/NilaiController.php',
         'RaportController'          => '/modules/kelola-raport/controllers/RaportController.php',
         'AbsenSiswaController'      => '/modules/kelola-absen-siswa/controllers/AbsenSiswaController.php',
@@ -573,6 +575,12 @@ $router->post('/kelola-perangkat-pembelajaran/rpp/update/{id}', [PerangkatContro
 $router->get('/kelola-perangkat-pembelajaran/rpp/detail/{id}', [PerangkatController::class, 'detailRpp'], [Middleware::permissionRequired('perangkat.rpp.view')]);
 $router->get('/kelola-perangkat-pembelajaran/rpp/cetak/{id}', [PerangkatController::class, 'cetakRpp'], [Middleware::permissionRequired('perangkat.rpp.view')]);
 $router->post('/kelola-perangkat-pembelajaran/rpp/delete/{id}', [PerangkatController::class, 'deleteRpp'], [Middleware::permissionRequired('perangkat.rpp.delete')]);
+
+// Buku Nilai Per Kelas (TP dari setiap RPP)
+$router->get('/kelola-perangkat-pembelajaran/buku-nilai', [BukuNilaiController::class, 'index'], [Middleware::permissionRequired('perangkat.rpp.view')]);
+$router->post('/kelola-perangkat-pembelajaran/buku-nilai/save', [BukuNilaiController::class, 'save'], [Middleware::permissionRequired('perangkat.rpp.update')]);
+$router->get('/kelola-perangkat-pembelajaran/buku-nilai/cetak', [BukuNilaiController::class, 'cetak'], [Middleware::permissionRequired('perangkat.rpp.view')]);
+$router->get('/kelola-perangkat-pembelajaran/buku-nilai/export', [BukuNilaiController::class, 'export'], [Middleware::permissionRequired('perangkat.rpp.view')]);
 
 // Pusat Verifikasi & Lifecycle Actions (Wewenang Khusus Approve)
 $router->get('/kelola-perangkat-pembelajaran/verifikasi', [PerangkatController::class, 'verifikasi'], [Middleware::permissionRequired('perangkat.approve')]);

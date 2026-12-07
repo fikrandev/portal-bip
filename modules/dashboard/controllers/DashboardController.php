@@ -272,10 +272,11 @@ class DashboardController
                         ];
                         $widget['actions'] = [
                             ['label' => 'Jadwal (' . $cntJadwal . ' Sesi)', 'url' => url('kelola-perangkat-pembelajaran/jadwal')],
-                            ['label' => 'CP & ATP',  'url' => url('kelola-perangkat-pembelajaran/cpatp')],
-                            ['label' => 'Prosem',    'url' => url('kelola-perangkat-pembelajaran/prosem')],
-                            ['label' => 'Prota',     'url' => url('kelola-perangkat-pembelajaran/prota')],
-                            ['label' => 'RPP',       'url' => url('kelola-perangkat-pembelajaran/rpp')],
+                            ['label' => 'CP & ATP',   'url' => url('kelola-perangkat-pembelajaran/cpatp')],
+                            ['label' => 'Prosem',     'url' => url('kelola-perangkat-pembelajaran/prosem')],
+                            ['label' => 'Prota',      'url' => url('kelola-perangkat-pembelajaran/prota')],
+                            ['label' => 'RPP',        'url' => url('kelola-perangkat-pembelajaran/rpp')],
+                            ['label' => 'Buku Nilai', 'url' => url('kelola-perangkat-pembelajaran/buku-nilai')],
                         ];
                         $progressValues[] = $overallPpPct;
                         break;
