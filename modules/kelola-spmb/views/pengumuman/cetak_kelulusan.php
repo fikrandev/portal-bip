@@ -24,8 +24,12 @@ if (defined('SYS_APP_LOGO') && !empty(SYS_APP_LOGO)) {
     $logoUrl = url(ltrim(SYS_APP_FAVICON, '/'));
 }
 
-$kopGambarUrl = '';
-if ($selectedJenjang !== 'SEMUA') {
+$spmbKelAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($selectedJenjang === 'SEMUA' ? 'YAYASAN' : $selectedJenjang, true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => '', 'kepala_sekolah' => '', 'nip_kepsek' => ''];
+
+$kopGambarUrl = $spmbKelAssets['kop_url'] ?? '';
+if (empty($kopGambarUrl) && $selectedJenjang !== 'SEMUA') {
     $kopSetting = SpmbModel::getKopUnit($selectedJenjang);
     if (!empty($kopSetting)) {
         $kopGambarUrl = SpmbModel::getKopUrl($kopSetting);
@@ -37,6 +41,7 @@ if (empty($kopGambarUrl)) {
         $kopGambarUrl = SpmbModel::getKopUrl($kopGlobal);
     }
 }
+$footerGambarUrl = $spmbKelAssets['footer_url'] ?? '';
 
 $namaSekolah = ($selectedJenjang !== 'SEMUA') ? SpmbModel::getNamaSekolahByJenjang($selectedJenjang) : 'SIT Bina Insan Palu';
 $tglSekarangIndo = SpmbModel::formatTglIndo(date('Y-m-d'));
@@ -563,6 +568,11 @@ $namaPetugasLogin = $currentUser['full_name']
         </div>
 
         <!-- Dokumen Footer -->
+        <?php if (!empty($footerGambarUrl)): ?>
+            <div style="width:100%;margin-top:16px;page-break-inside:avoid;">
+                <img src="<?= htmlspecialchars($footerGambarUrl) ?>" alt="Footer Surat Resmi" style="width:100%;height:auto;max-height:110px;object-fit:contain;display:block;margin:0 auto;">
+            </div>
+        <?php endif; ?>
         <div class="doc-footer">
             <span>Dicetak secara otomatis melalui binainsanpalu.sch.id &bull; <?= date('d/m/Y H:i') ?> WITA</span>
             <span>Halaman Resmi Hasil Seleksi SPMB &bull; Yayasan Bina Insan Palu</span>

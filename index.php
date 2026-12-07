@@ -33,6 +33,7 @@ require_once BASE_PATH . '/core/CSRF.php';
 require_once BASE_PATH . '/core/Validator.php';
 require_once BASE_PATH . '/core/Response.php';
 require_once BASE_PATH . '/core/ExcelHelper.php';
+require_once BASE_PATH . '/core/SuratAssetHelper.php';
 require_once BASE_PATH . '/core/ModalHelper.php';
 require_once BASE_PATH . '/core/DropdownHelper.php';
 require_once BASE_PATH . '/core/KartuHelper.php';
@@ -876,6 +877,8 @@ $router->get('/pembayaran-siswa/surat/cetak', [PembayaranSiswaController::class,
 $router->post('/pembayaran-siswa/surat/delete', [PembayaranSiswaController::class, 'deleteSurat'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
 $router->get('/pembayaran-siswa/api/siswa-history', [PembayaranSiswaController::class, 'apiSiswaHistory'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 $router->get('/pembayaran-siswa/api/import-data', [PembayaranSiswaController::class, 'apiImportDataForSurat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/history/cetak', [PembayaranSiswaController::class, 'cetakRiwayatSiswa'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/history/cetak-rekap', [PembayaranSiswaController::class, 'cetakRekapRiwayat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);

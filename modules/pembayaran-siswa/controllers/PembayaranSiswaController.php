@@ -525,4 +525,85 @@ class PembayaranSiswaController
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
+
+    /**
+     * Cetak Laporan Resmi A4 Detail Riwayat Penagihan 1 Siswa (untuk dilaporkan ke Kepala Sekolah)
+     */
+    public static function cetakRiwayatSiswa(): void
+    {
+        PembayaranSiswaModel::init();
+        $idPembayaran = trim((string)($_GET['id_pembayaran'] ?? ''));
+        $history = $idPembayaran !== '' ? PembayaranSiswaModel::getStudentFullHistory($idPembayaran) : ['found' => false];
+
+        if (empty($history['found'])) {
+            http_response_code(404);
+            echo '<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:40px;text-align:center;"><h3>Data riwayat siswa tidak ditemukan</h3><a href="' . htmlspecialchars(url('pembayaran-siswa?tab=history')) . '">&larr; Kembali ke Riwayat Penagihan</a></body>';
+            exit;
+        }
+
+        $unitKey = PembayaranSiswaModel::detectUnitFromText($history['unit'] ?? 'SD', $history['kelas'] ?? '');
+        $schoolConfigs = PembayaranSiswaModel::getSystemSchoolConfigs();
+        $schoolCfg = $schoolConfigs[$unitKey] ?? $schoolConfigs['SD'];
+        $bendaharaInfo = PembayaranSiswaModel::getBendaharaInfo();
+        $unitAssets = SuratAssetHelper::getUnitAssets($unitKey, true, 'SD');
+
+        $mode = 'detail';
+        include BASE_PATH . '/modules/pembayaran-siswa/views/cetak_riwayat.php';
+        exit;
+    }
+
+    /**
+     * Cetak Laporan Rekap Ranking Penagihan Siswa (untuk dilaporkan ke Kepala Sekolah)
+     */
+    public static function cetakRekapRiwayat(): void
+    {
+        PembayaranSiswaModel::init();
+        $search = trim((string)($_GET['hq'] ?? ''));
+        $unit   = strtoupper(trim((string)($_GET['hunit'] ?? '')));
+        $sortBy = trim((string)($_GET['hsort'] ?? 'most_billed'));
+        if (!in_array($sortBy, ['most_billed', 'most_wa', 'most_import', 'most_surat', 'latest'], true)) {
+            $sortBy = 'most_billed';
+        }
+
+        $ranking = PembayaranSiswaModel::getBillingHistoryRanking($search ?: null, $unit ?: null, $sortBy, 500);
+        $schoolConfigs = PembayaranSiswaModel::getSystemSchoolConfigs();
+
+        if (in_array($unit, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+            $schoolCfg = $schoolConfigs[$unit] ?? $schoolConfigs['SD'];
+            $unitAssets = SuratAssetHelper::getUnitAssets($unit, true, $unit);
+            $unitLabel = 'Unit ' . $unit . ' (' . ($schoolCfg['nama_sekolah'] ?? $unit) . ')';
+        } else {
+            $unitAssets = SuratAssetHelper::getUnitAssets('YAYASAN', true, 'YAYASAN');
+            $schoolCfg = [
+                'baris_1'        => 'YAYASAN BINA INSAN PALU',
+                'nama_sekolah'   => 'YAYASAN BINA INSAN PALU',
+                'sub_judul'      => 'Bagian Keuangan & Administrasi Pendidikan',
+                'alamat'         => $schoolConfigs['SD']['alamat'] ?? 'Jl. Banteng No. 1, Kel. Tatura Selatan, Kec. Palu Selatan, Kota Palu',
+                'kontak'         => $schoolConfigs['SD']['kontak'] ?? 'Telp: (0451) 481-999 | Email: yayasan@binainsanpalu.sch.id',
+                'logo_unit'      => $schoolConfigs['SD']['logo_yayasan'] ?? '',
+                'logo_yayasan'   => $schoolConfigs['SD']['logo_yayasan'] ?? '',
+                'kepala_sekolah' => '',
+                'nip_kepsek'     => '',
+                'jabatan_kepsek' => 'Pimpinan Yayasan / Kepala Sekolah',
+            ];
+            $unitLabel = 'Semua Unit (PAUD, SD, SMP, SMA)';
+        }
+
+        $sortLabels = [
+            'most_billed' => 'Paling Banyak Ditagih (Total)',
+            'most_wa'     => 'WA Terkirim Terbanyak',
+            'most_import' => 'Paling Sering Di-Import',
+            'most_surat'  => 'Surat Tagihan & Panggilan Terbanyak',
+            'latest'      => 'Terakhir Ditagih',
+        ];
+        $filterMeta = [
+            'unit_label' => $unitLabel,
+            'sort_label' => $sortLabels[$sortBy] ?? 'Paling Banyak Ditagih',
+        ];
+        $bendaharaInfo = PembayaranSiswaModel::getBendaharaInfo();
+
+        $mode = 'rekap';
+        include BASE_PATH . '/modules/pembayaran-siswa/views/cetak_riwayat.php';
+        exit;
+    }
 }

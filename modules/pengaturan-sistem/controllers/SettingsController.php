@@ -35,7 +35,13 @@ class SettingsController
             $settings["kepala_sekolah_{$u}"] = $settings["kepala_sekolah_{$u}"] ?? ($u === 'SD' ? 'FENI, S.Pd.I' : '');
             $settings["nip_kepala_sekolah_{$u}"] = $settings["nip_kepala_sekolah_{$u}"] ?? '';
         }
-        
+
+        // Default Kop Surat & Footer Gambar untuk seluruh persuratan sistem (Yayasan, PAUD, SD, SMP, SMA)
+        foreach (['YAYASAN', 'PAUD', 'SD', 'SMP', 'SMA'] as $su) {
+            $settings["kop_surat_{$su}"] = $settings["kop_surat_{$su}"] ?? ($settings["kop_unit_{$su}"] ?? '');
+            $settings["footer_surat_{$su}"] = $settings["footer_surat_{$su}"] ?? '';
+        }
+
         return $settings;
     }
 
@@ -713,7 +719,7 @@ class SettingsController
             $fileKey = "logo_unit_{$u}";
             if (isset($_FILES[$fileKey]) && $_FILES[$fileKey]['error'] === UPLOAD_ERR_OK) {
                 $ext = strtolower(pathinfo($_FILES[$fileKey]['name'], PATHINFO_EXTENSION));
-                if (in_array($ext, ['png', 'jpg', 'jpeg', 'svg'])) {
+                if (in_array($ext, ['png', 'jpg', 'jpeg', 'svg', 'webp'])) {
                     $filename = "logo_" . strtolower($u) . "_" . time() . '.' . $ext;
                     if (move_uploaded_file($_FILES[$fileKey]['tmp_name'], $uploadDir . $filename)) {
                         $val = '/public/uploads/settings/' . $filename;
@@ -726,6 +732,73 @@ class SettingsController
                     }
                 }
             }
+        }
+
+        // Kop Surat & Footer Gambar Terpusat (YAYASAN, PAUD, SD, SMP, SMA)
+        $upsertSetting = static function (string $key, string $val) use ($db): void {
+            $exists = $db->find("SELECT 1 FROM settings WHERE setting_key = ?", [$key]);
+            if ($exists) {
+                $db->query("UPDATE settings SET setting_value = ? WHERE setting_key = ?", [$val, $key]);
+            } else {
+                $db->query("INSERT INTO settings (setting_key, setting_value) VALUES (?, ?)", [$key, $val]);
+            }
+        };
+
+        $suratUnits = ['YAYASAN', 'PAUD', 'SD', 'SMP', 'SMA'];
+        foreach ($suratUnits as $su) {
+            $kopKey    = "kop_surat_{$su}";
+            $footerKey = "footer_surat_{$su}";
+            $persuratanUnitNama = ($su === 'YAYASAN') ? 'Yayasan' : $su;
+
+            // Hapus Kop jika dicentang
+            if (!empty($_POST["delete_{$kopKey}"]) && $_POST["delete_{$kopKey}"] === '1') {
+                $upsertSetting($kopKey, '');
+                if ($su !== 'YAYASAN') {
+                    $upsertSetting("kop_unit_{$su}", '');
+                }
+                try {
+                    $db->query("UPDATE persuratan_kop SET kop_gambar = NULL WHERE UPPER(unit_nama) = ?", [$su]);
+                } catch (\Throwable $e) {}
+            }
+
+            // Upload Kop Surat Gambar
+            if (isset($_FILES[$kopKey]) && $_FILES[$kopKey]['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES[$kopKey]['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'])) {
+                    $filename = 'kop_' . strtolower($su) . '_' . time() . '_' . mt_rand(100, 999) . '.' . $ext;
+                    if (move_uploaded_file($_FILES[$kopKey]['tmp_name'], $uploadDir . $filename)) {
+                        $val = '/public/uploads/settings/' . $filename;
+                        $upsertSetting($kopKey, $val);
+                        if ($su !== 'YAYASAN') {
+                            $upsertSetting("kop_unit_{$su}", $val);
+                        }
+                        try {
+                            $db->query("UPDATE persuratan_kop SET kop_gambar = ? WHERE UPPER(unit_nama) = ?", ['uploads/settings/' . $filename, strtoupper($persuratanUnitNama)]);
+                        } catch (\Throwable $e) {}
+                    }
+                }
+            }
+
+            // Hapus Footer jika dicentang
+            if (!empty($_POST["delete_{$footerKey}"]) && $_POST["delete_{$footerKey}"] === '1') {
+                $upsertSetting($footerKey, '');
+            }
+
+            // Upload Footer Surat Gambar
+            if (isset($_FILES[$footerKey]) && $_FILES[$footerKey]['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES[$footerKey]['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'])) {
+                    $filename = 'footer_' . strtolower($su) . '_' . time() . '_' . mt_rand(100, 999) . '.' . $ext;
+                    if (move_uploaded_file($_FILES[$footerKey]['tmp_name'], $uploadDir . $filename)) {
+                        $val = '/public/uploads/settings/' . $filename;
+                        $upsertSetting($footerKey, $val);
+                    }
+                }
+            }
+        }
+
+        if (class_exists('SuratAssetHelper')) {
+            SuratAssetHelper::clearCache();
         }
         
         $db->query("INSERT INTO audit_logs (user_id, action, entity_type, created_at) VALUES (?, ?, ?, NOW())", [Auth::id(), 'UPDATE', 'settings']);

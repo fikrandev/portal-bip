@@ -18,8 +18,15 @@ if (!function_exists('tgl_indo_sk')) {
 
 $namaInstansi = $settings['app_name'] ?? 'SEKOLAH ISLAM TERPADU BINA INSAN PARIPURNA';
 $logoUrl = !empty($settings['app_logo']) ? url(ltrim($settings['app_logo'], '/')) : url('public/img/logo.svg');
-$kopImg = !empty($settings['sk_kop_image']) ? url(ltrim($settings['sk_kop_image'], '/')) : '';
-$footerImg = !empty($settings['sk_footer_image']) ? url(ltrim($settings['sk_footer_image'], '/')) : '';
+$skStAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($pegawai['unit_tugas'] ?? 'YAYASAN', true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => ''];
+$kopImg = !empty($skStAssets['kop_url'])
+    ? $skStAssets['kop_url']
+    : (!empty($settings['sk_kop_image']) ? url(ltrim($settings['sk_kop_image'], '/')) : '');
+$footerImg = !empty($skStAssets['footer_url'])
+    ? $skStAssets['footer_url']
+    : (!empty($settings['sk_footer_image']) ? url(ltrim($settings['sk_footer_image'], '/')) : '');
 
 $statusBaru = $skMeta['status_baru'] ?? ($pegawai['status_kerja'] ?? 'Kontrak');
 $statusLama = $skMeta['status_lama'] ?? ($statusBaru === 'Tetap' ? 'Kontrak' : 'Training');

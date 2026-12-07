@@ -101,13 +101,24 @@
         </div>
     </div>
 
-    <!-- Kop Surat -->
+    <!-- Kop Surat (Mengacu Pengaturan Sistem) -->
+    <?php
+    $mutasiUnitAssets = class_exists('SuratAssetHelper')
+        ? SuratAssetHelper::getUnitAssets($keluar['jenjang'] ?? 'SD', true, 'SD')
+        : ['kop_url' => '', 'footer_url' => '', 'kepala_sekolah' => '', 'nip_kepsek' => ''];
+    ?>
+    <?php if (!empty($mutasiUnitAssets['kop_url'])): ?>
+        <div style="width:100%;margin-bottom:16px;">
+            <img src="<?= e($mutasiUnitAssets['kop_url']) ?>" alt="Kop Surat Resmi" style="width:100%;height:auto;max-height:160px;object-fit:contain;display:block;margin:0 auto;">
+        </div>
+    <?php else: ?>
     <div class="header">
         <h1>YAYASAN BINA INSAN PALU</h1>
         <h2>SATUAN PENDIDIKAN <?= strtoupper(e($keluar['jenjang'] ?: 'SD')) ?> IT BINA INSAN PALU</h2>
         <p>Alamat: Jl. Guru Tua No. 12, Kel. Kalukubula, Kec. Sigi Biromaru, Kota Palu, Sulawesi Tengah</p>
         <p>Email: admin@binainsanpalu.sch.id | Website: www.binainsanpalu.sch.id</p>
     </div>
+    <?php endif; ?>
 
     <div class="title">
         <h3>SURAT KETERANGAN PINDAH SEKOLAH</h3>
@@ -205,11 +216,17 @@
                 Palu, <?= date('d F Y', strtotime($keluar['tanggal_keluar'])) ?><br>
                 Kepala Satuan Pendidikan,
                 <br><br><br><br><br>
-                ( <strong>......................................................</strong> )<br>
-                NIP/NIY: .......................................
+                ( <strong><?= e(!empty($mutasiUnitAssets['kepala_sekolah']) ? $mutasiUnitAssets['kepala_sekolah'] : '......................................................') ?></strong> )<br>
+                NIP/NIY: <?= e(!empty($mutasiUnitAssets['nip_kepsek']) ? $mutasiUnitAssets['nip_kepsek'] : '.......................................') ?>
             </td>
         </tr>
     </table>
+
+    <?php if (!empty($mutasiUnitAssets['footer_url'])): ?>
+        <div style="width:100%;margin-top:20px;page-break-inside:avoid;">
+            <img src="<?= e($mutasiUnitAssets['footer_url']) ?>" alt="Footer Surat Resmi" style="width:100%;height:auto;max-height:110px;object-fit:contain;display:block;margin:0 auto;">
+        </div>
+    <?php endif; ?>
 
 </body>
 </html>

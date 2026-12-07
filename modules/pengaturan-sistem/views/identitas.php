@@ -167,6 +167,112 @@ $unitListInfo = [
             </div>
         </div>
 
+        <!-- 3. Pengaturan Kop Surat & Footer Gambar Resmi Per Unit (Acuan Seluruh Persuratan Sistem) -->
+        <?php
+        $suratUnitMeta = [
+            'YAYASAN' => ['label' => 'Yayasan Bina Insan Palu', 'badge' => '🏛️ YAYASAN', 'desc' => 'Dipakai untuk surat yayasan, SK pegawai, keuangan yayasan, dan fallback unit yang belum unggah kop/footer.'],
+            'PAUD'    => ['label' => 'Unit PAUD IT Bina Insan Palu', 'badge' => '🧸 PAUD', 'desc' => 'Kop & footer resmi seluruh persuratan unit PAUD / TK / KB.'],
+            'SD'      => ['label' => 'Unit SD IT Bina Insan Palu', 'badge' => '🎒 SD', 'desc' => 'Kop & footer resmi seluruh persuratan unit Sekolah Dasar.'],
+            'SMP'     => ['label' => 'Unit SMP IT Bina Insan Palu', 'badge' => '🎓 SMP', 'desc' => 'Kop & footer resmi seluruh persuratan unit Sekolah Menengah Pertama.'],
+            'SMA'     => ['label' => 'Unit SMA IT Bina Insan Palu', 'badge' => '🏫 SMA', 'desc' => 'Kop & footer resmi seluruh persuratan unit Sekolah Menengah Atas.'],
+        ];
+        ?>
+        <div class="space-y-5 mt-10">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-[10.5px] font-extrabold mb-1">
+                        📄 Acuan Seluruh Persuratan Sistem
+                    </div>
+                    <h2 class="text-lg font-black text-slate-900">Kop Surat &amp; Footer Surat Resmi Per Unit</h2>
+                    <p class="text-xs text-slate-500">
+                        Unggah gambar <strong>Kop Surat (Header)</strong> dan <strong>Footer Surat (Kaki Halaman)</strong> untuk <strong>Yayasan, PAUD, SD, SMP, dan SMA</strong>.
+                        Seluruh dokumen persuratan di Portal BIP (Persuratan, Pembayaran Siswa, Laporan Riwayat Penagihan, Cuti, Izin, SK Pegawai, Mutasi Siswa, &amp; SPMB) akan otomatis mengacu ke sini.
+                    </p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <?php foreach ($suratUnitMeta as $suKey => $suInfo):
+                    $kopKey = "kop_surat_{$suKey}";
+                    $footerKey = "footer_surat_{$suKey}";
+                    $kopVal = trim((string)($settings[$kopKey] ?? ''));
+                    $footerVal = trim((string)($settings[$footerKey] ?? ''));
+                    $kopUrl = $kopVal !== '' ? SuratAssetHelper::toPublicUrl($kopVal) : '';
+                    $footerUrl = $footerVal !== '' ? SuratAssetHelper::toPublicUrl($footerVal) : '';
+                    $isYay = ($suKey === 'YAYASAN');
+                ?>
+                    <div class="bg-white rounded-3xl shadow-sm border <?= $isYay ? 'border-amber-300/90 lg:col-span-2' : 'border-slate-200/90' ?> overflow-hidden">
+                        <div class="px-6 py-4 border-b border-slate-100 <?= $isYay ? 'bg-amber-50/70' : 'bg-slate-50/70' ?> flex items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-sm font-black text-slate-900"><?= $suInfo['badge'] ?> — <?= $suInfo['label'] ?></span>
+                                </div>
+                                <p class="text-[11px] text-slate-500 mt-0.5"><?= $suInfo['desc'] ?></p>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <?= $kopUrl ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600' ?>">
+                                    Kop: <?= $kopUrl ? 'Aktif' : 'Teks Default' ?>
+                                </span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold <?= $footerUrl ? 'bg-sky-100 text-sky-700' : 'bg-slate-200 text-slate-600' ?>">
+                                    Footer: <?= $footerUrl ? 'Aktif' : 'Kosong' ?>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="p-6 grid grid-cols-1 <?= $isYay ? 'md:grid-cols-2' : '' ?> gap-5 text-xs">
+                            <!-- Upload Kop Surat -->
+                            <div class="space-y-2.5 p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label class="font-extrabold text-slate-800">🖼️ Gambar Kop Surat (Header)</label>
+                                    <?php if ($kopUrl): ?>
+                                        <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-600 cursor-pointer">
+                                            <input type="checkbox" name="delete_<?= $kopKey ?>" value="1" class="rounded border-rose-300 text-rose-600">
+                                            <span>Hapus Kop</span>
+                                        </label>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="w-full h-24 rounded-xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden p-2">
+                                    <img id="preview-kop-<?= $suKey ?>" src="<?= e($kopUrl) ?>"
+                                         class="max-w-full max-h-full object-contain <?= $kopUrl === '' ? 'hidden' : '' ?>" alt="Kop <?= $suKey ?>">
+                                    <span id="text-kop-<?= $suKey ?>" class="text-[11px] text-slate-400 font-semibold <?= $kopUrl !== '' ? 'hidden' : '' ?>">
+                                        Belum ada gambar kop (menggunakan kop teks otomatis)
+                                    </span>
+                                </div>
+                                <input type="file" name="<?= $kopKey ?>" accept=".png,.jpg,.jpeg,.webp,.svg"
+                                       onchange="previewImage(this, 'preview-kop-<?= $suKey ?>'); var t=document.getElementById('text-kop-<?= $suKey ?>'); if(t) t.classList.add('hidden');"
+                                       class="w-full text-xs text-slate-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[11px] file:font-bold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 cursor-pointer">
+                                <p class="text-[10.5px] text-slate-400">Disarankan banner landscape lebar penuh (mis. 2400×420 px, PNG/JPG).</p>
+                            </div>
+
+                            <!-- Upload Footer Surat -->
+                            <div class="space-y-2.5 p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label class="font-extrabold text-slate-800">📑 Gambar Footer Surat (Kaki Halaman)</label>
+                                    <?php if ($footerUrl): ?>
+                                        <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-600 cursor-pointer">
+                                            <input type="checkbox" name="delete_<?= $footerKey ?>" value="1" class="rounded border-rose-300 text-rose-600">
+                                            <span>Hapus Footer</span>
+                                        </label>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="w-full h-20 rounded-xl border-2 border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden p-2">
+                                    <img id="preview-footer-<?= $suKey ?>" src="<?= e($footerUrl) ?>"
+                                         class="max-w-full max-h-full object-contain <?= $footerUrl === '' ? 'hidden' : '' ?>" alt="Footer <?= $suKey ?>">
+                                    <span id="text-footer-<?= $suKey ?>" class="text-[11px] text-slate-400 font-semibold <?= $footerUrl !== '' ? 'hidden' : '' ?>">
+                                        Belum ada gambar footer
+                                    </span>
+                                </div>
+                                <input type="file" name="<?= $footerKey ?>" accept=".png,.jpg,.jpeg,.webp,.svg"
+                                       onchange="previewImage(this, 'preview-footer-<?= $suKey ?>'); var t=document.getElementById('text-footer-<?= $suKey ?>'); if(t) t.classList.add('hidden');"
+                                       class="w-full text-xs text-slate-500 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[11px] file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer">
+                                <p class="text-[10.5px] text-slate-400">Muncul otomatis di bagian bawah setiap lembar surat resmi (PNG/JPG/WEBP).</p>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
         <!-- Submit Button Bar -->
         <div class="sticky bottom-4 z-40 bg-white/90 backdrop-blur-md p-4 rounded-2xl border border-slate-200 shadow-xl flex items-center justify-between mt-8">
             <span class="text-xs font-semibold text-slate-500">

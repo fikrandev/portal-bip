@@ -37,6 +37,11 @@ $namaWali  = trim((string)($surat['nama_wali'] ?? '')) ?: 'Bapak/Ibu Orang Tua /
 $kelas     = trim((string)($surat['kelas'] ?? ''));
 $idPay     = trim((string)($surat['id_pembayaran'] ?? ''));
 $unitLabel = strtoupper(trim((string)($surat['unit'] ?? 'SD')));
+$unitAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($unitLabel, true, 'SD')
+    : ['kop_url' => '', 'footer_url' => ''];
+$kopImgUrl    = trim((string)($unitAssets['kop_url'] ?? ''));
+$footerImgUrl = trim((string)($unitAssets['footer_url'] ?? ''));
 
 // Kumpulkan rincian text_1..text_5 yang terisi
 $rincianItems = [];
@@ -132,10 +137,19 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             width: 210mm;
             min-height: 297mm;
             background: #ffffff;
-            padding: 16mm 20mm 18mm 20mm;
+            padding: 16mm 20mm 16mm 20mm;
             box-shadow: 0 12px 35px rgba(15, 23, 42, 0.16);
             position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
         }
+        .sheet-main { flex: 1 0 auto; }
+        .sheet-foot { margin-top: 16px; page-break-inside: avoid; }
+        .kop-img-wrap { width: 100%; margin-bottom: 14px; }
+        .kop-img-wrap img { width: 100%; height: auto; max-height: 165px; object-fit: contain; display: block; margin: 0 auto; }
+        .footer-img-wrap { width: 100%; margin-top: 10px; }
+        .footer-img-wrap img { width: 100%; height: auto; max-height: 110px; object-fit: contain; display: block; margin: 0 auto; }
 
         /* KOP SURAT RESMI */
         .kop-surat {
@@ -386,7 +400,7 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             .sheet-wrap { padding: 0; display: block; }
             .sheet-a4 {
                 width: auto;
-                min-height: auto;
+                min-height: 271mm;
                 padding: 0;
                 box-shadow: none;
             }
@@ -411,8 +425,14 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
 
 <div class="sheet-wrap">
     <article class="sheet-a4">
+        <div class="sheet-main">
 
-        <!-- KOP SURAT RESMI -->
+        <!-- KOP SURAT RESMI (Mengacu ke Pengaturan Sistem jika gambar kop sudah diunggah) -->
+        <?php if ($kopImgUrl !== ''): ?>
+            <div class="kop-img-wrap">
+                <img src="<?= htmlspecialchars($kopImgUrl) ?>" alt="Kop Surat <?= htmlspecialchars($unitLabel) ?>">
+            </div>
+        <?php else: ?>
         <header class="kop-surat">
             <div class="kop-logo-cell">
                 <?php if ($logoKiriUrl !== ''): ?>
@@ -436,6 +456,7 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
                 <?php endif; ?>
             </div>
         </header>
+        <?php endif; ?>
 
         <!-- NOMOR, LAMPIRAN, PERIHAL & TANGGAL -->
         <section class="meta-row">
@@ -665,10 +686,19 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             </section>
         <?php endif; ?>
 
-        <footer class="doc-footer-code">
-            <span>Dicetak melalui Portal BIP — Modul Pembayaran Siswa (Group Keuangan)</span>
-            <span>Ref #<?= (int)$surat['id'] ?> &bull; ID Pembayaran: <?= htmlspecialchars($idPay) ?></span>
-        </footer>
+        </div>
+
+        <div class="sheet-foot">
+            <?php if ($footerImgUrl !== ''): ?>
+                <div class="footer-img-wrap">
+                    <img src="<?= htmlspecialchars($footerImgUrl) ?>" alt="Footer Surat <?= htmlspecialchars($unitLabel) ?>">
+                </div>
+            <?php endif; ?>
+            <footer class="doc-footer-code">
+                <span>Dicetak melalui Portal BIP — Modul Pembayaran Siswa (Group Keuangan)</span>
+                <span>Ref #<?= (int)$surat['id'] ?> &bull; ID Pembayaran: <?= htmlspecialchars($idPay) ?></span>
+            </footer>
+        </div>
     </article>
 </div>
 

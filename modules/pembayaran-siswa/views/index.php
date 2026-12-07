@@ -727,6 +727,17 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <?php
+                    $cetakRekapUrl = url('pembayaran-siswa/history/cetak-rekap?' . http_build_query([
+                        'hq'    => $historySearch ?? '',
+                        'hunit' => $historyUnit ?? '',
+                        'hsort' => $historySort ?? 'most_billed',
+                    ]));
+                    ?>
+                    <a href="<?= e($cetakRekapUrl) ?>" target="_blank"
+                       class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-700 text-white text-xs font-extrabold shadow-xs">
+                        🖨️ Cetak Rekap Laporan Kepsek
+                    </a>
                     <button type="button" onclick="openGenerateSuratModal('tagihan', null, '')"
                             class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer shadow-xs">
                         + Buat Surat Tagihan
@@ -873,6 +884,10 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                                                 class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer text-[11px]">
                                             🕒 Detail Riwayat
                                         </button>
+                                        <a href="<?= url('pembayaran-siswa/history/cetak?id_pembayaran=' . urlencode((string)$hr['id_pembayaran'])) ?>" target="_blank"
+                                           class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-700 text-white font-bold text-[11px]" title="Cetak Laporan Detail Riwayat ke Kepala Sekolah">
+                                            🖨️ Cetak Laporan
+                                        </a>
                                         <button type="button" onclick="openGenerateSuratModal('tagihan', <?= (int)($hr['latest_item_id'] ?: 0) ?>, '<?= e($hr['id_pembayaran']) ?>')"
                                                 class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white border border-sky-200 font-bold cursor-pointer transition-colors text-[11px]">
                                             📄 Surat Tagihan
@@ -1561,6 +1576,7 @@ var PS_SCHOOL_CONFIGS = <?= json_encode($schoolConfigs, JSON_HEX_TAG | JSON_HEX_
 var PS_NEXT_NOMOR_TAGIHAN = <?= json_encode($nextNomorTagihan) ?>;
 var PS_NEXT_NOMOR_PANGGILAN = <?= json_encode($nextNomorPanggilanByUnit, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 var PS_CETAK_SURAT_BASE = <?= json_encode(url('pembayaran-siswa/surat/cetak?id=')) ?>;
+var PS_CETAK_HISTORY_BASE = <?= json_encode(url('pembayaran-siswa/history/cetak?id_pembayaran=')) ?>;
 var psBroadcastRunning = false;
 var psBroadcastStopFlag = false;
 
@@ -2190,6 +2206,7 @@ async function openSiswaHistoryModal(idPembayaran) {
         html += '<div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200">';
         html += '  <div class="font-bold text-indigo-900">Total Aktivitas Penagihan: <span class="text-rose-600 font-black">' + (d.total_penagihan || 0) + ' kali</span></div>';
         html += '  <div class="flex flex-wrap gap-1.5">';
+        html += '    <a href="' + PS_CETAK_HISTORY_BASE + encodeURIComponent(d.id_pembayaran) + '" target="_blank" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-700 text-white font-extrabold">🖨️ Cetak Laporan ke Kepsek</a>';
         html += '    <button type="button" onclick="openGenerateSuratModal(\'tagihan\', ' + latestItemId + ', \'' + psEscapeHtml(d.id_pembayaran) + '\')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer">📄 + Surat Tagihan</button>';
         html += '    <button type="button" onclick="openGenerateSuratModal(\'panggilan_kepsek\', ' + latestItemId + ', \'' + psEscapeHtml(d.id_pembayaran) + '\')" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer">📩 + Panggilan Kepsek</button>';
         html += '  </div>';

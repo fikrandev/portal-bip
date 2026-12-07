@@ -4,6 +4,9 @@
  * Portal BIP
  */
 $namaPegawai = ($cuti['nama_pegawai'] ?? '-') . (!empty($cuti['gelar']) ? ', ' . $cuti['gelar'] : '');
+$cutiUnitAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($cuti['unit_tugas'] ?? 'YAYASAN', true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => ''];
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -31,12 +34,18 @@ $namaPegawai = ($cuti['nama_pegawai'] ?? '-') . (!empty($cuti['gelar']) ? ', ' .
             </button>
         </div>
 
-        <!-- Header Kop -->
+        <!-- Header Kop (Mengacu Pengaturan Sistem) -->
+        <?php if (!empty($cutiUnitAssets['kop_url'])): ?>
+            <div class="mb-5">
+                <img src="<?= e($cutiUnitAssets['kop_url']) ?>" alt="Kop Surat Resmi" class="w-full h-auto max-h-40 object-contain block mx-auto">
+            </div>
+        <?php else: ?>
         <div class="text-center border-b-2 border-slate-900 pb-4 mb-6">
             <h1 class="text-lg font-extrabold uppercase tracking-wide">YAYASAN BINA INSAN PALU</h1>
             <h2 class="text-base font-bold uppercase text-slate-700">SEKOLAH ISLAM TERPADU (SIT) BINA INSAN PALU</h2>
             <p class="text-xs text-slate-500 mt-1">Formulir Permohonan & Surat Persetujuan Cuti Pegawai</p>
         </div>
+        <?php endif; ?>
 
         <div class="text-center mb-6">
             <h3 class="text-base font-extrabold underline uppercase">SURAT KETERANGAN / IZIN CUTI PEGAWAI</h3>
@@ -112,6 +121,12 @@ $namaPegawai = ($cuti['nama_pegawai'] ?? '-') . (!empty($cuti['gelar']) ? ', ' .
                 <p class="text-xs text-slate-500">SIT Bina Insan Palu</p>
             </div>
         </div>
+
+        <?php if (!empty($cutiUnitAssets['footer_url'])): ?>
+            <div class="mt-8 pt-2">
+                <img src="<?= e($cutiUnitAssets['footer_url']) ?>" alt="Footer Surat Resmi" class="w-full h-auto max-h-28 object-contain block mx-auto">
+            </div>
+        <?php endif; ?>
     </div>
 </body>
 </html>

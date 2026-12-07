@@ -27,6 +27,17 @@ $kotaSk = (!empty($grup['kota_sk']) && $grup['kota_sk'] !== 'Makassar') ? $grup[
 $penandatanganNama = !empty($grup['penandatangan_nama']) ? $grup['penandatangan_nama'] : 'H. Ahmad Dahlan, S.Pd., M.M.';
 $penandatanganJabatan = !empty($grup['penandatangan_jabatan']) ? $grup['penandatangan_jabatan'] : 'Ketua Yayasan Bina Insan Paripurna';
 $penandatanganNip = !empty($grup['penandatangan_nip']) ? $grup['penandatangan_nip'] : 'NIY. 19850101 201001 1 001';
+
+// Kop & Footer default mengacu ke Pengaturan Sistem (fallback ke upload khusus grup SK)
+$skUnitAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($grup['nama_grup'] ?? 'YAYASAN', true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => ''];
+$resolvedSkKopUrl = !empty($skUnitAssets['kop_url'])
+    ? $skUnitAssets['kop_url']
+    : (!empty($grup['file_kop']) ? url(ltrim($grup['file_kop'], '/')) : '');
+$resolvedSkFooterUrl = !empty($skUnitAssets['footer_url'])
+    ? $skUnitAssets['footer_url']
+    : (!empty($grup['file_footer']) ? url(ltrim($grup['file_footer'], '/')) : '');
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -285,10 +296,10 @@ $penandatanganNip = !empty($grup['penandatangan_nip']) ? $grup['penandatangan_ni
     <!-- ============================================================== -->
     <div class="paper">
         <div class="paper-content">
-            <!-- KOP SURAT RESMI (RAPAT KIRI KANAN & BAWAH) -->
-            <?php if (!empty($grup['file_kop'])): ?>
+            <!-- KOP SURAT RESMI (RAPAT KIRI KANAN & BAWAH — Mengacu Pengaturan Sistem) -->
+            <?php if (!empty($resolvedSkKopUrl)): ?>
                 <div class="sk-kop-container">
-                    <img src="<?= url(ltrim($grup['file_kop'], '/')) ?>" alt="Kop Surat Resmi" class="sk-kop-img">
+                    <img src="<?= e($resolvedSkKopUrl) ?>" alt="Kop Surat Resmi" class="sk-kop-img">
                 </div>
             <?php else: ?>
                 <div class="text-center relative">
@@ -455,10 +466,10 @@ $penandatanganNip = !empty($grup['penandatangan_nip']) ? $grup['penandatangan_ni
             </div>
         </div>
 
-        <!-- FOOTER SURAT RESMI (BANNER GAMBAR DI BAWAH SK) -->
-        <?php if (!empty($grup['file_footer'])): ?>
+        <!-- FOOTER SURAT RESMI (BANNER GAMBAR DI BAWAH SK — Mengacu Pengaturan Sistem) -->
+        <?php if (!empty($resolvedSkFooterUrl)): ?>
             <div class="sk-footer-container">
-                <img src="<?= url(ltrim($grup['file_footer'], '/')) ?>" alt="Footer Surat Resmi" class="sk-footer-img">
+                <img src="<?= e($resolvedSkFooterUrl) ?>" alt="Footer Surat Resmi" class="sk-footer-img">
             </div>
         <?php endif; ?>
 
@@ -579,10 +590,10 @@ $penandatanganNip = !empty($grup['penandatangan_nip']) ? $grup['penandatangan_ni
             </div>
         </div>
 
-        <!-- FOOTER SURAT RESMI (BANNER GAMBAR DI BAWAH LAMPIRAN) -->
-        <?php if (!empty($grup['file_footer'])): ?>
+        <!-- FOOTER SURAT RESMI (BANNER GAMBAR DI BAWAH LAMPIRAN — Mengacu Pengaturan Sistem) -->
+        <?php if (!empty($resolvedSkFooterUrl)): ?>
             <div class="sk-footer-container">
-                <img src="<?= url(ltrim($grup['file_footer'], '/')) ?>" alt="Footer Surat Resmi" class="sk-footer-img">
+                <img src="<?= e($resolvedSkFooterUrl) ?>" alt="Footer Surat Resmi" class="sk-footer-img">
             </div>
         <?php endif; ?>
 

@@ -6,6 +6,9 @@ $nomor = $izin['nomor_izin'] ?: ('IZN-' . str_pad((string)$izin['id'], 4, '0', S
 $namaLengkap = trim(($izin['nama_pegawai'] ?? '-') . (!empty($izin['gelar']) && stripos((string)$izin['nama_pegawai'], (string)$izin['gelar']) === false ? ', ' . $izin['gelar'] : ''));
 $isKeluar = ($izin['jenis_izin'] === 'keluar_mengajar');
 $tglDisplay = IzinPegawaiModel::formatTanggalDisplay($izin, 'd F Y');
+$izinUnitAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($izin['unit_tugas'] ?? ($izin['label_sk'] ?? 'YAYASAN'), true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => ''];
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -53,6 +56,11 @@ $tglDisplay = IzinPegawaiModel::formatTanggalDisplay($izin, 'd F Y');
     </div>
 
     <div class="sheet">
+        <?php if (!empty($izinUnitAssets['kop_url'])): ?>
+            <div style="width:100%;margin-bottom:16px;">
+                <img src="<?= e($izinUnitAssets['kop_url']) ?>" alt="Kop Surat Resmi" style="width:100%;height:auto;max-height:155px;object-fit:contain;display:block;margin:0 auto;">
+            </div>
+        <?php else: ?>
         <div class="header">
             <?php if (defined('SYS_APP_LOGO') && SYS_APP_LOGO): ?>
                 <img src="<?= url(ltrim(SYS_APP_LOGO, '/')) ?>" alt="Logo">
@@ -62,6 +70,7 @@ $tglDisplay = IzinPegawaiModel::formatTanggalDisplay($izin, 'd F Y');
                 <p>Dokumen Resmi Pengajuan &amp; Persetujuan Izin Pegawai (Sistem Approval Berhierarki)</p>
             </div>
         </div>
+        <?php endif; ?>
 
         <div class="title">
             <h2>Surat Keterangan <?= $isKeluar ? 'Izin Keluar Kelas / Tidak Mengajar' : 'Izin Tidak Masuk Kerja' ?></h2>
@@ -128,6 +137,12 @@ $tglDisplay = IzinPegawaiModel::formatTanggalDisplay($izin, 'd F Y');
             <span>Dicetak dari Portal BIP pada <?= date('d/m/Y H:i') ?> WITA</span>
             <span>Validasi Digital Sistem Kepegawaian</span>
         </div>
+
+        <?php if (!empty($izinUnitAssets['footer_url'])): ?>
+            <div style="width:100%;margin-top:14px;page-break-inside:avoid;">
+                <img src="<?= e($izinUnitAssets['footer_url']) ?>" alt="Footer Surat Resmi" style="width:100%;height:auto;max-height:105px;object-fit:contain;display:block;margin:0 auto;">
+            </div>
+        <?php endif; ?>
     </div>
 </body>
 </html>

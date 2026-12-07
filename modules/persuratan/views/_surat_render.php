@@ -27,7 +27,15 @@ if ($ts === false) {
 }
 $tglIndo = date('j', $ts) . ' ' . ($bulanIndo[(int)date('n', $ts)] ?? '') . ' ' . date('Y', $ts);
 
-$kopGambar = !empty($kop['kop_gambar']) ? url('public/' . ltrim($kop['kop_gambar'], '/')) : '';
+$unitSuratRaw = $surat['unit_nama'] ?? ($kop['unit_nama'] ?? 'YAYASAN');
+$sysAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets((string)$unitSuratRaw, true, 'YAYASAN')
+    : ['kop_url' => '', 'footer_url' => ''];
+
+$kopGambar = !empty($sysAssets['kop_url'])
+    ? $sysAssets['kop_url']
+    : (!empty($kop['kop_gambar']) ? url('public/' . ltrim($kop['kop_gambar'], '/')) : '');
+$footerGambar = !empty($sysAssets['footer_url']) ? $sysAssets['footer_url'] : '';
 $capGambar = !empty($kop['cap_gambar']) ? url('public/' . ltrim($kop['cap_gambar'], '/')) : '';
 $ttdGambar = !empty($surat['ttd_gambar']) ? url('public/' . ltrim($surat['ttd_gambar'], '/')) : '';
 $logoKiri  = !empty($kop['logo_kiri'])
@@ -81,14 +89,18 @@ if ($isManualTtd) {
 $defaultIsiText = "Assalamu'alaikum Warahmatullahi Wabarakatuh.\n\nDengan hormat, bersama surat ini kami sampaikan hal sebagaimana tercantum pada perihal di atas.\n\nDemikian surat ini kami sampaikan, atas perhatian dan kerja samanya kami ucapkan terima kasih.\n\nWassalamu'alaikum Warahmatullahi Wabarakatuh.";
 $isiBodyRaw = trim((string)($surat['isi_ringkas'] ?? '')) !== '' ? (string)$surat['isi_ringkas'] : $defaultIsiText;
 $isiBodyHtml = PersuratanModel::renderBodyHtml($isiBodyRaw);
-$useBannerImage = ($layout['kop_source'] !== 'none' && $logoPos !== 'none' && $kopGambar && ($logoPos === 'banner' || !empty($layout['prefer_kop_gambar'])));
+$useBannerImage = ($layout['kop_source'] !== 'none' && $logoPos !== 'none' && $kopGambar && (!empty($sysAssets['kop_url']) || $logoPos === 'banner' || !empty($layout['prefer_kop_gambar'])));
 ?>
 <div class="surat-sheet" style="
     font-family: <?= $fontCss ?>;
     font-size: <?= (int)$layout['font_size'] ?>pt;
     line-height: <?= htmlspecialchars((string)$layout['line_height']) ?>;
     padding: <?= (int)$layout['margin_top'] ?>mm <?= (int)$layout['margin_right'] ?>mm <?= (int)$layout['margin_bottom'] ?>mm <?= (int)$layout['margin_left'] ?>mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
 ">
+<div>
     <?php if ($layout['kop_source'] !== 'none'): ?>
         <?php if ($useBannerImage): ?>
             <div style="border-bottom: <?= $kopBorderCss ?>; padding-bottom: 8px; margin-bottom: 18px;">
@@ -236,4 +248,10 @@ $useBannerImage = ($layout['kop_source'] !== 'none' && $logoPos !== 'none' && $k
             <?php endif; ?>
         </div>
     </div>
+</div>
+<?php if ($footerGambar !== ''): ?>
+    <div style="width:100%;margin-top:14px;page-break-inside:avoid;">
+        <img src="<?= htmlspecialchars($footerGambar) ?>" alt="Footer Surat Resmi" style="width:100%;height:auto;max-height:115px;object-fit:contain;display:block;margin:0 auto;">
+    </div>
+<?php endif; ?>
 </div>

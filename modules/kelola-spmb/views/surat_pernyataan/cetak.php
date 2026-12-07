@@ -23,11 +23,17 @@ $tglTtd    = !empty($pendaftar['ttd_submitted_at'])
     : date('d F Y');
 $ipTtd     = htmlspecialchars($pendaftar['ttd_ip_address'] ?? '');
 $sudahTtd  = ($pendaftar['status_ttd_komitmen'] ?? '') === 'Sudah TTD';
-if (!empty($kopUrl) && class_exists('SpmbModel')) {
+$spmbSysAssets = class_exists('SuratAssetHelper')
+    ? SuratAssetHelper::getUnitAssets($jenjang, true, 'SD')
+    : ['kop_url' => '', 'footer_url' => ''];
+if (!empty($spmbSysAssets['kop_url'])) {
+    $kopUrl = $spmbSysAssets['kop_url'];
+} elseif (!empty($kopUrl) && class_exists('SpmbModel')) {
     $kopUrl = SpmbModel::getKopUrl($kopUrl);
 } elseif (empty($kopUrl) && class_exists('SpmbModel')) {
     $kopUrl = SpmbModel::getKopUrl(SpmbModel::getKopSuratKomitmen($jenjang));
 }
+$spmbFooterUrl = $spmbSysAssets['footer_url'] ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -518,7 +524,12 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
                 <?php endif; ?>
             </div>
 
-            <!-- Footer Resmi -->
+            <!-- Footer Resmi (Gambar dari Pengaturan Sistem jika tersedia) -->
+            <?php if (!empty($spmbFooterUrl)): ?>
+                <div style="width:100%;margin-top:20px;page-break-inside:avoid;">
+                    <img src="<?= htmlspecialchars($spmbFooterUrl) ?>" alt="Footer Surat <?= $jenjang ?>" style="width:100%;height:auto;max-height:110px;object-fit:contain;display:block;margin:0 auto;">
+                </div>
+            <?php else: ?>
             <div class="sheet-footer">
                 <div class="footer-left">
                     Jl. Agatis No. 1 Kel. Nunu Kec. Tatanga Palu 94222 Sulawesi Tengah<br>
@@ -529,6 +540,7 @@ if (!empty($kopUrl) && class_exists('SpmbModel')) {
                     <?= $sudahTtd ? 'DOKUMEN RESMI TERVERIFIKASI' : 'DRAFT SPMB' ?>
                 </div>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
