@@ -111,6 +111,7 @@ class AutoMigrate
             '2026_11_27_000073_add_spmb_kartu_qr_rbac_permissions'         => 'migration073AddSpmbKartuQrRbacPermissions',
             '2026_11_28_000074_create_pusat_notifikasi_module'             => 'migration074CreatePusatNotifikasiModule',
             '2026_12_01_000075_create_penggajian_module'                   => 'migration075CreatePenggajianModule',
+            '2026_12_07_000076_add_security_and_performance_indexes'       => 'migration076AddSecurityAndPerformanceIndexes',
         ];
     }
     /**
@@ -5329,6 +5330,59 @@ class AutoMigrate
             require_once BASE_PATH . '/modules/penggajian/models/PenggajianModel.php';
             if (class_exists('PenggajianModel')) {
                 PenggajianModel::init();
+            }
+        }
+    }
+
+    /**
+     * 076. Tambahkan composite index performa pada tabel-tabel operasional aktif secara idempoten
+     */
+    protected static function migration076AddSecurityAndPerformanceIndexes(PDO $pdo): void
+    {
+        $indexes = [
+            ['absen_pegawai_log', 'idx_apl_tgl_status', ['tanggal', 'status']],
+            ['absen_pegawai_log', 'idx_apl_peg_tgl', ['pegawai_id', 'tanggal']],
+            ['pusat_notifikasi', 'idx_pn_perf_feed', ['status', 'target_platform', 'sent_at']],
+            ['pusat_notifikasi_reads', 'idx_pnr_perf_lookup', ['user_id', 'is_read', 'notifikasi_id']],
+            ['audit_logs', 'idx_audit_perf_user_created', ['user_id', 'created_at']],
+            ['audit_logs', 'idx_audit_perf_created', ['created_at']],
+            ['pegawai', 'idx_peg_perf_active_unit', ['is_active', 'unit_tugas']],
+            ['siswa', 'idx_siswa_perf_active_kelas', ['is_active', 'kelas_id']],
+            ['users', 'idx_users_perf_pegawai', ['pegawai_id', 'is_active']],
+            ['jurnal_staff_log', 'idx_jsl_perf_tgl_peg', ['tanggal', 'pegawai_id']],
+            ['pembayaran_broadcast_items', 'idx_pbi_perf_idpay_status', ['id_pembayaran', 'status']],
+            ['pembayaran_surat_history', 'idx_psh_perf_idpay_jenis', ['id_pembayaran', 'jenis_surat']],
+        ];
+
+        $checkTableStmt = $pdo->prepare("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1");
+        $checkColStmt   = $pdo->prepare("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1");
+        $checkIdxStmt   = $pdo->prepare("SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1");
+
+        foreach ($indexes as [$table, $idxName, $cols]) {
+            try {
+                $checkTableStmt->execute([$table]);
+                if (!$checkTableStmt->fetchColumn()) {
+                    continue;
+                }
+                $checkIdxStmt->execute([$table, $idxName]);
+                if ($checkIdxStmt->fetchColumn()) {
+                    continue;
+                }
+                $allColsExist = true;
+                foreach ($cols as $c) {
+                    $checkColStmt->execute([$table, $c]);
+                    if (!$checkColStmt->fetchColumn()) {
+                        $allColsExist = false;
+                        break;
+                    }
+                }
+                if (!$allColsExist) {
+                    continue;
+                }
+                $colList = implode(', ', array_map(static fn($c) => "`{$c}`", $cols));
+                $pdo->exec("ALTER TABLE `{$table}` ADD INDEX `{$idxName}` ({$colList})");
+            } catch (Throwable $e) {
+                error_log("migration076 index {$table}.{$idxName} skipped: " . $e->getMessage());
             }
         }
     }

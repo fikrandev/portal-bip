@@ -25,6 +25,9 @@ class PembayaranWaService
             return;
         }
         self::$schemaChecked = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pembayaran_wa', 'v1')) {
+            return;
+        }
 
         try {
             $pdo = self::db()->getConnection();
@@ -69,6 +72,9 @@ class PembayaranWaService
             $stmt = $pdo->prepare("INSERT IGNORE INTO `pembayaran_wa_settings` (`setting_key`, `setting_value`) VALUES (?, ?)");
             foreach ($defaults as $k => $v) {
                 $stmt->execute([$k, $v]);
+            }
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('pembayaran_wa', 'v1');
             }
         } catch (Throwable $e) {
             error_log('PembayaranWaService::ensureSchema error: ' . $e->getMessage());

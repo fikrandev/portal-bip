@@ -1,5 +1,17 @@
-# Prevent PHP script execution in uploads directory
-<FilesMatch "\.(php|phtml|php3|php4|php5|php7|php8|phps|cgi|pl|py|sh|bash|exe)$">
+# Hardened Storage Upload Directory Protection - Portal BIP
+Options -Indexes
+
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+
+<FilesMatch "(?i)\.(php\d?|phtml|phar|phps|shtml|cgi|pl|py|sh|bash|exe|bat|cmd|vbs|jsp|asp|aspx|htm|html|js|mjs|htaccess)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -8,3 +20,7 @@
         Deny from all
     </IfModule>
 </FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>

@@ -1,9 +1,21 @@
-# Portal BIP - Apache Rewrite Rules
+# Portal BIP - Apache Rewrite, Security Hardening & Performance Rules
 # All requests are routed through index.php
+
+Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
     # RewriteBase is intentionally omitted so it adapts automatically to root or any subfolder
+
+    # Security: Deny access to hidden files and directories (.git, .env, .vscode, etc.)
+    RewriteRule (^|/)\.(?!well-known) - [F,L]
+
+    # Security: Deny direct HTTP access to internal/sensitive application directories
+    RewriteRule ^(core|config|database|templates|modules|vendor|wa-server|wa-server-keuangan|scripts|tools)(/|$) - [F,L]
+    RewriteRule ^storage/(logs|cache|sessions)(/|$) - [F,L]
+
+    # Security: Block script execution inside upload directories (case-insensitive, multi-extension)
+    RewriteRule ^(public/uploads|storage/uploads)/.*\.(php\d?|phtml|phar|phps|shtml|cgi|pl|py|sh|bash|exe|bat|vbs|jsp|asp|aspx)$ - [F,NC,L]
 
     # Route manifest.json, manifest-sarpras.json, pwa-icon.png, pwa-sarpras-icon.png, favicon.ico, and service workers dynamically to index.php
     RewriteRule ^(manifest\.json|manifest-sarpras\.json|pwa-icon\.png|pwa-sarpras-icon\.png|favicon\.ico|sw-sarpras\.js|sw-web\.js|sw\.js)$ index.php [QSA,L]
@@ -19,8 +31,8 @@
     RewriteRule ^(.*)$ index.php [QSA,L]
 </IfModule>
 
-# Security: Deny access to sensitive files
-<FilesMatch "\.(sql|log|md|env.*)$">
+# Security: Deny access to sensitive & backup file extensions
+<FilesMatch "(?i)\.(sql|log|md|env.*|bak|old|orig|swp|ini|yml|yaml|sh|bat|vbs|lock|gitignore|htaccess|htpasswd)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -30,27 +42,39 @@
     </IfModule>
 </FilesMatch>
 
-# Security: Prevent executing scripts in uploads
-<IfModule mod_rewrite.c>
-    RewriteRule ^(public/uploads|storage/uploads)/.*\.php$ - [F,L]
+<FilesMatch "(?i)^(composer\.(json|lock)|package(-lock)?\.json|ecosystem\.config\.js|phpunit\.xml)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Security Headers
+<IfModule mod_headers.c>
+    Header unset X-Powered-By
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    Header always set Permissions-Policy "camera=(self), geolocation=(self), microphone=(), payment=(), usb=()"
+
+    # Static assets cache headers (excluding dynamic service workers & manifests)
+    <FilesMatch "\.(css|js|png|jpg|jpeg|webp|gif|svg|ico|woff|woff2|ttf|otf)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
+    <FilesMatch "^(sw|sw-web|sw-sarpras)\.js$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+    </FilesMatch>
 </IfModule>
 
-# Deny access to hidden files and directories (like .git, .env)
-<IfModule mod_rewrite.c>
-    RewriteRule (^|/)\.(?!well-known) - [F]
-</IfModule>
-
-# Deny access to sensitive directories (while keeping storage/uploads accessible)
-<IfModule mod_rewrite.c>
-    RewriteRule ^(core|config|database|templates)/ - [F,L]
-    RewriteRule ^storage/(logs|cache)/ - [F,L]
-</IfModule>
-
-# Enable Gzip Compression
+# Enable Gzip / Deflate Compression
 <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/html text/plain text/css
-    AddOutputFilterByType DEFLATE application/javascript application/json
-    AddOutputFilterByType DEFLATE image/svg+xml
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml application/xml
+    AddOutputFilterByType DEFLATE application/javascript text/javascript application/json
+    AddOutputFilterByType DEFLATE image/svg+xml image/x-icon font/woff font/woff2 application/font-woff2
 </IfModule>
 
 # Browser Caching for Static Assets
@@ -58,8 +82,15 @@
     ExpiresActive On
     ExpiresByType text/css "access plus 1 month"
     ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType text/javascript "access plus 1 month"
     ExpiresByType image/svg+xml "access plus 1 month"
     ExpiresByType image/png "access plus 1 month"
     ExpiresByType image/jpeg "access plus 1 month"
     ExpiresByType image/webp "access plus 1 month"
+    ExpiresByType image/gif "access plus 1 month"
+    ExpiresByType image/x-icon "access plus 1 month"
+    ExpiresByType font/woff2 "access plus 6 months"
+    ExpiresByType font/woff "access plus 6 months"
 </IfModule>
+
+FileETag None

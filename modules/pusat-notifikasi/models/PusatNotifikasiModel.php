@@ -23,6 +23,10 @@ class PusatNotifikasiModel
         }
         self::$schemaChecked = true;
 
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pusat_notifikasi', 'v2')) {
+            return;
+        }
+
         try {
             $pdo = self::db()->getConnection();
             $hasTable = $pdo->query("SHOW TABLES LIKE 'pusat_notifikasi'")->fetchColumn();
@@ -36,6 +40,9 @@ class PusatNotifikasiModel
                             $pdo->exec("ALTER TABLE `pusat_notifikasi` MODIFY COLUMN `target_role_ids` TEXT DEFAULT NULL");
                         }
                     } catch (Throwable $e) {}
+                    if (class_exists('SecurityHelper')) {
+                        SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v2');
+                    }
                     return;
                 }
             }
@@ -87,6 +94,9 @@ class PusatNotifikasiModel
                     KEY `idx_pnr_user_read` (`user_id`, `is_read`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v2');
+            }
         } catch (Throwable $e) {
             error_log('PusatNotifikasiModel ensureSchema error: ' . $e->getMessage());
         }

@@ -20,6 +20,10 @@ class MobileSarprasAuthController
     {
         static $checked = false;
         if ($checked) return;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('sarpras_tokens', 'v1')) {
+            $checked = true;
+            return;
+        }
         try {
             $db = Database::getInstance();
             $db->query("CREATE TABLE IF NOT EXISTS `sarpras_remember_tokens` (
@@ -37,6 +41,9 @@ class MobileSarprasAuthController
                 INDEX `idx_srt_expires` (`expires_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
             $checked = true;
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('sarpras_tokens', 'v1');
+            }
         } catch (Throwable $e) {
             error_log('ensureTable sarpras_remember_tokens error: ' . $e->getMessage());
         }
@@ -49,6 +56,10 @@ class MobileSarprasAuthController
     {
         static $checkedAccess = false;
         if ($checkedAccess) return;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('sarpras_mobile_access', 'v1')) {
+            $checkedAccess = true;
+            return;
+        }
         try {
             $db = Database::getInstance();
             $db->query("CREATE TABLE IF NOT EXISTS `sarpras_mobile_access` (
@@ -59,6 +70,9 @@ class MobileSarprasAuthController
                 UNIQUE KEY `uniq_sarpras_mobile_user` (`user_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
             $checkedAccess = true;
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('sarpras_mobile_access', 'v1');
+            }
         } catch (Throwable $e) {
             error_log('ensureAccessTable sarpras_mobile_access error: ' . $e->getMessage());
         }

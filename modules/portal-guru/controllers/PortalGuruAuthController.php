@@ -22,6 +22,10 @@ class PortalGuruAuthController
     {
         static $checked = false;
         if ($checked) return;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('portal_guru_tokens', 'v1')) {
+            $checked = true;
+            return;
+        }
         try {
             $db = Database::getInstance();
             $db->query("CREATE TABLE IF NOT EXISTS `portal_guru_remember_tokens` (
@@ -39,6 +43,9 @@ class PortalGuruAuthController
                 INDEX `idx_pgrt_expires` (`expires_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
             $checked = true;
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('portal_guru_tokens', 'v1');
+            }
         } catch (Throwable $e) {
             error_log('ensureTable portal_guru_remember_tokens error: ' . $e->getMessage());
         }

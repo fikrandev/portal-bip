@@ -3841,15 +3841,23 @@ class AbsenPegawaiModel
             throw new InvalidArgumentException('Anda masih memiliki pengajuan perbaikan absen yang menunggu persetujuan untuk tanggal ' . self::formatTanggalIndoSingkat($tanggal) . '.');
         }
 
-        // Upload bukti foto opsional
+        // Upload bukti foto opsional (validasi MIME asli + anti-polyglot)
         $buktiPath = null;
         if (is_array($buktiFile) && !empty($buktiFile['tmp_name']) && (int)($buktiFile['error'] ?? 1) === UPLOAD_ERR_OK) {
-            $ext = strtolower(pathinfo((string)$buktiFile['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
-                throw new InvalidArgumentException('Format bukti pendukung harus JPG, PNG, WEBP, atau PDF.');
-            }
-            if ((int)($buktiFile['size'] ?? 0) > 5 * 1024 * 1024) {
-                throw new InvalidArgumentException('Ukuran file bukti maksimal 5 MB.');
+            if (class_exists('SecurityHelper')) {
+                $chk = SecurityHelper::validateUploadedFile($buktiFile, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 5 * 1024 * 1024);
+                if (empty($chk['ok'])) {
+                    throw new InvalidArgumentException($chk['message'] ?? 'File bukti tidak valid.');
+                }
+                $ext = $chk['ext'];
+            } else {
+                $ext = strtolower(pathinfo((string)$buktiFile['name'], PATHINFO_EXTENSION));
+                if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
+                    throw new InvalidArgumentException('Format bukti pendukung harus JPG, PNG, WEBP, atau PDF.');
+                }
+                if ((int)($buktiFile['size'] ?? 0) > 5 * 1024 * 1024) {
+                    throw new InvalidArgumentException('Ukuran file bukti maksimal 5 MB.');
+                }
             }
             $dir = BASE_PATH . '/public/uploads/perbaikan_absen/';
             if (!is_dir($dir)) {

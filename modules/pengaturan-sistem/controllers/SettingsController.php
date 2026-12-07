@@ -170,6 +170,8 @@ class SettingsController
         $db->query("UPDATE tahun_akademik SET is_active = 1 WHERE id = ?", [$id]);
         
         $db->query("INSERT INTO audit_logs (user_id, action, entity_type, new_value, created_at) VALUES (?, ?, ?, ?, NOW())", [Auth::id(), 'SET_ACTIVE', 'tahun_akademik', json_encode(['id' => $id])]);
+        SecurityHelper::cacheForget('sys_boot_settings');
+        unset($_SESSION['_sys_boot_cache']);
         $_SESSION['flash_success'] = 'Tahun Akademik berhasil diaktifkan.';
         header('Location: ' . url('pengaturan-sistem/akademik'));
         exit;
@@ -672,8 +674,9 @@ class SettingsController
         
         // Global Logo
         if (isset($_FILES['app_logo']) && $_FILES['app_logo']['error'] === UPLOAD_ERR_OK) {
-            $ext = strtolower(pathinfo($_FILES['app_logo']['name'], PATHINFO_EXTENSION));
-            if (in_array($ext, ['png', 'jpg', 'jpeg', 'svg', 'webp'])) {
+            $chk = SecurityHelper::validateUploadedFile($_FILES['app_logo'], ['png', 'jpg', 'jpeg', 'svg', 'webp'], 4 * 1024 * 1024);
+            if (!empty($chk['ok'])) {
+                $ext = $chk['ext'];
                 $filename = 'logo_' . time() . '.' . $ext;
                 if (move_uploaded_file($_FILES['app_logo']['tmp_name'], $uploadDir . $filename)) {
                     $val = '/public/uploads/settings/' . $filename;
@@ -694,8 +697,9 @@ class SettingsController
         
         // Favicon
         if (isset($_FILES['app_favicon']) && $_FILES['app_favicon']['error'] === UPLOAD_ERR_OK) {
-            $ext = strtolower(pathinfo($_FILES['app_favicon']['name'], PATHINFO_EXTENSION));
-            if (in_array($ext, ['png', 'ico', 'svg', 'jpg', 'jpeg', 'webp'])) {
+            $chk = SecurityHelper::validateUploadedFile($_FILES['app_favicon'], ['png', 'ico', 'svg', 'jpg', 'jpeg', 'webp'], 2 * 1024 * 1024);
+            if (!empty($chk['ok'])) {
+                $ext = $chk['ext'];
                 $filename = 'favicon_' . time() . '.' . $ext;
                 if (move_uploaded_file($_FILES['app_favicon']['tmp_name'], $uploadDir . $filename)) {
                     $val = '/public/uploads/settings/' . $filename;
@@ -718,8 +722,9 @@ class SettingsController
         foreach ($units as $u) {
             $fileKey = "logo_unit_{$u}";
             if (isset($_FILES[$fileKey]) && $_FILES[$fileKey]['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES[$fileKey]['name'], PATHINFO_EXTENSION));
-                if (in_array($ext, ['png', 'jpg', 'jpeg', 'svg', 'webp'])) {
+                $chk = SecurityHelper::validateUploadedFile($_FILES[$fileKey], ['png', 'jpg', 'jpeg', 'svg', 'webp'], 4 * 1024 * 1024);
+                if (!empty($chk['ok'])) {
+                    $ext = $chk['ext'];
                     $filename = "logo_" . strtolower($u) . "_" . time() . '.' . $ext;
                     if (move_uploaded_file($_FILES[$fileKey]['tmp_name'], $uploadDir . $filename)) {
                         $val = '/public/uploads/settings/' . $filename;
@@ -761,10 +766,11 @@ class SettingsController
                 } catch (\Throwable $e) {}
             }
 
-            // Upload Kop Surat Gambar
+            // Upload Kop Surat Gambar (validasi MIME asli + anti-polyglot)
             if (isset($_FILES[$kopKey]) && $_FILES[$kopKey]['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES[$kopKey]['name'], PATHINFO_EXTENSION));
-                if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'])) {
+                $chk = SecurityHelper::validateUploadedFile($_FILES[$kopKey], ['png', 'jpg', 'jpeg', 'webp', 'svg'], 5 * 1024 * 1024);
+                if (!empty($chk['ok'])) {
+                    $ext = $chk['ext'];
                     $filename = 'kop_' . strtolower($su) . '_' . time() . '_' . mt_rand(100, 999) . '.' . $ext;
                     if (move_uploaded_file($_FILES[$kopKey]['tmp_name'], $uploadDir . $filename)) {
                         $val = '/public/uploads/settings/' . $filename;
@@ -784,10 +790,11 @@ class SettingsController
                 $upsertSetting($footerKey, '');
             }
 
-            // Upload Footer Surat Gambar
+            // Upload Footer Surat Gambar (validasi MIME asli + anti-polyglot)
             if (isset($_FILES[$footerKey]) && $_FILES[$footerKey]['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES[$footerKey]['name'], PATHINFO_EXTENSION));
-                if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'])) {
+                $chk = SecurityHelper::validateUploadedFile($_FILES[$footerKey], ['png', 'jpg', 'jpeg', 'webp', 'svg'], 5 * 1024 * 1024);
+                if (!empty($chk['ok'])) {
+                    $ext = $chk['ext'];
                     $filename = 'footer_' . strtolower($su) . '_' . time() . '_' . mt_rand(100, 999) . '.' . $ext;
                     if (move_uploaded_file($_FILES[$footerKey]['tmp_name'], $uploadDir . $filename)) {
                         $val = '/public/uploads/settings/' . $filename;
@@ -800,13 +807,15 @@ class SettingsController
         if (class_exists('SuratAssetHelper')) {
             SuratAssetHelper::clearCache();
         }
-        
+        SecurityHelper::cacheForget('sys_boot_settings');
+        unset($_SESSION['_sys_boot_cache']);
+
         $db->query("INSERT INTO audit_logs (user_id, action, entity_type, created_at) VALUES (?, ?, ?, NOW())", [Auth::id(), 'UPDATE', 'settings']);
         
         $_SESSION['flash_success'] = 'Pengaturan dan identitas unit berhasil diperbarui.';
         
-        // Redirect back to referring page
-        $referer = $_SERVER['HTTP_REFERER'] ?? url('pengaturan-sistem/identitas');
+        // Redirect back safely (anti Open Redirect)
+        $referer = SecurityHelper::safeRedirectUrl($_SERVER['HTTP_REFERER'] ?? '', url('pengaturan-sistem/identitas'));
         header('Location: ' . $referer);
         exit;
     }

@@ -19,6 +19,10 @@ class WebPushService
         if (self::$tablesEnsured) {
             return;
         }
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('web_push', 'v1')) {
+            self::$tablesEnsured = true;
+            return;
+        }
 
         try {
             $db = Database::getInstance();
@@ -66,6 +70,9 @@ class WebPushService
             ");
 
             self::$tablesEnsured = true;
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('web_push', 'v1');
+            }
         } catch (\Throwable $e) {
             error_log('WebPushService ensureTablesExist error: ' . $e->getMessage());
         }

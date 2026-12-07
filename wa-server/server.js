@@ -1050,8 +1050,9 @@ app.get('/api/scheduler-status', (req, res) => {
     });
 });
 
-// Jalankan HTTP Server
-app.listen(PORT, '0.0.0.0', () => {
+// Jalankan HTTP Server (default bind 127.0.0.1 agar tidak terekspos langsung ke internet publik)
+const BIND_HOST = process.env.HOST || '127.0.0.1';
+app.listen(PORT, BIND_HOST, () => {
     console.log(`========================================================`);
     console.log(` [WA Gateway eportal] Server REST API Berjalan`);
     console.log(` Port: ${PORT}`);

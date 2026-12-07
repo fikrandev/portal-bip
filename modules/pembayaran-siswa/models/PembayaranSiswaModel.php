@@ -30,6 +30,10 @@ class PembayaranSiswaModel
         }
         self::$initialized = true;
 
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pembayaran_siswa', 'v2')) {
+            return;
+        }
+
         PembayaranWaService::ensureSchema();
 
         try {
@@ -152,6 +156,9 @@ class PembayaranSiswaModel
         }
 
         self::ensureModuleAndPermissions();
+        if (class_exists('SecurityHelper')) {
+            SecurityHelper::markSchemaStamp('pembayaran_siswa', 'v2');
+        }
     }
 
     public static function ensureModuleAndPermissions(): void

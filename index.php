@@ -34,6 +34,7 @@ require_once BASE_PATH . '/core/Validator.php';
 require_once BASE_PATH . '/core/Response.php';
 require_once BASE_PATH . '/core/ExcelHelper.php';
 require_once BASE_PATH . '/core/SuratAssetHelper.php';
+require_once BASE_PATH . '/core/SecurityHelper.php';
 require_once BASE_PATH . '/core/ModalHelper.php';
 require_once BASE_PATH . '/core/DropdownHelper.php';
 require_once BASE_PATH . '/core/KartuHelper.php';
@@ -45,13 +46,14 @@ require_once BASE_PATH . '/core/AutoMigrate.php';
 // ── Auto Migrate Database (Pastikan struktur database server selalu mutakhir) ──
 AutoMigrate::run();
 
-// ── Global System Settings (Session-Cached 300s) ───
+// ── Global System Settings (Shared File Cache + Session Cache, 300s TTL) ───
 try {
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-        unset($_SESSION['_sys_boot_cache'], $_SESSION['_dash_stats_cache']);
-    }
     $now = time();
-    if (
+    $bootCached = SecurityHelper::cacheGet('sys_boot_settings', 300);
+    if (is_array($bootCached) && isset($bootCached['globalSettings'])) {
+        $globalSettings = $bootCached['globalSettings'];
+        $activeAcademicYear = $bootCached['activeAcademicYear'] ?? null;
+    } elseif (
         isset($_SESSION['_sys_boot_cache']) &&
         is_array($_SESSION['_sys_boot_cache']) &&
         ($now - ($_SESSION['_sys_boot_cache']['ts'] ?? 0)) < 300
@@ -65,13 +67,17 @@ try {
         foreach ($sysSettings as $row) {
             $globalSettings[$row['setting_key']] = $row['setting_value'];
         }
-        
+
         // Fetch active academic year
         $activeAcademicYear = $dbSettings->find("SELECT id, nama_tahun FROM tahun_akademik WHERE is_active = 1 LIMIT 1");
+        SecurityHelper::cacheSet('sys_boot_settings', [
+            'globalSettings'     => $globalSettings,
+            'activeAcademicYear' => $activeAcademicYear,
+        ]);
         if (session_status() === PHP_SESSION_ACTIVE) {
             $_SESSION['_sys_boot_cache'] = [
-                'ts' => $now,
-                'globalSettings' => $globalSettings,
+                'ts'                 => $now,
+                'globalSettings'     => $globalSettings,
                 'activeAcademicYear' => $activeAcademicYear,
             ];
         }
@@ -88,10 +94,21 @@ define('SYS_TAHUN_AKADEMIK_ID', $activeAcademicYear['id'] ?? null);
 define('SYS_TAHUN_AKADEMIK_NAME', $activeAcademicYear['nama_tahun'] ?? 'Belum Diatur');
 
 // ── Security Headers ────────────────────────────────
-header('X-Content-Type-Options: nosniff');
-header('X-Frame-Options: SAMEORIGIN');
-header('X-XSS-Protection: 1; mode=block');
-header('Referrer-Policy: strict-origin-when-cross-origin');
+if (!headers_sent()) {
+    @header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('X-Permitted-Cross-Domain-Policies: none');
+    header('Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()');
+
+    $isHttpsReq = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+        || (!empty($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+    if ($isHttpsReq) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+}
 
 // ── Helper Functions ────────────────────────────────
 

@@ -56,7 +56,7 @@ class AuthController
 
         if ($result['success']) {
             $_SESSION['flash_success'] = "Assalamu'alaikum, Selamat datang, " . Auth::jabatan() . "!";
-            $intended = $_SESSION['intended_url'] ?? url('dashboard');
+            $intended = SecurityHelper::safeRedirectUrl($_SESSION['intended_url'] ?? '', url('dashboard'));
             unset($_SESSION['intended_url']);
             Response::redirect($intended);
         } else {
