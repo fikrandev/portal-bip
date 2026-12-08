@@ -23,7 +23,7 @@ class PusatNotifikasiModel
         }
         self::$schemaChecked = true;
 
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pusat_notifikasi', 'v2')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pusat_notifikasi', 'v3')) {
             return;
         }
 
@@ -33,15 +33,19 @@ class PusatNotifikasiModel
             if ($hasTable !== false) {
                 $hasReads = $pdo->query("SHOW TABLES LIKE 'pusat_notifikasi_reads'")->fetchColumn();
                 if ($hasReads !== false) {
-                    // Migrasi idempoten: lebarkan target_role_ids ke TEXT agar muat banyak user_id saat kirim per orang
+                    // Migrasi idempoten: lebarkan target_role_ids ke TEXT & pastikan target_jenis_akun VARCHAR(60) agar 'users' selalu diterima
                     try {
                         $colInfo = $pdo->query("SHOW COLUMNS FROM `pusat_notifikasi` LIKE 'target_role_ids'")->fetch(PDO::FETCH_ASSOC);
                         if ($colInfo && stripos((string)($colInfo['Type'] ?? ''), 'varchar') !== false) {
                             $pdo->exec("ALTER TABLE `pusat_notifikasi` MODIFY COLUMN `target_role_ids` TEXT DEFAULT NULL");
                         }
+                        $jenisInfo = $pdo->query("SHOW COLUMNS FROM `pusat_notifikasi` LIKE 'target_jenis_akun'")->fetch(PDO::FETCH_ASSOC);
+                        if ($jenisInfo && stripos((string)($jenisInfo['Type'] ?? ''), 'enum') !== false) {
+                            $pdo->exec("ALTER TABLE `pusat_notifikasi` MODIFY COLUMN `target_jenis_akun` VARCHAR(60) NOT NULL DEFAULT 'all'");
+                        }
                     } catch (Throwable $e) {}
                     if (class_exists('SecurityHelper')) {
-                        SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v2');
+                        SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v3');
                     }
                     return;
                 }
@@ -95,7 +99,7 @@ class PusatNotifikasiModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v2');
+                SecurityHelper::markSchemaStamp('pusat_notifikasi', 'v3');
             }
         } catch (Throwable $e) {
             error_log('PusatNotifikasiModel ensureSchema error: ' . $e->getMessage());
@@ -1333,7 +1337,117 @@ class PusatNotifikasiModel
     }
 
     /**
-     * Kirim notifikasi personal real-time (Portal Web + Portal Mobile + Inbox) ke user/pegawai tertentu
+     * Petakan daftar pegawai_id -> seluruh users.id aktif yang terkait
+     * (mendukung users.pegawai_id, email, username/NIY, nama lengkap, serta nomor WA).
+     */
+    public static function resolveUserIdsForPegawaiIds(array $pegawaiIds): array
+    {
+        $pIds = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+        if (empty($pIds)) {
+            return [];
+        }
+
+        $matchedUserIds = [];
+        $ph = implode(',', array_fill(0, count($pIds), '?'));
+
+        try {
+            // 1. Relasi langsung users.pegawai_id
+            foreach (self::db()->findAll("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id IN ({$ph})", $pIds) as $ur) {
+                $uid = (int)($ur['id'] ?? 0);
+                if ($uid > 0) {
+                    $matchedUserIds[$uid] = true;
+                }
+            }
+
+            // 2. Fallback pemetaan via email, NIY/username, nama lengkap, dan no_wa (untuk akun yang users.pegawai_id masih NULL)
+            $pegRows = self::db()->findAll("SELECT id, nama, gelar, email, niy, no_wa FROM `pegawai` WHERE id IN ({$ph})", $pIds);
+            if (!empty($pegRows)) {
+                $emails = [];
+                $niys = [];
+                $cleanNames = [];
+                $phones = [];
+                foreach ($pegRows as $pr) {
+                    $em = strtolower(trim((string)($pr['email'] ?? '')));
+                    if ($em !== '') {
+                        $emails[$em] = true;
+                    }
+                    $niy = strtolower(trim((string)($pr['niy'] ?? '')));
+                    if ($niy !== '') {
+                        $niys[$niy] = true;
+                    }
+                    $rawNama = trim((string)($pr['nama'] ?? ''));
+                    if ($rawNama !== '') {
+                        $clean = strtolower(trim((string)preg_replace('/[^a-zA-Z0-9\s]/', ' ', $rawNama)));
+                        $clean = preg_replace('/\s+/', ' ', $clean);
+                        if ($clean !== '') {
+                            $cleanNames[$clean] = true;
+                        }
+                        // Nama tanpa gelar di belakang koma (jika tersimpan di kolom nama)
+                        $noComma = trim(explode(',', $rawNama)[0]);
+                        $cleanNoComma = strtolower(trim((string)preg_replace('/[^a-zA-Z0-9\s]/', ' ', $noComma)));
+                        $cleanNoComma = preg_replace('/\s+/', ' ', $cleanNoComma);
+                        if ($cleanNoComma !== '') {
+                            $cleanNames[$cleanNoComma] = true;
+                        }
+                    }
+                    $wa = preg_replace('/\D+/', '', (string)($pr['no_wa'] ?? ''));
+                    if (strlen($wa) >= 9) {
+                        $phones[substr($wa, -9)] = true;
+                    }
+                }
+
+                $hasPhoneCol = false;
+                try {
+                    $hasPhoneCol = (bool)self::db()->find("SHOW COLUMNS FROM `users` LIKE 'phone'");
+                } catch (\Throwable $e) {}
+
+                $userSelect = $hasPhoneCol
+                    ? "SELECT id, username, email, full_name, phone FROM `users` WHERE is_active = 1"
+                    : "SELECT id, username, email, full_name, '' AS phone FROM `users` WHERE is_active = 1";
+                foreach (self::db()->findAll($userSelect) as $u) {
+                    $uid = (int)($u['id'] ?? 0);
+                    if ($uid <= 0 || isset($matchedUserIds[$uid])) {
+                        continue;
+                    }
+                    $uEmail = strtolower(trim((string)($u['email'] ?? '')));
+                    $uUser  = strtolower(trim((string)($u['username'] ?? '')));
+                    if ($uEmail !== '' && isset($emails[$uEmail])) {
+                        $matchedUserIds[$uid] = true;
+                        continue;
+                    }
+                    if ($uUser !== '' && (isset($emails[$uUser]) || isset($niys[$uUser]))) {
+                        $matchedUserIds[$uid] = true;
+                        continue;
+                    }
+                    $uNameRaw = trim((string)($u['full_name'] ?? ''));
+                    if ($uNameRaw !== '') {
+                        $uClean = strtolower(trim((string)preg_replace('/[^a-zA-Z0-9\s]/', ' ', $uNameRaw)));
+                        $uClean = preg_replace('/\s+/', ' ', $uClean);
+                        $uNoComma = strtolower(trim((string)preg_replace('/[^a-zA-Z0-9\s]/', ' ', trim(explode(',', $uNameRaw)[0]))));
+                        $uNoComma = preg_replace('/\s+/', ' ', $uNoComma);
+                        if (($uClean !== '' && isset($cleanNames[$uClean])) || ($uNoComma !== '' && isset($cleanNames[$uNoComma]))) {
+                            $matchedUserIds[$uid] = true;
+                            continue;
+                        }
+                    }
+                    if (!empty($phones)) {
+                        $uPhone = preg_replace('/\D+/', '', (string)($u['phone'] ?? ''));
+                        if (strlen($uPhone) >= 9 && isset($phones[substr($uPhone, -9)])) {
+                            $matchedUserIds[$uid] = true;
+                            continue;
+                        }
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('resolveUserIdsForPegawaiIds error: ' . $e->getMessage());
+        }
+
+        return array_keys($matchedUserIds);
+    }
+
+    /**
+     * Kirim notifikasi personal real-time (Portal Web + Portal Mobile + Inbox Lonceng) ke user/pegawai tertentu
      */
     public static function sendPersonalNotification(array $userIds, array $pegawaiIds, array $data): array
     {
@@ -1341,18 +1455,32 @@ class PusatNotifikasiModel
         $uIds = array_values(array_unique(array_filter(array_map('intval', $userIds), static fn($v) => $v > 0)));
         $pIds = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
 
+        // Otomatis petakan pegawai_id -> users.id agar notifikasi SELALU tersimpan di lonceng meski users.pegawai_id NULL
+        if (!empty($pIds)) {
+            $resolvedUids = self::resolveUserIdsForPegawaiIds($pIds);
+            if (!empty($resolvedUids)) {
+                $uIds = array_values(array_unique(array_merge($uIds, $resolvedUids)));
+            }
+        }
+
         if (empty($uIds) && empty($pIds)) {
-            return ['success' => false, 'push_sent' => 0, 'message' => 'Tidak ada penerima target.'];
+            return ['success' => false, 'notif_id' => 0, 'push_sent' => 0, 'message' => 'Tidak ada penerima target.'];
         }
 
         $now = date('Y-m-d H:i:s');
         $judul = mb_substr(trim((string)($data['judul'] ?? 'Pemberitahuan Portal BIP')), 0, 180);
         $pesan = trim((string)($data['pesan'] ?? ''));
         $rawLink = trim((string)($data['link_url'] ?? ''));
+        if ($rawLink !== '' && !preg_match('#^https?://#i', $rawLink) && !preg_match('#^(javascript|data|vbscript):#i', $rawLink)) {
+            $rawLink = '/' . ltrim($rawLink, '/');
+        }
         $linkLabel = trim((string)($data['link_label'] ?? 'Buka Dokumen')) ?: 'Buka Dokumen';
         $prioritas = in_array($data['prioritas'] ?? 'info', ['info', 'success', 'warning', 'urgent'], true)
             ? $data['prioritas']
             : 'info';
+        $targetPlatform = in_array($data['target_platform'] ?? 'both', ['both', 'web', 'mobile'], true)
+            ? $data['target_platform']
+            : 'both';
         $topic = trim((string)($data['topic'] ?? 'personal_notif'));
 
         $notifId = 0;
@@ -1365,7 +1493,7 @@ class PusatNotifikasiModel
                     'link_label'           => $linkLabel,
                     'tipe'                 => 'push',
                     'prioritas'            => $prioritas,
-                    'target_platform'      => 'both',
+                    'target_platform'      => $targetPlatform,
                     'target_jenis_akun'    => 'users',
                     'target_role_ids'      => implode(',', $uIds),
                     'target_units'         => 'ALL',
@@ -1462,9 +1590,13 @@ class PusatNotifikasiModel
               AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
               AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
               AND n.target_platform IN ('both', ?)
+              AND (
+                  n.target_jenis_akun <> 'users'
+                  OR FIND_IN_SET(?, REPLACE(COALESCE(n.target_role_ids, ''), ' ', '')) > 0
+              )
             ORDER BY COALESCE(n.sent_at, n.created_at) DESC, n.id DESC
-            LIMIT 80
-        ", [$userId, $now, $now, $platform]);
+            LIMIT 120
+        ", [$userId, $now, $now, $platform, (string)$userId]);
 
         $pushItems = [];
         $popupItems = [];
@@ -1486,8 +1618,9 @@ class PusatNotifikasiModel
             if ($rawLink !== '') {
                 if (preg_match('#^https?://#i', $rawLink)) {
                     $resolvedLink = $rawLink;
-                } elseif (strpos($rawLink, '/') === 0) {
-                    $resolvedLink = function_exists('url') ? url(ltrim($rawLink, '/')) : $rawLink;
+                } elseif (!preg_match('#^(javascript|data|vbscript):#i', $rawLink)) {
+                    $cleanPath = ltrim($rawLink, '/');
+                    $resolvedLink = function_exists('url') ? url($cleanPath) : ('/' . $cleanPath);
                 }
             }
 

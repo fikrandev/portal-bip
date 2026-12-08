@@ -3898,51 +3898,91 @@ class AbsenPegawaiModel
             'status'            => 'pending',
         ]);
 
-        // Kirim notifikasi ke Admin / Approver Absen Pegawai agar langsung tahu ada pengajuan baru di Dashboard
+        // Kirim notifikasi ke Admin / Approver Absen Pegawai agar tersimpan di Lonceng (Web & Mobile) + Web Push
         try {
             $peg = self::db()->find("SELECT nama, gelar, unit_tugas FROM `pegawai` WHERE id = ? LIMIT 1", [$pegawaiId]);
             $pegNama = trim(($peg['nama'] ?? 'Pegawai') . (!empty($peg['gelar']) ? ', ' . $peg['gelar'] : ''));
             $pegUnit = trim((string)($peg['unit_tugas'] ?? ''));
 
-            $approverRows = self::db()->findAll("
-                SELECT DISTINCT u.id, u.allowed_jenjang
-                FROM `users` u
-                JOIN `user_roles` ur ON ur.user_id = u.id
-                JOIN `role_permissions` rp ON rp.role_id = ur.role_id
-                JOIN `permissions` p ON p.id = rp.permission_id
-                WHERE u.is_active = 1
-                  AND p.slug IN ('absen_pegawai.approve', 'absen_pegawai.update')
-                  AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
-            ");
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
 
-            $targetApproverUserIds = [];
-            foreach ($approverRows as $ar) {
-                $allowed = trim((string)($ar['allowed_jenjang'] ?? ''));
-                if ($allowed !== '' && strtoupper($allowed) !== 'ALL' && $pegUnit !== '') {
-                    if (stripos($allowed, $pegUnit) === false && stripos($pegUnit, $allowed) === false) {
+                // Kumpulkan unit aktif pegawai dari penugasan SK (fallback pegawai.unit_tugas)
+                $pegUnitsNorm = [];
+                try {
+                    $penMap = PusatNotifikasiModel::getActivePenugasanMap($pegawaiId);
+                    $pegUnitsNorm = $penMap[$pegawaiId]['units'] ?? [];
+                } catch (Throwable $e) {}
+                if (empty($pegUnitsNorm) && $pegUnit !== '') {
+                    $pegUnitsNorm = PusatNotifikasiModel::parseUnitsList($pegUnit);
+                }
+
+                $approverRows = self::db()->findAll("
+                    SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang,
+                           r.slug AS role_slug, r.allowed_jenjang AS role_allowed_jenjang
+                    FROM `users` u
+                    INNER JOIN `user_roles` ur ON ur.user_id = u.id
+                    INNER JOIN `roles` r ON r.id = ur.role_id
+                    LEFT JOIN `role_permissions` rp ON rp.role_id = ur.role_id
+                    LEFT JOIN `permissions` p ON p.id = rp.permission_id
+                    WHERE u.is_active = 1
+                      AND (
+                          LOWER(r.slug) IN ('super_admin', 'super-admin', 'admin')
+                          OR p.slug IN ('absen_pegawai.approve', 'absen_pegawai.update')
+                      )
+                      AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
+                ");
+
+                $allApproverIds = [];
+                $otherApproverIds = [];
+                $approverPegawaiIds = [];
+                foreach ($approverRows as $ar) {
+                    $uid = (int)($ar['id'] ?? 0);
+                    if ($uid <= 0) {
                         continue;
                     }
-                }
-                $uid = (int)$ar['id'];
-                if ($uid > 0 && $uid !== (int)$userId) {
-                    $targetApproverUserIds[] = $uid;
-                }
-            }
+                    $rSlug = strtolower(trim((string)($ar['role_slug'] ?? '')));
+                    $isSuper = in_array($rSlug, ['super_admin', 'super-admin'], true);
 
-            if (!empty($targetApproverUserIds) && is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
-                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
-                $tglLabel = self::formatTanggalIndoSingkat($tanggal);
-                $jenisLabel = self::getJenisPerbaikanLabel($jenis);
-                PusatNotifikasiModel::sendPersonalNotification($targetApproverUserIds, [], [
-                    'judul'           => '📝 Pengajuan Perbaikan Absen Baru',
-                    'pesan'           => "{$pegNama}" . ($pegUnit ? " ({$pegUnit})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
-                    'link_url'        => 'dashboard',
-                    'link_label'      => 'Review di Dashboard',
-                    'prioritas'       => 'warning',
-                    'topic'           => 'perbaikan_absen_baru',
-                    'created_by'      => $userId,
-                    'created_by_name' => $pegNama,
-                ]);
+                    if (!$isSuper && !empty($pegUnitsNorm) && !in_array('YAYASAN', $pegUnitsNorm, true)) {
+                        $allowedStr = trim((string)($ar['allowed_jenjang'] ?? ''));
+                        if ($allowedStr === '') {
+                            $allowedStr = trim((string)($ar['role_allowed_jenjang'] ?? ''));
+                        }
+                        if ($allowedStr !== '' && strtoupper($allowedStr) !== 'ALL') {
+                            $allowedUnits = PusatNotifikasiModel::parseUnitsList($allowedStr);
+                            if (!empty($allowedUnits) && !in_array('ALL', $allowedUnits, true) && empty(array_intersect($allowedUnits, $pegUnitsNorm))) {
+                                continue;
+                            }
+                        }
+                    }
+
+                    $allApproverIds[$uid] = true;
+                    if ($uid !== (int)$userId) {
+                        $otherApproverIds[$uid] = true;
+                    }
+                    if (!empty($ar['pegawai_id'])) {
+                        $approverPegawaiIds[(int)$ar['pegawai_id']] = true;
+                    }
+                }
+
+                $targetApproverUserIds = !empty($otherApproverIds) ? array_keys($otherApproverIds) : array_keys($allApproverIds);
+                if (!empty($targetApproverUserIds)) {
+                    $tglLabel = self::formatTanggalIndoSingkat($tanggal);
+                    $jenisLabel = self::getJenisPerbaikanLabel($jenis);
+                    $unitLabel = !empty($pegUnitsNorm) ? implode('/', $pegUnitsNorm) : $pegUnit;
+                    PusatNotifikasiModel::sendPersonalNotification($targetApproverUserIds, array_keys($approverPegawaiIds), [
+                        'judul'           => '📝 Pengajuan Perbaikan Absen Baru',
+                        'pesan'           => "{$pegNama}" . ($unitLabel ? " ({$unitLabel})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
+                        'link_url'        => '/dashboard',
+                        'link_label'      => 'Review di Dashboard',
+                        'prioritas'       => 'warning',
+                        'target_platform' => 'both',
+                        'topic'           => 'perbaikan_absen_baru',
+                        'created_by'      => $userId,
+                        'created_by_name' => $pegNama,
+                    ]);
+                }
             }
         } catch (Throwable $e) {
             error_log('submitPerbaikanAbsen notify approver error: ' . $e->getMessage());
@@ -4162,60 +4202,59 @@ class AbsenPegawaiModel
             WHERE id = ?
         ", [$decision, $catatanClean, $reviewerId, $reviewerName, $id]);
 
-        // Cari user_id target untuk notifikasi balik ke Portal Guru Mobile
+        // Cari seluruh user_id target untuk notifikasi balik ke Lonceng Web & Portal Guru Mobile
         $targetUserIds = [];
         if (!empty($row['user_id'])) {
             $targetUserIds[] = (int)$row['user_id'];
         }
-        try {
-            $uMatches = self::db()->findAll(
-                "SELECT id FROM `users` WHERE is_active = 1 AND (pegawai_id = ?" . (!empty($row['pegawai_email']) ? " OR LOWER(email) = LOWER(?)" : "") . ")",
-                !empty($row['pegawai_email']) ? [$pegawaiId, $row['pegawai_email']] : [$pegawaiId]
-            );
-            foreach ($uMatches as $um) {
-                $uid = (int)$um['id'];
-                if ($uid > 0 && !in_array($uid, $targetUserIds, true)) {
-                    $targetUserIds[] = $uid;
-                }
-            }
-        } catch (Throwable $e) {
-        }
 
-        // Kirim Notifikasi Otomatis ke Portal Guru Mobile pemohon!
+        // Kirim Notifikasi Otomatis ke Lonceng Web & Portal Guru Mobile pemohon!
         $notifSent = false;
+        $notifId = 0;
         try {
-            if ((!empty($targetUserIds) || $pegawaiId > 0) && is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
                 require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
-                $tglLabel = self::formatTanggalIndoSingkat($tanggal);
-                $jenisLabel = self::getJenisPerbaikanLabel($jenis);
-
-                if ($decision === 'approved') {
-                    $judulNotif = '✅ Pengajuan Perbaikan Absen Disetujui';
-                    $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) telah disetujui oleh {$reviewerName}. Data kehadiran Anda telah diperbarui secara otomatis.";
-                    if ($catatanClean) {
-                        $pesanNotif .= "\nCatatan: {$catatanClean}";
+                $resolvedUids = PusatNotifikasiModel::resolveUserIdsForPegawaiIds([$pegawaiId]);
+                foreach ($resolvedUids as $uid) {
+                    if ($uid > 0 && !in_array($uid, $targetUserIds, true)) {
+                        $targetUserIds[] = $uid;
                     }
-                    $prioNotif = 'success';
-                } else {
-                    $judulNotif = '❌ Pengajuan Perbaikan Absen Ditolak';
-                    $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) ditolak oleh {$reviewerName}.";
-                    if ($catatanClean) {
-                        $pesanNotif .= "\nAlasan: {$catatanClean}";
-                    }
-                    $prioNotif = 'warning';
                 }
 
-                $nRes = PusatNotifikasiModel::sendPersonalNotification($targetUserIds, [$pegawaiId], [
-                    'judul'           => $judulNotif,
-                    'pesan'           => $pesanNotif,
-                    'link_url'        => 'mobile/perbaikan-absen',
-                    'link_label'      => 'Lihat Status Perbaikan',
-                    'prioritas'       => $prioNotif,
-                    'topic'           => 'perbaikan_absen_' . $decision,
-                    'created_by'      => $reviewerId,
-                    'created_by_name' => $reviewerName,
-                ]);
-                $notifSent = !empty($nRes);
+                if (!empty($targetUserIds) || $pegawaiId > 0) {
+                    $tglLabel = self::formatTanggalIndoSingkat($tanggal);
+                    $jenisLabel = self::getJenisPerbaikanLabel($jenis);
+
+                    if ($decision === 'approved') {
+                        $judulNotif = '✅ Pengajuan Perbaikan Absen Disetujui';
+                        $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) telah disetujui oleh {$reviewerName}. Data kehadiran Anda telah diperbarui secara otomatis.";
+                        if ($catatanClean) {
+                            $pesanNotif .= "\nCatatan: {$catatanClean}";
+                        }
+                        $prioNotif = 'success';
+                    } else {
+                        $judulNotif = '❌ Pengajuan Perbaikan Absen Ditolak';
+                        $pesanNotif = "Pengajuan perbaikan absen Anda untuk tanggal {$tglLabel} ({$jenisLabel}) ditolak oleh {$reviewerName}.";
+                        if ($catatanClean) {
+                            $pesanNotif .= "\nAlasan: {$catatanClean}";
+                        }
+                        $prioNotif = 'warning';
+                    }
+
+                    $nRes = PusatNotifikasiModel::sendPersonalNotification($targetUserIds, [$pegawaiId], [
+                        'judul'           => $judulNotif,
+                        'pesan'           => $pesanNotif,
+                        'link_url'        => '/mobile/perbaikan-absen',
+                        'link_label'      => 'Lihat Status Perbaikan',
+                        'prioritas'       => $prioNotif,
+                        'target_platform' => 'both',
+                        'topic'           => 'perbaikan_absen_' . $decision,
+                        'created_by'      => $reviewerId,
+                        'created_by_name' => $reviewerName,
+                    ]);
+                    $notifId = (int)($nRes['notif_id'] ?? 0);
+                    $notifSent = $notifId > 0 || !empty($nRes['push_sent']);
+                }
             }
         } catch (Throwable $e) {
             error_log('reviewPerbaikanAbsen send notif error: ' . $e->getMessage());

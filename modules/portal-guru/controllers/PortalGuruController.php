@@ -3598,6 +3598,7 @@ class PortalGuruController
     public static function submitIzin(): void
     {
         $teacher = self::getLoggedInTeacher();
+        $submitterUserId = (int)($teacher['user_id'] ?? Auth::id() ?? 0);
         self::releaseSessionLock();
         header('Content-Type: application/json; charset=utf-8');
 
@@ -3676,7 +3677,7 @@ class PortalGuruController
                 $izinModelFile = BASE_PATH . '/modules/kelola-izin-guru/models/IzinPegawaiModel.php';
                 if (is_file($izinModelFile)) {
                     require_once $izinModelFile;
-                    IzinPegawaiModel::onMobileIzinSubmitted($newIzinId, $pegawaiId, $jenisIzin);
+                    IzinPegawaiModel::onMobileIzinSubmitted($newIzinId, $pegawaiId, $jenisIzin, $submitterUserId > 0 ? $submitterUserId : null);
                 }
             }
 

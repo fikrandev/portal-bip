@@ -101,6 +101,9 @@ class IzinPegawaiModel
         // Tambah kolom baru pada izin_guru jika tabel versi lama sudah ada
         try {
             $cols = $pdo->query("SHOW COLUMNS FROM `izin_guru`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('user_id', $cols, true)) {
+                $pdo->exec("ALTER TABLE `izin_guru` ADD COLUMN `user_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `guru_id`, ADD INDEX `idx_izin_user_id` (`user_id`)");
+            }
             if (!in_array('disetujui_oleh_id', $cols, true)) {
                 $pdo->exec("ALTER TABLE `izin_guru` ADD COLUMN `disetujui_oleh_id` INT(11) NULL AFTER `disetujui_oleh`");
             }
@@ -696,10 +699,15 @@ class IzinPegawaiModel
     /**
      * Hook dipanggil otomatis saat pegawai mengirim izin dari Portal Mobile (/mobile/izin)
      */
-    public static function onMobileIzinSubmitted(int $izinId, int $pegawaiId, string $jenisIzin = 'tidak_masuk'): void
+    public static function onMobileIzinSubmitted(int $izinId, int $pegawaiId, string $jenisIzin = 'tidak_masuk', ?int $submitterUserId = null): void
     {
         try {
             self::init();
+            if ($submitterUserId !== null && $submitterUserId > 0) {
+                try {
+                    self::db()->query("UPDATE `izin_guru` SET `user_id` = ? WHERE `id` = ? AND (`user_id` IS NULL OR `user_id` = 0)", [$submitterUserId, $izinId]);
+                } catch (Throwable $e) {}
+            }
             $existing = self::db()->find("SELECT id FROM `izin_pengajuan_step` WHERE `izin_id` = ? LIMIT 1", [$izinId]);
             if (!$existing) {
                 self::generateIzinSteps($izinId, $pegawaiId, $jenisIzin, 'Menunggu Persetujuan', [], true);
@@ -803,58 +811,58 @@ class IzinPegawaiModel
         $matchedPegIds = array_values(array_unique(array_filter($matchedPegIds, static fn($v) => $v > 0)));
         $pegawaiIds = $matchedPegIds;
 
-        // Petakan pegawai_id -> users.id (via users.pegawai_id, email, atau nama)
-        if (!empty($matchedPegIds)) {
-            $ph = implode(',', array_fill(0, count($matchedPegIds), '?'));
-            try {
-                $uRows = self::db()->findAll("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id IN ({$ph})", $matchedPegIds);
-                foreach ($uRows as $ur) {
-                    $userIds[] = (int)$ur['id'];
-                }
-            } catch (Throwable $e) {}
-
-            // Fallback match email / nama untuk akun users yang belum terisi kolom pegawai_id
-            try {
-                $pDetails = self::db()->findAll("SELECT id, email, nama FROM `pegawai` WHERE id IN ({$ph})", $matchedPegIds);
-                foreach ($pDetails as $pd) {
-                    $email = trim((string)($pd['email'] ?? ''));
-                    $nama  = trim((string)($pd['nama'] ?? ''));
-                    if ($email !== '') {
-                        $uByEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$email]);
-                        if ($uByEmail) {
-                            $userIds[] = (int)$uByEmail['id'];
-                        }
-                    }
-                    if ($nama !== '') {
-                        $uByName = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(TRIM(full_name)) = LOWER(?) LIMIT 1", [$nama]);
-                        if ($uByName) {
-                            $userIds[] = (int)$uByName['id'];
-                        }
-                    }
-                }
-            } catch (Throwable $e) {}
+        $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+        if (file_exists($notifModelPath)) {
+            require_once $notifModelPath;
         }
 
-        // 4. Fallback terakhir: jika belum ada akun user yang cocok, kirim ke akun pemegang izin `izin_guru.approve` (sesuai unit) atau Super Admin
-        if (empty($userIds)) {
+        // Petakan pegawai_id -> users.id secara menyeluruh (pegawai_id, email, username/NIY, nama lengkap, no_wa)
+        if (!empty($matchedPegIds) && class_exists('PusatNotifikasiModel')) {
+            $resolvedFromPeg = PusatNotifikasiModel::resolveUserIdsForPegawaiIds($matchedPegIds);
+            foreach ($resolvedFromPeg as $uid) {
+                $userIds[] = (int)$uid;
+            }
+        }
+
+        // 4. Untuk tahap persetujuan aktif (bukan sekadar Mengetahui) atau jika belum ada akun user yang cocok,
+        // ikutkan juga Admin / Super Admin / pemegang izin `izin_guru.approve` sesuai unit agar selalu tersimpan di lonceng mereka
+        $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
+        if (!$isInfoOnly || empty($userIds)) {
             try {
+                $applicantUnitNorm = class_exists('PusatNotifikasiModel')
+                    ? PusatNotifikasiModel::normalizeUnit($applicantUnitSk)
+                    : strtoupper(trim($applicantUnitSk));
+
                 $approverUsers = self::db()->findAll("
-                    SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang, r.slug AS role_slug
+                    SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang,
+                           r.slug AS role_slug, r.allowed_jenjang AS role_allowed_jenjang
                     FROM `users` u
                     INNER JOIN `user_roles` ur ON ur.user_id = u.id
                     INNER JOIN `roles` r ON r.id = ur.role_id
                     LEFT JOIN `role_permissions` rp ON rp.role_id = r.id
                     LEFT JOIN `permissions` perm ON perm.id = rp.permission_id
                     WHERE u.is_active = 1
-                      AND (r.slug IN ('super_admin', 'admin') OR perm.slug = 'izin_guru.approve')
+                      AND (LOWER(r.slug) IN ('super_admin', 'super-admin', 'admin') OR perm.slug = 'izin_guru.approve')
+                      AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
                 ");
                 foreach ($approverUsers as $au) {
-                    $allowed = trim((string)($au['allowed_jenjang'] ?? ''));
-                    if ($allowed === '' || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || stripos($allowed, $applicantUnitSk) !== false) {
-                        $userIds[] = (int)$au['id'];
-                        if (!empty($au['pegawai_id'])) {
-                            $pegawaiIds[] = (int)$au['pegawai_id'];
+                    $rSlug = strtolower(trim((string)($au['role_slug'] ?? '')));
+                    $isSuper = in_array($rSlug, ['super_admin', 'super-admin'], true);
+                    if (!$isSuper && $applicantUnitNorm !== '' && $applicantUnitNorm !== 'YAYASAN') {
+                        $allowed = trim((string)($au['allowed_jenjang'] ?? ''));
+                        if ($allowed === '') {
+                            $allowed = trim((string)($au['role_allowed_jenjang'] ?? ''));
                         }
+                        if ($allowed !== '' && strtoupper($allowed) !== 'ALL' && class_exists('PusatNotifikasiModel')) {
+                            $allowedUnits = PusatNotifikasiModel::parseUnitsList($allowed);
+                            if (!empty($allowedUnits) && !in_array('ALL', $allowedUnits, true) && !in_array($applicantUnitNorm, $allowedUnits, true)) {
+                                continue;
+                            }
+                        }
+                    }
+                    $userIds[] = (int)$au['id'];
+                    if (!empty($au['pegawai_id'])) {
+                        $pegawaiIds[] = (int)$au['pegawai_id'];
                     }
                 }
             } catch (Throwable $e) {}
@@ -902,19 +910,29 @@ class IzinPegawaiModel
             $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
             $alasanSingkat = mb_strimwidth(trim((string)($izin['alasan'] ?? '')), 0, 110, '...');
 
+            $applicantUid = !empty($izin['user_id']) ? (int)$izin['user_id'] : 0;
+            $targetUids = $targets['user_ids'];
+            if ($applicantUid > 0 && count($targetUids) > 1) {
+                $filtered = array_values(array_filter($targetUids, static fn($id) => (int)$id !== $applicantUid));
+                if (!empty($filtered)) {
+                    $targetUids = $filtered;
+                }
+            }
+
             PusatNotifikasiModel::sendPersonalNotification(
-                $targets['user_ids'],
+                $targetUids,
                 $targets['pegawai_ids'],
                 [
                     'judul'           => $isInfoOnly
                         ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
-                        : "Perlu Approval Izin (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                        : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
                     'pesan'           => $isInfoOnly
                         ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
                         : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'        => ($isInfoOnly ? 'kelola-izin-guru?tab=pengajuan&highlight=' : 'kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                    'link_url'        => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
                     'link_label'      => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
                     'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                    'target_platform' => 'both',
                     'topic'           => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
                     'created_by'      => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
@@ -930,7 +948,68 @@ class IzinPegawaiModel
     }
 
     /**
-     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon
+     * Kumpulkan seluruh user_id milik pegawai pemohon izin (dari kolom izin_guru.user_id + pemetaan lengkap pegawai->users)
+     */
+    private static function resolveApplicantUserIds(array $izin): array
+    {
+        $userIds = [];
+        if (!empty($izin['user_id'])) {
+            $userIds[] = (int)$izin['user_id'];
+        }
+        $pegawaiId = (int)($izin['guru_id'] ?? 0);
+        if ($pegawaiId > 0 && class_exists('PusatNotifikasiModel')) {
+            foreach (PusatNotifikasiModel::resolveUserIdsForPegawaiIds([$pegawaiId]) as $uid) {
+                if ($uid > 0 && !in_array($uid, $userIds, true)) {
+                    $userIds[] = $uid;
+                }
+            }
+        }
+        return $userIds;
+    }
+
+    /**
+     * Kirim notifikasi progres persetujuan tahap menengah ke pemohon (masuk Lonceng Web & Portal Mobile)
+     */
+    public static function notifyApplicantStepProgress(int $izinId, int $stepOrder, string $stepNama, string $approverName, string $nextStepNama): void
+    {
+        try {
+            $izin = self::getIzinById($izinId);
+            if (!$izin) {
+                return;
+            }
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (!file_exists($notifModelPath)) {
+                return;
+            }
+            require_once $notifModelPath;
+
+            $pegawaiId = (int)$izin['guru_id'];
+            $userIds = self::resolveApplicantUserIds($izin);
+            $jenisLabel = ($izin['jenis_izin'] === 'keluar_mengajar') ? 'Izin Keluar Kelas' : 'Izin Tidak Masuk';
+            $tglDisplay = self::formatTanggalDisplay($izin);
+
+            PusatNotifikasiModel::sendPersonalNotification(
+                $userIds,
+                [$pegawaiId],
+                [
+                    'judul'           => "✅ {$jenisLabel} Disetujui Tahap {$stepOrder}",
+                    'pesan'           => "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah disetujui pada {$stepNama} oleh {$approverName}. Selanjutnya menunggu persetujuan: {$nextStepNama}.",
+                    'link_url'        => '/mobile/izin',
+                    'link_label'      => 'Lihat Status Izin',
+                    'prioritas'       => 'info',
+                    'target_platform' => 'both',
+                    'topic'           => 'izin_pegawai_progress',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $approverName,
+                ]
+            );
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel notifyApplicantStepProgress error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon (masuk Lonceng Web & Portal Mobile)
      */
     public static function notifyApplicantResult(int $izinId, string $keputusan, string $approverName, string $catatan = ''): void
     {
@@ -939,36 +1018,24 @@ class IzinPegawaiModel
             if (!$izin) {
                 return;
             }
-            $pegawaiId = (int)$izin['guru_id'];
-            $userIds = [];
-
-            try {
-                $uRow = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND pegawai_id = ? LIMIT 1", [$pegawaiId]);
-                if ($uRow) {
-                    $userIds[] = (int)$uRow['id'];
-                } elseif (!empty($izin['email'])) {
-                    $uEmail = self::db()->find("SELECT id FROM `users` WHERE is_active = 1 AND LOWER(email) = LOWER(?) LIMIT 1", [$izin['email']]);
-                    if ($uEmail) {
-                        $userIds[] = (int)$uEmail['id'];
-                    }
-                }
-            } catch (Throwable $e) {}
-
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
             if (!file_exists($notifModelPath)) {
                 return;
             }
             require_once $notifModelPath;
 
+            $pegawaiId = (int)$izin['guru_id'];
+            $userIds = self::resolveApplicantUserIds($izin);
+
             $jenisLabel = ($izin['jenis_izin'] === 'keluar_mengajar') ? 'Izin Keluar Kelas' : 'Izin Tidak Masuk';
             $isApproved = ($keputusan === 'Disetujui');
             $judul = $isApproved
-                ? "Pengajuan {$jenisLabel} Disetujui"
-                : "Pengajuan {$jenisLabel} Ditolak";
+                ? "✅ Pengajuan {$jenisLabel} Disetujui"
+                : "❌ Pengajuan {$jenisLabel} Ditolak";
             $tglDisplay = self::formatTanggalDisplay($izin);
             $pesan = $isApproved
-                ? "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? " Catatan: {$catatan}" : '')
-                : "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? " Alasan: {$catatan}" : '');
+                ? "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? "\nCatatan: {$catatan}" : '')
+                : "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? "\nAlasan: {$catatan}" : '');
 
             PusatNotifikasiModel::sendPersonalNotification(
                 $userIds,
@@ -976,9 +1043,10 @@ class IzinPegawaiModel
                 [
                     'judul'           => $judul,
                     'pesan'           => $pesan,
-                    'link_url'        => 'mobile/izin',
+                    'link_url'        => '/mobile/izin',
                     'link_label'      => 'Lihat Status Izin',
                     'prioritas'       => $isApproved ? 'success' : 'urgent',
+                    'target_platform' => 'both',
                     'topic'           => 'izin_pegawai_result',
                     'created_by'      => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name' => $approverName,
@@ -1210,8 +1278,9 @@ class IzinPegawaiModel
             $progressNote = "Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextStep['step_nama']}.";
             self::db()->query("UPDATE `izin_guru` SET `catatan_pimpinan` = ? WHERE `id` = ?", [$progressNote, $izinId]);
 
-            // Kirim notifikasi ke approver tahap berikutnya!
+            // Kirim notifikasi ke approver tahap berikutnya DAN info progres ke pemohon!
             self::notifyApproversForStep($izinId, $nextStep);
+            self::notifyApplicantStepProgress($izinId, $stepOrder, $stepNama, $approverName, (string)$nextStep['step_nama']);
         } else {
             // Seluruh tahapan selesai -> Final Disetujui
             $finalNote = $catatan !== '' ? $catatan : "Seluruh tahapan disetujui (terakhir oleh {$approverName})";

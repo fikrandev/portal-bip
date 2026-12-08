@@ -521,7 +521,14 @@
 
         const mobBadge = document.getElementById('mobile-bell-badge');
         if (mobBadge) {
-            mobBadge.classList.toggle('hidden', state.unreadCount <= 0);
+            if (state.unreadCount > 0) {
+                if (mobBadge.hasAttribute('data-count-badge')) {
+                    mobBadge.textContent = state.unreadCount > 99 ? '99+' : String(state.unreadCount);
+                }
+                mobBadge.classList.remove('hidden');
+            } else {
+                mobBadge.classList.add('hidden');
+            }
         }
     }
 
@@ -549,26 +556,62 @@
             return;
         }
 
-        listEl.innerHTML = state.inboxItems.slice(0, 12).map(function (it) {
-            const unreadCls = it.is_read ? 'bg-white' : 'bg-primary-50/40';
-            const badgeTipe = it.tipe === 'popup' ? '🪟 Popup' : '📣 Push';
+        listEl.innerHTML = state.inboxItems.slice(0, 20).map(function (it) {
+            const unreadCls = it.is_read ? 'bg-white' : 'bg-primary-50/50';
+            const badgeTipe = it.tipe === 'popup' ? '🪟 Popup' : '🔔 Notifikasi';
+            const prioTone = it.prioritas === 'success'
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70'
+                : (it.prioritas === 'warning'
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
+                    : (it.prioritas === 'urgent'
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200/70'
+                        : 'bg-slate-100 text-slate-600'));
             return `
-                <div class="p-3 border-b border-slate-100 hover:bg-slate-50 transition-colors ${unreadCls}">
+                <div class="bip-dd-item p-3 border-b border-slate-100 hover:bg-slate-50 transition-colors cursor-pointer ${unreadCls}" data-item-id="${it.id}">
                     <div class="flex items-start justify-between gap-2">
-                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${badgeTipe}</span>
-                        <span class="text-[10px] text-slate-400">${escapeHtml(it.time_ago)}</span>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            ${!it.is_read ? '<span class="w-2 h-2 rounded-full bg-primary-600 shrink-0" title="Belum dibaca"></span>' : ''}
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${prioTone}">${badgeTipe}</span>
+                        </div>
+                        <span class="text-[10px] text-slate-400 shrink-0">${escapeHtml(it.time_ago)}</span>
                     </div>
                     <div class="font-bold text-xs text-slate-900 mt-1">${escapeHtml(it.judul)}</div>
-                    <p class="text-[11px] text-slate-600 mt-0.5 line-clamp-2">${escapeHtml(it.pesan)}</p>
-                    ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-click-id="${it.id}" class="bip-dd-link inline-block mt-1.5 text-[11px] font-bold text-primary-600 hover:underline">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                    <p class="text-[11px] text-slate-600 mt-0.5 whitespace-pre-line line-clamp-3">${escapeHtml(it.pesan)}</p>
+                    <div class="mt-1.5 flex items-center justify-between gap-2">
+                        <span class="text-[10px] text-slate-400 truncate">${escapeHtml(it.created_by_name || 'Sistem')}</span>
+                        ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-click-id="${it.id}" class="bip-dd-link inline-block text-[11px] font-bold text-primary-600 hover:underline shrink-0">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                    </div>
                 </div>
             `;
         }).join('');
+
+        listEl.querySelectorAll('.bip-dd-item').forEach(function (cardEl) {
+            cardEl.addEventListener('click', function (ev) {
+                if (ev.target && ev.target.closest('.bip-dd-link')) return;
+                const nid = Number(cardEl.getAttribute('data-item-id') || 0);
+                if (nid > 0) {
+                    const matched = state.inboxItems.find(function (x) { return Number(x.id) === nid; });
+                    if (matched && !matched.is_read) {
+                        matched.is_read = true;
+                        state.unreadCount = Math.max(0, state.unreadCount - 1);
+                        updateUnreadBadges();
+                        renderTopbarDropdown();
+                        postJson('api/notifikasi/read', { notifikasi_id: nid, platform: PLATFORM }).catch(function () {});
+                    }
+                }
+            });
+        });
 
         listEl.querySelectorAll('.bip-dd-link').forEach(function (a) {
             a.addEventListener('click', function () {
                 const nid = Number(a.getAttribute('data-click-id') || 0);
                 if (nid > 0) {
+                    const matched = state.inboxItems.find(function (x) { return Number(x.id) === nid; });
+                    if (matched && !matched.is_read) {
+                        matched.is_read = true;
+                        state.unreadCount = Math.max(0, state.unreadCount - 1);
+                        updateUnreadBadges();
+                    }
                     postJson('api/notifikasi/click', { notifikasi_id: nid, platform: PLATFORM }).catch(function () {});
                 }
             });
@@ -588,6 +631,7 @@
                 menu.classList.toggle('hidden');
                 if (!menu.classList.contains('hidden')) {
                     renderTopbarDropdown();
+                    fetchFeed();
                 }
             });
         }

@@ -426,6 +426,10 @@ async function reviewPerbaikanFromDashboard(id, decision, btnEl) {
             fb.textContent = '✅ ' + (json.message || 'Pengajuan berhasil diproses.');
         }
 
+        if (window.BipNotifCenter && typeof window.BipNotifCenter.fetchFeed === 'function') {
+            window.BipNotifCenter.fetchFeed();
+        }
+
         if (rowEl) {
             rowEl.style.opacity = '0.35';
             setTimeout(function () {

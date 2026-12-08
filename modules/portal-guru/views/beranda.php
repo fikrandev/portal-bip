@@ -59,8 +59,8 @@ if ($hourNow < 11) {
         <!-- Notification Bell -->
         <a href="<?= url('mobile/notifikasi') ?>" class="relative w-11 h-11 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center justify-center text-slate-500 hover:text-slate-700 press-bounce">
             <i data-lucide="bell" class="w-5 h-5 stroke-[2]"></i>
-            <!-- Unread Badge Dot -->
-            <span id="mobile-bell-badge" class="hidden absolute top-2.5 right-2.5 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white"></span>
+            <!-- Unread Badge Counter -->
+            <span id="mobile-bell-badge" data-count-badge="1" class="hidden [&:not(.hidden)]:flex absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-rose-500 text-white text-[10px] font-extrabold rounded-full border-2 border-white items-center justify-center leading-none">0</span>
         </a>
     </div>
 </div>

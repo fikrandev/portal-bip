@@ -38,7 +38,9 @@
                     ? 'bg-amber-100 text-amber-700'
                     : ($prio === 'success' ? 'bg-emerald-100 text-emerald-700' : 'bg-primary-100 text-primary-700'));
         ?>
-        <div class="mobile-notif-card bg-white rounded-3xl p-4 shadow-sm border border-slate-100 flex items-start gap-3.5 <?= $isUnread ? 'ring-1 ring-primary-200 bg-primary-50/20' : '' ?>">
+        <div class="mobile-notif-card bg-white rounded-3xl p-4 shadow-sm border border-slate-100 flex items-start gap-3.5 cursor-pointer <?= $isUnread ? 'ring-1 ring-primary-200 bg-primary-50/20' : '' ?>"
+             data-notif-id="<?= (int)$n['id'] ?>"
+             onclick="markOneMobileNotifRead(this, <?= (int)$n['id'] ?>)">
             <div class="w-10 h-10 rounded-2xl <?= $iconBg ?> flex items-center justify-center shrink-0">
                 <i data-lucide="<?= $isPopup ? 'app-window' : 'bell-ring' ?>" class="w-5 h-5"></i>
             </div>
@@ -71,6 +73,20 @@
 </div>
 
 <script>
+function markOneMobileNotifRead(cardEl, id) {
+    if (!id || !cardEl) return;
+    if (cardEl.classList.contains('ring-1')) {
+        cardEl.classList.remove('ring-1', 'ring-primary-200', 'bg-primary-50/20');
+        if (window.BipNotifCenter && typeof window.BipNotifCenter.markRead === 'function') {
+            window.BipNotifCenter.markRead(id).then(function() {
+                if (typeof window.BipNotifCenter.fetchFeed === 'function') {
+                    window.BipNotifCenter.fetchFeed();
+                }
+            }).catch(function() {});
+        }
+    }
+}
+
 async function markAllMobileNotifRead(btn) {
     if (btn) btn.disabled = true;
     try {
