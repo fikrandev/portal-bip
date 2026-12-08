@@ -749,7 +749,8 @@ app.post('/api/send', async (req, res) => {
         }
 
         if (sendRes && sendRes.key && sendRes.key.id) {
-            rememberSentMessage(sendRes.key, sendRes.message || { conversation: textBody });
+            // Simpan payload teks murni { conversation } agar re-enkripsi Signal retry di Baileys v7 selalu valid (bebas error 'Menunggu pesan ini')
+            rememberSentMessage(sendRes.key, { conversation: textBody });
         }
 
         consecutiveSendTimeouts = 0;

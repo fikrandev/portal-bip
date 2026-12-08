@@ -926,7 +926,8 @@ app.post('/api/send', async (req, res) => {
             sent = await sendWithTimeout(jid);
         }
         if (sent && sent.key && sent.key.id) {
-            rememberSentMessage(sent.key, sent.message || { conversation: textBody });
+            // Simpan payload teks murni { conversation } agar re-enkripsi Signal retry di Baileys v7 selalu valid (bebas error 'Menunggu pesan ini')
+            rememberSentMessage(sent.key, { conversation: textBody });
         }
         lastActivityAt = Date.now();
         consecutiveSendTimeouts = 0;
