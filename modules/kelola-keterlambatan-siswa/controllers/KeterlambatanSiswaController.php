@@ -29,10 +29,18 @@ class KeterlambatanSiswaController
             'date_to'   => trim((string)($_GET['date_to'] ?? '')),
         ];
 
+        $alertMonth = !empty($_GET['alert_bulan']) ? max(1, min(12, (int)$_GET['alert_bulan'])) : (int)date('n');
+        $alertYear  = !empty($_GET['alert_tahun']) ? max(2020, min(2100, (int)$_GET['alert_tahun'])) : (int)date('Y');
+        $alertMonthLabel = KeterlambatanSiswaModel::getBulanNama($alertMonth) . ' ' . $alertYear;
+
         $dashboardData = KeterlambatanSiswaModel::getDashboardData($filters['unit'] ?: null);
+        $monthlyAlerts3x = ($alertMonth === (int)date('n') && $alertYear === (int)date('Y'))
+            ? ($dashboardData['monthly_alerts_3x'] ?? [])
+            : KeterlambatanSiswaModel::getMonthlyThresholdAlerts($alertMonth, $alertYear, 3, $filters['unit'] ?: null);
         $records = ($activeTab === 'data') ? KeterlambatanSiswaModel::getList($filters, 400) : [];
         $ranking = ($activeTab === 'rekap') ? KeterlambatanSiswaModel::getStudentRanking($filters, 300) : [];
         $kelasOptions = KeterlambatanSiswaModel::getKelasOptions($filters['unit']);
+        $kelasByUnit = KeterlambatanSiswaModel::getKelasGroupedByUnit();
 
         $canCreate = RBAC::hasPermission('keterlambatan_siswa.create');
         $canUpdate = RBAC::hasPermission('keterlambatan_siswa.update');
@@ -274,14 +282,62 @@ class KeterlambatanSiswaController
             }
             if (in_array($unitKey, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
                 $uLow = strtolower($unitKey);
-                $kepsekNama = $sMap['kepala_sekolah_' . $uLow] ?? ($sMap['kepala_sekolah_' . $unitKey] ?? '');
-                $kepsekNip  = $sMap['nip_kepsek_' . $uLow] ?? ($sMap['nip_kepsek_' . $unitKey] ?? '');
+                $kepsekNama = $sMap['kepala_sekolah_' . $unitKey] ?? ($sMap['kepala_sekolah_' . $uLow] ?? '');
+                $kepsekNip  = $sMap['nip_kepala_sekolah_' . $unitKey] ?? ($sMap['nip_kepala_sekolah_' . $uLow] ?? ($sMap['nip_kepsek_' . $uLow] ?? ($sMap['nip_kepsek_' . $unitKey] ?? '')));
                 $nmSek      = $sMap['nama_sekolah_' . $unitKey] ?? ($sMap['nama_sekolah_' . $uLow] ?? ('Unit ' . $unitKey));
                 $kepsekJab  = 'Kepala ' . $nmSek;
             }
         } catch (Throwable $e) {}
 
         include BASE_PATH . '/modules/kelola-keterlambatan-siswa/views/cetak.php';
+        exit;
+    }
+
+    /**
+     * Cetak Laporan Bulanan Per Kelas Ukuran F4 (215mm x 330mm) + Grafik Persentase
+     */
+    public static function cetakBulanan(): void
+    {
+        KeterlambatanSiswaModel::init();
+
+        $month = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : (int)date('n');
+        $year  = !empty($_GET['tahun']) ? max(2020, min(2100, (int)$_GET['tahun'])) : (int)date('Y');
+        $unit  = strtoupper(trim((string)($_GET['unit'] ?? '')));
+        $kelas = trim((string)($_GET['kelas'] ?? ''));
+
+        $report = KeterlambatanSiswaModel::getMonthlyClassReport($month, $year, $unit, $kelas);
+        $resolvedUnit = $report['unit'] ?: $unit;
+        $unitKey = in_array($resolvedUnit, ['PAUD', 'SD', 'SMP', 'SMA'], true) ? $resolvedUnit : 'YAYASAN';
+
+        $unitAssets = class_exists('SuratAssetHelper')
+            ? SuratAssetHelper::getUnitAssets($unitKey, true, 'YAYASAN')
+            : ['kop_url' => '', 'footer_url' => ''];
+
+        $kepsekNama = '';
+        $kepsekNip  = '';
+        $kepsekJab  = 'Kepala Sekolah / Pimpinan Unit';
+        $namaSekolah = 'YAYASAN BINA INSAN PALU';
+
+        try {
+            $db = Database::getInstance();
+            $sRows = $db->findAll("SELECT setting_key, setting_value FROM `settings` WHERE LOWER(setting_key) LIKE 'kepala_sekolah%' OR LOWER(setting_key) LIKE 'nip_kep%' OR LOWER(setting_key) LIKE 'nama_sekolah%'");
+            $sMap = [];
+            foreach ($sRows as $sr) {
+                $k = trim((string)$sr['setting_key']);
+                $v = trim((string)$sr['setting_value']);
+                $sMap[$k] = $v;
+                $sMap[strtolower($k)] = $v;
+            }
+            if (in_array($unitKey, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+                $uLow = strtolower($unitKey);
+                $kepsekNama  = $sMap['kepala_sekolah_' . $unitKey] ?? ($sMap['kepala_sekolah_' . $uLow] ?? '');
+                $kepsekNip   = $sMap['nip_kepala_sekolah_' . $unitKey] ?? ($sMap['nip_kepala_sekolah_' . $uLow] ?? ($sMap['nip_kepsek_' . $unitKey] ?? ($sMap['nip_kepsek_' . $uLow] ?? '')));
+                $namaSekolah = $sMap['nama_sekolah_' . $unitKey] ?? ($sMap['nama_sekolah_' . $uLow] ?? ($unitKey . ' IT BINA INSAN PALU'));
+                $kepsekJab   = 'Kepala ' . $namaSekolah;
+            }
+        } catch (Throwable $e) {}
+
+        include BASE_PATH . '/modules/kelola-keterlambatan-siswa/views/cetak_bulanan_f4.php';
         exit;
     }
 }

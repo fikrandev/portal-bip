@@ -867,20 +867,372 @@ class KeterlambatanSiswaModel
 
         $topStudents = self::getStudentRanking(['unit' => $unitNorm], 10);
         $recentRecords = self::getList(['unit' => $unitNorm], 12);
+        $monthlyAlerts3x = self::getMonthlyThresholdAlerts((int)date('n'), (int)date('Y'), 3, $unitNorm ?: null);
 
         return [
-            'total_all'         => (int)($stats['total_all'] ?? 0),
-            'total_today'       => (int)($stats['total_today'] ?? 0),
-            'total_month'       => (int)($stats['total_month'] ?? 0),
-            'avg_menit'         => (int)($stats['avg_menit'] ?? 0),
-            'total_peringatan'  => (int)($stats['total_peringatan'] ?? 0),
-            'total_panggilan'   => (int)($stats['total_panggilan'] ?? 0),
-            'total_portal_guru' => (int)($stats['total_portal_guru'] ?? 0),
-            'most_class'        => $mostClass,
-            'by_kelas'          => $byKelas,
-            'by_alasan'         => $byAlasan,
-            'top_students'      => $topStudents,
-            'recent_records'    => $recentRecords,
+            'total_all'          => (int)($stats['total_all'] ?? 0),
+            'total_today'        => (int)($stats['total_today'] ?? 0),
+            'total_month'        => (int)($stats['total_month'] ?? 0),
+            'avg_menit'          => (int)($stats['avg_menit'] ?? 0),
+            'total_peringatan'   => (int)($stats['total_peringatan'] ?? 0),
+            'total_panggilan'    => (int)($stats['total_panggilan'] ?? 0),
+            'total_portal_guru'  => (int)($stats['total_portal_guru'] ?? 0),
+            'most_class'         => $mostClass,
+            'by_kelas'           => $byKelas,
+            'by_alasan'          => $byAlasan,
+            'top_students'       => $topStudents,
+            'recent_records'     => $recentRecords,
+            'monthly_alerts_3x'  => $monthlyAlerts3x,
+            'monthly_alert_cnt'  => count($monthlyAlerts3x),
+        ];
+    }
+
+    /**
+     * Nama bulan Indonesia penuh (1..12)
+     */
+    public static function getBulanNama(int $month): string
+    {
+        $names = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+        return $names[max(1, min(12, $month))] ?? 'Januari';
+    }
+
+    /**
+     * Daftar kelas aktif dari tabel `siswa` dikelompokkan per Unit (PAUD/SD/SMP/SMA)
+     */
+    public static function getKelasGroupedByUnit(): array
+    {
+        $grouped = ['PAUD' => [], 'SD' => [], 'SMP' => [], 'SMA' => []];
+        try {
+            $taRow = self::db()->find("SELECT id FROM `tahun_akademik` WHERE is_active = 1 LIMIT 1");
+            $taId = (int)($taRow['id'] ?? 0);
+            $where = ["is_active = 1", "(status_siswa = 'Aktif' OR status_siswa IS NULL)", "kelas IS NOT NULL", "TRIM(kelas) != ''"];
+            $params = [];
+            if ($taId > 0) {
+                $cntTa = self::db()->find("SELECT COUNT(*) AS c FROM `siswa` WHERE is_active = 1 AND tahun_akademik_id = ?", [$taId]);
+                if ((int)($cntTa['c'] ?? 0) > 0) {
+                    $where[] = "tahun_akademik_id = ?";
+                    $params[] = $taId;
+                }
+            }
+            $rows = self::db()->findAll("
+                SELECT DISTINCT TRIM(kelas) AS kelas, UPPER(TRIM(jenjang)) AS jenjang
+                FROM `siswa`
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY jenjang ASC, kelas ASC
+            ", $params);
+            foreach ($rows as $r) {
+                $k = trim((string)($r['kelas'] ?? ''));
+                $u = self::detectUnit($r['jenjang'] ?? '', $k);
+                if ($k !== '' && isset($grouped[$u]) && !in_array($k, $grouped[$u], true)) {
+                    $grouped[$u][] = $k;
+                }
+            }
+            foreach ($grouped as $u => $arr) {
+                natcasesort($arr);
+                $grouped[$u] = array_values($arr);
+            }
+        } catch (Throwable $e) {}
+        return $grouped;
+    }
+
+    /**
+     * Daftar siswa yang sudah terlambat >= $minCount kali (default 3x) dalam 1 bulan tertentu
+     */
+    public static function getMonthlyThresholdAlerts(
+        int $month,
+        int $year,
+        int $minCount = 3,
+        ?string $unitFilter = null,
+        string $kelasFilter = ''
+    ): array {
+        self::init();
+        $month = max(1, min(12, $month));
+        $year = max(2020, min(2100, $year));
+        $minCount = max(1, $minCount);
+
+        $dateFrom = sprintf('%04d-%02d-01', $year, $month);
+        $dateTo = date('Y-m-t', strtotime($dateFrom));
+
+        $where = ['ks.tanggal >= ?', 'ks.tanggal <= ?'];
+        $params = [$dateFrom, $dateTo];
+
+        $where[] = self::buildUnitScopeSql('ks.unit', $params);
+
+        $unitNorm = self::normalizeUnit($unitFilter);
+        if ($unitNorm !== '' && in_array($unitNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+            $where[] = "UPPER(TRIM(COALESCE(ks.unit, ''))) = ?";
+            $params[] = $unitNorm;
+        }
+        $kelasTrim = trim($kelasFilter);
+        if ($kelasTrim !== '' && strtolower($kelasTrim) !== 'all') {
+            $where[] = "LOWER(TRIM(COALESCE(NULLIF(TRIM(s.kelas), ''), ks.kelas))) = LOWER(?)";
+            $params[] = $kelasTrim;
+        }
+
+        $params[] = $minCount;
+
+        return self::db()->findAll("
+            SELECT
+                MAX(ks.siswa_id) AS siswa_id,
+                MAX(COALESCE(NULLIF(TRIM(s.nama_lengkap), ''), NULLIF(TRIM(s.nama), ''), ks.nama_siswa)) AS nama_siswa,
+                MAX(COALESCE(NULLIF(TRIM(s.nisn), ''), NULLIF(TRIM(s.nis), ''), ks.nisn)) AS nisn,
+                MAX(COALESCE(NULLIF(TRIM(s.kelas), ''), ks.kelas)) AS kelas,
+                MAX(ks.unit) AS unit,
+                MAX(s.nama_ayah) AS nama_ayah,
+                MAX(s.nama_ibu) AS nama_ibu,
+                MAX(s.no_hp) AS siswa_no_hp,
+                COUNT(*) AS total_terlambat,
+                SUM(ks.menit_terlambat) AS total_menit,
+                ROUND(AVG(ks.menit_terlambat), 1) AS avg_menit,
+                SUM(CASE WHEN ks.status = 'Peringatan' THEN 1 ELSE 0 END) AS cnt_peringatan,
+                SUM(CASE WHEN ks.status = 'Panggilan Ortu' THEN 1 ELSE 0 END) AS cnt_panggilan,
+                MAX(ks.tanggal) AS terakhir_tanggal,
+                GROUP_CONCAT(DISTINCT DATE_FORMAT(ks.tanggal, '%d/%m') ORDER BY ks.tanggal ASC SEPARATOR ', ') AS daftar_tanggal
+            FROM `keterlambatan_siswa` ks
+            LEFT JOIN `siswa` s ON s.id = ks.siswa_id
+            WHERE " . implode(' AND ', $where) . "
+            GROUP BY COALESCE(CAST(ks.siswa_id AS CHAR), CONCAT(LOWER(TRIM(ks.nama_siswa)), '|', LOWER(TRIM(ks.kelas))))
+            HAVING COUNT(*) >= ?
+            ORDER BY total_terlambat DESC, total_menit DESC, terakhir_tanggal DESC
+        ", $params);
+    }
+
+    /**
+     * Data lengkap Laporan Bulanan Per Kelas (untuk Cetak F4 + Grafik Persentase)
+     */
+    public static function getMonthlyClassReport(int $month, int $year, string $unit = '', string $kelas = ''): array
+    {
+        self::init();
+        $month = max(1, min(12, $month));
+        $year = max(2020, min(2100, $year));
+        $dateFrom = sprintf('%04d-%02d-01', $year, $month);
+        $dateTo = date('Y-m-t', strtotime($dateFrom));
+        $unitNorm = self::normalizeUnit($unit);
+        $kelasTrim = trim($kelas);
+
+        // Deteksi unit otomatis dari kelas jika unit kosong
+        if ($unitNorm === '' && $kelasTrim !== '') {
+            try {
+                $sKls = self::db()->find("SELECT jenjang FROM `siswa` WHERE is_active = 1 AND LOWER(TRIM(kelas)) = LOWER(?) LIMIT 1", [$kelasTrim]);
+                if ($sKls && !empty($sKls['jenjang'])) {
+                    $unitNorm = self::normalizeUnit($sKls['jenjang']);
+                }
+            } catch (Throwable $e) {}
+            if ($unitNorm === '') {
+                $unitNorm = self::detectUnit('', $kelasTrim);
+            }
+        }
+
+        // 1. Hitung total siswa aktif real dari tabel `siswa` pada kelas/unit tersebut
+        $totalSiswaAktif = 0;
+        $siswaPerKelasMap = [];
+        try {
+            $taRow = self::db()->find("SELECT id FROM `tahun_akademik` WHERE is_active = 1 LIMIT 1");
+            $taId = (int)($taRow['id'] ?? 0);
+            $sWhere = ["is_active = 1", "(status_siswa = 'Aktif' OR status_siswa IS NULL)"];
+            $sParams = [];
+            if ($taId > 0) {
+                $cntTa = self::db()->find("SELECT COUNT(*) AS c FROM `siswa` WHERE is_active = 1 AND tahun_akademik_id = ?", [$taId]);
+                if ((int)($cntTa['c'] ?? 0) > 0) {
+                    $sWhere[] = "tahun_akademik_id = ?";
+                    $sParams[] = $taId;
+                }
+            }
+            if ($unitNorm !== '' && in_array($unitNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+                if ($unitNorm === 'PAUD') {
+                    $sWhere[] = "UPPER(TRIM(jenjang)) IN ('PAUD','TK','KB')";
+                } else {
+                    $sWhere[] = "UPPER(TRIM(jenjang)) = ?";
+                    $sParams[] = $unitNorm;
+                }
+            }
+            if ($kelasTrim !== '' && strtolower($kelasTrim) !== 'all') {
+                $sWhere[] = "LOWER(TRIM(kelas)) = LOWER(?)";
+                $sParams[] = $kelasTrim;
+            }
+            $sRow = self::db()->find("SELECT COUNT(*) AS c FROM `siswa` WHERE " . implode(' AND ', $sWhere), $sParams);
+            $totalSiswaAktif = (int)($sRow['c'] ?? 0);
+
+            $kCounts = self::db()->findAll("SELECT TRIM(kelas) AS kelas, COUNT(*) AS cnt FROM `siswa` WHERE " . implode(' AND ', $sWhere) . " AND kelas IS NOT NULL AND TRIM(kelas) != '' GROUP BY TRIM(kelas)", $sParams);
+            foreach ($kCounts as $kc) {
+                $siswaPerKelasMap[strtolower(trim((string)$kc['kelas']))] = (int)$kc['cnt'];
+            }
+        } catch (Throwable $e) {}
+
+        // 2. Ambil catatan & rekap keterlambatan bulan tersebut
+        $filters = [
+            'unit'      => $unitNorm,
+            'kelas'     => $kelasTrim,
+            'date_from' => $dateFrom,
+            'date_to'   => $dateTo,
+        ];
+        $records = self::getList($filters, 1000);
+        $studentsRanking = self::getStudentRanking($filters, 500);
+        $alertStudents = [];
+
+        $totalKejadian = count($records);
+        $totalMenit = 0;
+        $totalPeringatan = 0;
+        $totalPanggilan = 0;
+        $alasanMap = [];
+        $weekBuckets = [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0];
+        $kelasStatsMap = [];
+
+        foreach ($records as $r) {
+            $m = (int)($r['menit_terlambat'] ?? 0);
+            $totalMenit += $m;
+            if (($r['status'] ?? '') === 'Peringatan') $totalPeringatan++;
+            if (($r['status'] ?? '') === 'Panggilan Ortu') $totalPanggilan++;
+
+            $al = trim((string)($r['alasan'] ?? '')) ?: 'Lainnya';
+            $alasanMap[$al] = ($alasanMap[$al] ?? 0) + 1;
+
+            $dayNum = (int)date('j', strtotime((string)$r['tanggal']));
+            $wk = min(5, (int)floor(($dayNum - 1) / 7) + 1);
+            $weekBuckets[$wk]++;
+
+            $kLabel = trim((string)($r['kelas'] ?? '-'));
+            $kKey = strtolower($kLabel);
+            if (!isset($kelasStatsMap[$kKey])) {
+                $kelasStatsMap[$kKey] = [
+                    'kelas'        => $kLabel,
+                    'kejadian'     => 0,
+                    'siswa_set'    => [],
+                    'total_menit'  => 0,
+                    'total_siswa'  => $siswaPerKelasMap[$kKey] ?? 0,
+                ];
+            }
+            $kelasStatsMap[$kKey]['kejadian']++;
+            $kelasStatsMap[$kKey]['total_menit'] += $m;
+            $sUniq = !empty($r['siswa_id']) ? ('id:' . (int)$r['siswa_id']) : ('nm:' . strtolower(trim((string)$r['nama_siswa'])));
+            $kelasStatsMap[$kKey]['siswa_set'][$sUniq] = true;
+        }
+
+        $siswa12x = 0;
+        $siswa3xPlus = 0;
+        foreach ($studentsRanking as &$sr) {
+            $freq = (int)$sr['total_terlambat'];
+            $sr['pct_kejadian'] = $totalKejadian > 0 ? round(($freq / $totalKejadian) * 100, 1) : 0.0;
+            $sr['is_alert_3x'] = ($freq >= 3);
+            if ($freq >= 3) {
+                $siswa3xPlus++;
+                $alertStudents[] = $sr;
+            } else {
+                $siswa12x++;
+            }
+        }
+        unset($sr);
+
+        $totalSiswaTerlambat = count($studentsRanking);
+        $denomSiswa = max($totalSiswaAktif, $totalSiswaTerlambat);
+        $totalSiswaTepatWaktu = max(0, $denomSiswa - $totalSiswaTerlambat);
+
+        $pctTepatWaktu = $denomSiswa > 0 ? round(($totalSiswaTepatWaktu / $denomSiswa) * 100, 1) : 100.0;
+        $pctTerlambat  = $denomSiswa > 0 ? round(($totalSiswaTerlambat / $denomSiswa) * 100, 1) : 0.0;
+        $pct12x        = $denomSiswa > 0 ? round(($siswa12x / $denomSiswa) * 100, 1) : 0.0;
+        $pct3xPlus     = $denomSiswa > 0 ? round(($siswa3xPlus / $denomSiswa) * 100, 1) : 0.0;
+        $avgMenit      = $totalKejadian > 0 ? round($totalMenit / $totalKejadian, 1) : 0.0;
+
+        // Susun breakdown alasan + persentase
+        arsort($alasanMap);
+        $byAlasan = [];
+        foreach ($alasanMap as $al => $cnt) {
+            $byAlasan[] = [
+                'alasan' => $al,
+                'cnt'    => $cnt,
+                'pct'    => $totalKejadian > 0 ? round(($cnt / $totalKejadian) * 100, 1) : 0.0,
+            ];
+        }
+
+        // Susun breakdown mingguan + persentase
+        $byWeek = [];
+        $daysInMonth = (int)date('t', strtotime($dateFrom));
+        $weekRanges = [
+            1 => 'Minggu 1 (Tgl 1–7)',
+            2 => 'Minggu 2 (Tgl 8–14)',
+            3 => 'Minggu 3 (Tgl 15–21)',
+            4 => 'Minggu 4 (Tgl 22–28)',
+            5 => $daysInMonth > 28 ? ('Minggu 5 (Tgl 29–' . $daysInMonth . ')') : 'Minggu 5',
+        ];
+        foreach ($weekBuckets as $wk => $cnt) {
+            if ($wk === 5 && $daysInMonth <= 28) continue;
+            $byWeek[] = [
+                'week'  => $wk,
+                'label' => $weekRanges[$wk],
+                'cnt'   => $cnt,
+                'pct'   => $totalKejadian > 0 ? round(($cnt / $totalKejadian) * 100, 1) : 0.0,
+            ];
+        }
+
+        // Susun breakdown per kelas + persentase
+        $byKelas = [];
+        foreach ($kelasStatsMap as $ks) {
+            $uniqTelat = count($ks['siswa_set']);
+            $totS = max((int)$ks['total_siswa'], $uniqTelat);
+            $byKelas[] = [
+                'kelas'           => $ks['kelas'],
+                'kejadian'        => $ks['kejadian'],
+                'siswa_terlambat' => $uniqTelat,
+                'total_siswa'     => $totS,
+                'pct_terlambat'   => $totS > 0 ? round(($uniqTelat / $totS) * 100, 1) : 0.0,
+                'pct_kejadian'    => $totalKejadian > 0 ? round(($ks['kejadian'] / $totalKejadian) * 100, 1) : 0.0,
+                'avg_menit'       => $ks['kejadian'] > 0 ? round($ks['total_menit'] / $ks['kejadian'], 1) : 0.0,
+            ];
+        }
+        usort($byKelas, static fn($a, $b) => ($b['kejadian'] <=> $a['kejadian']) ?: strcmp($a['kelas'], $b['kelas']));
+
+        // Cari nama Wali Kelas jika kelas spesifik dipilih
+        $waliKelasNama = '';
+        if ($kelasTrim !== '' && strtolower($kelasTrim) !== 'all') {
+            try {
+                $wkRow = self::db()->find("
+                    SELECT p.nama, p.gelar
+                    FROM `kelas` k
+                    JOIN `pegawai` p ON p.id = k.wali_kelas_id
+                    WHERE LOWER(TRIM(k.nama_kelas)) = LOWER(?)
+                    ORDER BY k.id DESC LIMIT 1
+                ", [$kelasTrim]);
+                if ($wkRow && !empty($wkRow['nama'])) {
+                    $nm = trim((string)$wkRow['nama']);
+                    $gl = trim((string)($wkRow['gelar'] ?? ''));
+                    $waliKelasNama = ($gl !== '' && stripos($nm, $gl) === false) ? ($nm . ', ' . ltrim($gl, ', ')) : $nm;
+                }
+            } catch (Throwable $e) {}
+        }
+
+        return [
+            'month'                   => $month,
+            'year'                    => $year,
+            'bulan_label'             => self::getBulanNama($month) . ' ' . $year,
+            'date_from'               => $dateFrom,
+            'date_to'                 => $dateTo,
+            'unit'                    => $unitNorm,
+            'kelas'                   => $kelasTrim,
+            'wali_kelas_nama'         => $waliKelasNama,
+            'total_siswa_aktif'       => $denomSiswa,
+            'total_siswa_tepat_waktu' => $totalSiswaTepatWaktu,
+            'total_siswa_terlambat'   => $totalSiswaTerlambat,
+            'siswa_1_2x'              => $siswa12x,
+            'siswa_3x_plus'           => $siswa3xPlus,
+            'pct_tepat_waktu'         => $pctTepatWaktu,
+            'pct_terlambat'           => $pctTerlambat,
+            'pct_1_2x'                => $pct12x,
+            'pct_3x_plus'             => $pct3xPlus,
+            'total_kejadian'          => $totalKejadian,
+            'total_menit'             => $totalMenit,
+            'avg_menit'               => $avgMenit,
+            'total_peringatan'        => $totalPeringatan,
+            'total_panggilan'         => $totalPanggilan,
+            'alert_students'          => $alertStudents,
+            'students_ranking'        => $studentsRanking,
+            'by_kelas'                => $byKelas,
+            'by_alasan'               => $byAlasan,
+            'by_week'                 => $byWeek,
+            'records'                 => $records,
         ];
     }
 

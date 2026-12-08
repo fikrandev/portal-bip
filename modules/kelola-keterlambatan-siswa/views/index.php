@@ -47,13 +47,17 @@ $statusBadgeFn = static function (string $st): string {
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
             <?php if ($canExport): ?>
+                <button type="button" onclick="openKsF4Modal()"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-xs cursor-pointer transition-colors">
+                    📊 Cetak Bulanan F4 + Grafik
+                </button>
                 <a href="<?= url('kelola-keterlambatan-siswa/cetak?' . $exportQs) ?>" target="_blank"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shadow-xs transition-colors">
                     🖨️ Cetak A4
                 </a>
                 <a href="<?= url('kelola-keterlambatan-siswa/export?' . $exportQs) ?>" data-no-pjax
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors">
-                    📊 Export Excel
+                    📥 Export Excel
                 </a>
             <?php endif; ?>
             <?php if ($canCreate): ?>
@@ -115,6 +119,109 @@ $statusBadgeFn = static function (string $st): string {
                     Peringatan: <strong><?= (int)$dashboardData['total_peringatan'] ?></strong> &bull; Panggilan: <strong class="text-rose-600"><?= (int)$dashboardData['total_panggilan'] ?></strong>
                 </div>
             </div>
+        </div>
+
+        <!-- ══════════ PEMBERITAHUAN KHUSUS: SISWA TERLAMBAT >= 3 KALI DALAM SEBULAN ══════════ -->
+        <?php $alertCnt = count($monthlyAlerts3x ?? []); ?>
+        <div class="rounded-3xl border <?= $alertCnt > 0 ? 'bg-rose-50/80 border-rose-300 shadow-sm' : 'bg-emerald-50/60 border-emerald-200' ?> overflow-hidden">
+            <div class="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b <?= $alertCnt > 0 ? 'border-rose-200/80 bg-rose-100/50' : 'border-emerald-200/60' ?>">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-2xl <?= $alertCnt > 0 ? 'bg-rose-600 text-white shadow-md shadow-rose-600/20' : 'bg-emerald-600 text-white' ?> flex items-center justify-center text-lg shrink-0">
+                        <?= $alertCnt > 0 ? '🚨' : '✅' ?>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h3 class="text-sm font-black <?= $alertCnt > 0 ? 'text-rose-950' : 'text-emerald-950' ?>">
+                                <?= $alertCnt > 0
+                                    ? ('Pemberitahuan: ' . $alertCnt . ' Siswa Sudah Terlambat ≥ 3 Kali pada ' . e($alertMonthLabel))
+                                    : ('Aman: Belum Ada Siswa yang Terlambat ≥ 3 Kali pada ' . e($alertMonthLabel)) ?>
+                            </h3>
+                            <?php if ($alertCnt > 0): ?>
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide bg-rose-600 text-white animate-pulse">
+                                    Perlu Pembinaan / Koordinasi Ortu
+                                </span>
+                            <?php endif; ?>
+                        </div>
+                        <p class="text-xs <?= $alertCnt > 0 ? 'text-rose-800/90' : 'text-emerald-800/80' ?> mt-0.5">
+                            Otomatis mendeteksi siswa yang mencapai akumulasi keterlambatan minimal <strong>3 kali dalam 1 bulan</strong> untuk tindak lanjut Wali Kelas, Guru BK, dan Orang Tua.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Filter Cepat Bulan/Tahun Pemberitahuan -->
+                <form method="GET" action="<?= url('kelola-keterlambatan-siswa') ?>" class="flex items-center gap-1.5 shrink-0 text-xs">
+                    <input type="hidden" name="tab" value="dashboard">
+                    <select name="alert_bulan" onchange="this.form.submit()" class="px-2.5 py-1.5 rounded-xl border <?= $alertCnt > 0 ? 'border-rose-300 text-rose-900' : 'border-emerald-300 text-emerald-900' ?> bg-white font-bold">
+                        <?php for ($bm = 1; $bm <= 12; $bm++): ?>
+                            <option value="<?= $bm ?>" <?= (int)$alertMonth === $bm ? 'selected' : '' ?>><?= e(KeterlambatanSiswaModel::getBulanNama($bm)) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                    <select name="alert_tahun" onchange="this.form.submit()" class="px-2.5 py-1.5 rounded-xl border <?= $alertCnt > 0 ? 'border-rose-300 text-rose-900' : 'border-emerald-300 text-emerald-900' ?> bg-white font-bold">
+                        <?php for ($by = (int)date('Y') - 2; $by <= (int)date('Y') + 1; $by++): ?>
+                            <option value="<?= $by ?>" <?= (int)$alertYear === $by ? 'selected' : '' ?>><?= $by ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </form>
+            </div>
+
+            <?php if ($alertCnt > 0): ?>
+                <div class="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    <?php foreach ($monthlyAlerts3x as $al):
+                        $freq = (int)$al['total_terlambat'];
+                        $isCritical = ($freq >= 4);
+                        $ortuTxt = trim((string)($al['nama_ayah'] ?? ''));
+                        if (!empty($al['nama_ibu'])) {
+                            $ortuTxt = $ortuTxt !== '' ? ($ortuTxt . ' / ' . $al['nama_ibu']) : (string)$al['nama_ibu'];
+                        }
+                        $cetakKelasUrl = url('kelola-keterlambatan-siswa/cetak-bulanan?' . http_build_query([
+                            'bulan' => $alertMonth,
+                            'tahun' => $alertYear,
+                            'unit'  => $al['unit'] ?: '',
+                            'kelas' => $al['kelas'] ?: '',
+                        ]));
+                    ?>
+                        <div class="bg-white rounded-2xl p-3.5 border <?= $isCritical ? 'border-rose-400 ring-1 ring-rose-200' : 'border-amber-300' ?> shadow-2xs flex flex-col justify-between gap-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="font-black text-xs text-slate-900 truncate"><?= e($al['nama_siswa']) ?></div>
+                                    <div class="text-[11px] font-bold text-slate-600 mt-0.5">
+                                        <?= e(($al['unit'] ? $al['unit'] . ' • ' : '') . $al['kelas']) ?>
+                                        <?= !empty($al['nisn']) ? (' • NISN: ' . e($al['nisn'])) : '' ?>
+                                    </div>
+                                </div>
+                                <span class="px-2.5 py-1 rounded-xl text-[11px] font-black shrink-0 <?= $isCritical ? 'bg-rose-600 text-white' : 'bg-amber-500 text-white' ?>">
+                                    <?= $freq ?>x Telat
+                                </span>
+                            </div>
+
+                            <div class="text-[11px] text-slate-600 space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                                <div>📅 Tanggal: <strong class="text-slate-800"><?= e($al['daftar_tanggal'] ?: '-') ?></strong> (Total <strong><?= (int)$al['total_menit'] ?> mnt</strong>)</div>
+                                <?php if ($ortuTxt !== ''): ?>
+                                    <div>👤 Orang Tua: <strong class="text-slate-800"><?= e($ortuTxt) ?></strong><?= !empty($al['siswa_no_hp']) ? (' (' . e($al['siswa_no_hp']) . ')') : '' ?></div>
+                                <?php endif; ?>
+                                <div>
+                                    <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold <?= $isCritical ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800' ?>">
+                                        <?= $isCritical ? '⚠️ Wajib Koordinasi / Panggilan Orang Tua' : '🔔 Peringatan 3x — Koordinasi Wali Kelas & Ortu' ?>
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 pt-1">
+                                <a href="<?= url('kelola-keterlambatan-siswa?tab=data&q=' . urlencode($al['nama_siswa'])) ?>"
+                                   class="flex-1 text-center px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px]">
+                                    📋 Lihat Riwayat
+                                </a>
+                                <?php if ($canExport): ?>
+                                    <a href="<?= $cetakKelasUrl ?>" target="_blank"
+                                       class="flex-1 text-center px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px]">
+                                        🖨️ Cetak F4 Kelas
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -688,7 +795,98 @@ $statusBadgeFn = static function (string $st): string {
     </div>
 </div>
 
+<!-- ══════════ MODAL 3: CETAK LAPORAN BULANAN PER KELAS (F4 + GRAFIK PERSENTASE) ══════════ -->
+<div id="modalKsF4" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 overflow-y-auto">
+    <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-6">
+        <div class="px-6 py-4 bg-indigo-50 border-b border-indigo-200 flex items-center justify-between">
+            <div>
+                <h3 class="text-base font-extrabold text-indigo-950">📊 Cetak Laporan Bulanan Per Kelas (F4)</h3>
+                <p class="text-xs text-indigo-700">Format kertas Folio F4 (215 × 330 mm) lengkap dengan grafik persentase &amp; daftar siswa ≥ 3x terlambat.</p>
+            </div>
+            <button type="button" onclick="closeKsF4Modal()" class="w-8 h-8 rounded-xl bg-white border border-indigo-200 text-slate-500 hover:text-slate-800 cursor-pointer">✕</button>
+        </div>
+
+        <form method="GET" action="<?= url('kelola-keterlambatan-siswa/cetak-bulanan') ?>" target="_blank" class="p-6 space-y-4 text-xs">
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Bulan Laporan *</label>
+                    <select name="bulan" id="ks_f4_bulan" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold">
+                        <?php for ($mIdx = 1; $mIdx <= 12; $mIdx++): ?>
+                            <option value="<?= $mIdx ?>" <?= (int)date('n') === $mIdx ? 'selected' : '' ?>><?= e(KeterlambatanSiswaModel::getBulanNama($mIdx)) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Tahun *</label>
+                    <select name="tahun" id="ks_f4_tahun" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold">
+                        <?php for ($yIdx = (int)date('Y') - 2; $yIdx <= (int)date('Y') + 1; $yIdx++): ?>
+                            <option value="<?= $yIdx ?>" <?= (int)date('Y') === $yIdx ? 'selected' : '' ?>><?= $yIdx ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Unit Sekolah</label>
+                    <select name="unit" id="ks_f4_unit" onchange="refreshKsF4KelasOptions()" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold">
+                        <option value="">Semua Unit</option>
+                        <option value="PAUD">PAUD</option>
+                        <option value="SD">SD</option>
+                        <option value="SMP">SMP</option>
+                        <option value="SMA">SMA</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Kelas (Dari Data Siswa Real)</label>
+                    <select name="kelas" id="ks_f4_kelas" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-bold">
+                        <option value="">Semua Kelas</option>
+                        <?php foreach ($kelasOptions as $ko): ?>
+                            <option value="<?= e($ko) ?>"><?= e($ko) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                <strong>Isi Laporan F4:</strong> Kop surat resmi unit, ringkasan persentase siswa tepat waktu vs terlambat, <strong>grafik donat &amp; batang persentase</strong>, daftar peringatan khusus siswa <strong>≥ 3x terlambat</strong>, rekap per siswa, rincian harian, serta kolom tanda tangan Kepala Sekolah &amp; Wali Kelas.
+            </div>
+
+            <div class="pt-2 border-t border-slate-200 flex justify-end gap-2">
+                <button type="button" onclick="closeKsF4Modal()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold cursor-pointer">🖨️ Buka &amp; Cetak F4</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <script>
+var KS_KELAS_BY_UNIT = <?= json_encode($kelasByUnit ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+var KS_ALL_KELAS = <?= json_encode($kelasOptions ?? [], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+
+function openKsF4Modal() {
+    var m = document.getElementById('modalKsF4');
+    if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+    refreshKsF4KelasOptions();
+}
+function closeKsF4Modal() {
+    var m = document.getElementById('modalKsF4');
+    if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+}
+function refreshKsF4KelasOptions() {
+    var uEl = document.getElementById('ks_f4_unit');
+    var kEl = document.getElementById('ks_f4_kelas');
+    if (!kEl) return;
+    var u = uEl ? uEl.value : '';
+    var list = (u && KS_KELAS_BY_UNIT && Array.isArray(KS_KELAS_BY_UNIT[u])) ? KS_KELAS_BY_UNIT[u] : KS_ALL_KELAS;
+    var prev = kEl.value;
+    var html = '<option value="">Semua Kelas' + (u ? (' Unit ' + ksEsc(u)) : '') + '</option>';
+    (list || []).forEach(function (cls) {
+        html += '<option value="' + ksEsc(cls) + '"' + (cls === prev ? ' selected' : '') + '>' + ksEsc(cls) + '</option>';
+    });
+    kEl.innerHTML = html;
+}
+
 var ksSearchTimer = null;
 var ksSearchItems = [];
 var ksSearchSeq = 0;

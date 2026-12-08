@@ -909,6 +909,7 @@ $router->post('/kelola-keterlambatan-siswa/delete', [KeterlambatanSiswaControlle
 $router->get('/kelola-keterlambatan-siswa/api/search-siswa', [KeterlambatanSiswaController::class, 'apiSearchSiswa'], [Middleware::permissionRequired(['keterlambatan_siswa.view', 'keterlambatan_siswa.create', 'keterlambatan_siswa.update'])]);
 $router->get('/kelola-keterlambatan-siswa/export', [KeterlambatanSiswaController::class, 'export'], [Middleware::permissionRequired(['keterlambatan_siswa.export', 'keterlambatan_siswa.view'])]);
 $router->get('/kelola-keterlambatan-siswa/cetak', [KeterlambatanSiswaController::class, 'cetak'], [Middleware::permissionRequired(['keterlambatan_siswa.export', 'keterlambatan_siswa.view'])]);
+$router->get('/kelola-keterlambatan-siswa/cetak-bulanan', [KeterlambatanSiswaController::class, 'cetakBulanan'], [Middleware::permissionRequired(['keterlambatan_siswa.export', 'keterlambatan_siswa.view'])]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --
 // 1. Dashboard & Entry Point
 $router->get('/kelola-spmb', [SpmbController::class, 'index'], [[Middleware::class, 'authRequired']]);
