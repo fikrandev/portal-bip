@@ -1346,19 +1346,59 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                     </label>
                 </div>
 
-                <!-- Pilih Cepat Siswa dari Data Import -->
-                <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-1.5">
-                    <label class="block text-[11px] font-extrabold text-indigo-900">Ambil Data Otomatis dari Siswa yang Sudah Di-Import</label>
-                    <select id="gs_student_picker" onchange="onStudentPickerChange(this.value)"
-                            class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs font-semibold">
-                        <option value="">-- Pilih Siswa Hasil Import (diurutkan dari paling banyak ditagih) --</option>
-                        <?php foreach ($importedStudentOptions as $opt): ?>
-                            <option value="<?= e($opt['id_pembayaran']) ?>">
-                                <?= e($opt['id_pembayaran']) ?> — <?= e($opt['nama_siswa'] ?: 'Tanpa Nama') ?> (<?= e($opt['unit_resolved']) ?><?= !empty($opt['kelas']) ? (' • ' . e($opt['kelas'])) : '' ?>) [Ditagih <?= (int)$opt['total_penagihan'] ?>x]
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <div id="gs_prefill_status" class="text-[11px] text-indigo-700 font-semibold hidden"></div>
+                <!-- Live Search Dropdown Siswa (seperti di Persuratan) + Auto-Fill Nama Orang Tua -->
+                <div class="p-3.5 rounded-2xl bg-indigo-50/75 border border-indigo-200/90 space-y-2.5">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                        <div>
+                            <label for="gs_siswa_search_input" class="block text-[11.5px] font-extrabold text-indigo-950">🔍 Cari &amp; Pilih Siswa (Auto-Fill Nama Siswa &amp; Nama Orang Tua)</label>
+                            <p class="text-[10.5px] text-indigo-700/90">Berlaku untuk Surat Tagihan &amp; Surat Panggilan Kepsek — ketik nama siswa, kelas, NIS/NISN, atau nama orang tua.</p>
+                        </div>
+                        <select id="gs_siswa_search_unit" onchange="triggerGsSiswaSearch(true)"
+                                class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-white text-[11px] font-bold text-indigo-900 shrink-0">
+                            <option value="">Semua Unit</option>
+                            <option value="PAUD">Unit PAUD</option>
+                            <option value="SD">Unit SD</option>
+                            <option value="SMP">Unit SMP</option>
+                            <option value="SMA">Unit SMA</option>
+                        </select>
+                    </div>
+
+                    <div class="relative" id="gs_siswa_search_wrap">
+                        <input type="text"
+                               id="gs_siswa_search_input"
+                               autocomplete="off"
+                               placeholder="Ketik nama siswa, kelas, NIS/NISN, nama orang tua, atau ID pembayaran..."
+                               onfocus="triggerGsSiswaSearch(true)"
+                               oninput="triggerGsSiswaSearch(false)"
+                               class="w-full pl-9 pr-9 py-2.5 rounded-xl border border-indigo-300 bg-white text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 shadow-xs">
+                        <svg class="w-4 h-4 text-indigo-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+                        </svg>
+                        <button type="button" id="gs_siswa_search_clear" onclick="clearGsSiswaSearch()"
+                                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-600 text-[10px] font-bold items-center justify-center cursor-pointer"
+                                title="Bersihkan pencarian">✕</button>
+
+                        <div id="gs_siswa_search_dropdown"
+                             class="hidden absolute left-0 right-0 mt-1.5 bg-white border border-indigo-200 rounded-2xl shadow-xl max-h-64 overflow-y-auto z-50 divide-y divide-slate-100">
+                        </div>
+                    </div>
+
+                    <?php if (!empty($importedStudentOptions)): ?>
+                    <div class="pt-1 border-t border-indigo-200/60">
+                        <label for="gs_student_picker" class="block text-[10.5px] font-bold text-indigo-800 mb-1">Atau pilih cepat dari daftar siswa hasil Import Excel:</label>
+                        <select id="gs_student_picker" onchange="onStudentPickerChange(this.value)"
+                                class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white text-[11.5px] font-semibold">
+                            <option value="">-- Pilih Siswa Hasil Import (diurutkan dari paling banyak ditagih) --</option>
+                            <?php foreach ($importedStudentOptions as $opt): ?>
+                                <option value="<?= e($opt['id_pembayaran']) ?>">
+                                    <?= e($opt['id_pembayaran']) ?> — <?= e($opt['nama_siswa'] ?: 'Tanpa Nama') ?> (<?= e($opt['unit_resolved']) ?><?= !empty($opt['kelas']) ? (' • ' . e($opt['kelas'])) : '' ?>) [Ditagih <?= (int)$opt['total_penagihan'] ?>x]
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <?php endif; ?>
+
+                    <div id="gs_prefill_status" class="text-[11px] text-indigo-800 font-semibold hidden"></div>
                 </div>
 
                 <!-- Identitas Siswa & Unit -->
@@ -1428,7 +1468,7 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-700 mb-1">Lampiran</label>
-                        <input type="text" name="lampiran" id="gs_lampiran" value="-"
+                        <input type="text" name="lampiran" id="gs_lampiran" value="1 (Satu) Lembar Rincian Tagihan"
                                class="w-full px-3 py-2 rounded-xl border border-slate-200">
                     </div>
                 </div>
@@ -1513,9 +1553,9 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
 
                 <!-- Rincian Tagihan dari Import Excel (text_1..text_5) -->
                 <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="font-extrabold text-slate-800">Rincian Data Tagihan (dari Import Excel <code>text_1</code>–<code>text_5</code>)</span>
-                        <span class="text-[10.5px] text-slate-400">Baris kosong tidak ditampilkan di surat</span>
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                        <span class="font-extrabold text-slate-800">Rincian / Detail Tagihan (Dicetak di Lembar Kedua / Lampiran)</span>
+                        <span class="text-[10.5px] text-sky-700 font-semibold">Otomatis rapi di Halaman 2 A4</span>
                     </div>
                     <div class="grid grid-cols-1 gap-2">
                         <?php for ($ti = 1; $ti <= 5; $ti++): ?>
@@ -2014,8 +2054,182 @@ function onSuratJenisChange() {
             perihalEl.value = 'Pemberitahuan & Tagihan Pembayaran Biaya Pendidikan';
         }
     }
+
+    var lampEl = document.getElementById('gs_lampiran');
+    if (lampEl) {
+        var curLamp = (lampEl.value || '').trim();
+        if (!isPgl) {
+            if (curLamp === '' || curLamp === '-') {
+                lampEl.value = '1 (Satu) Lembar Rincian Tagihan';
+            }
+        } else {
+            var hasRincian = false;
+            for (var rIdx = 1; rIdx <= 5; rIdx++) {
+                if ((document.getElementById('gs_text_' + rIdx)?.value || '').trim() !== '') {
+                    hasRincian = true;
+                    break;
+                }
+            }
+            if ((document.getElementById('gs_total_tagihan_teks')?.value || '').trim() !== '') {
+                hasRincian = true;
+            }
+            if (!hasRincian && curLamp === '1 (Satu) Lembar Rincian Tagihan') {
+                lampEl.value = '-';
+            } else if (hasRincian && (curLamp === '' || curLamp === '-')) {
+                lampEl.value = '1 (Satu) Lembar Rincian Tagihan';
+            }
+        }
+    }
     updateKepsekPreviewAndNomor(true);
 }
+
+// ══════════ LIVE SEARCH DROPDOWN SISWA (SEPERTI PERSURATAN) + AUTO NAMA ORANG TUA ══════════
+var gsSiswaSearchTimer = null;
+var gsSiswaSearchItems = [];
+var gsSiswaSearchReqSeq = 0;
+
+function clearGsSiswaSearch() {
+    var inp = document.getElementById('gs_siswa_search_input');
+    var dd = document.getElementById('gs_siswa_search_dropdown');
+    var clr = document.getElementById('gs_siswa_search_clear');
+    if (inp) inp.value = '';
+    if (dd) dd.classList.add('hidden');
+    if (clr) { clr.classList.add('hidden'); clr.classList.remove('flex'); }
+}
+
+function triggerGsSiswaSearch(immediate) {
+    var inp = document.getElementById('gs_siswa_search_input');
+    var clr = document.getElementById('gs_siswa_search_clear');
+    var q = inp ? inp.value.trim() : '';
+    if (clr) {
+        if (q.length > 0) { clr.classList.remove('hidden'); clr.classList.add('flex'); }
+        else { clr.classList.add('hidden'); clr.classList.remove('flex'); }
+    }
+    if (gsSiswaSearchTimer) {
+        clearTimeout(gsSiswaSearchTimer);
+        gsSiswaSearchTimer = null;
+    }
+    gsSiswaSearchTimer = setTimeout(function () {
+        runGsSiswaSearchFetch();
+    }, immediate ? 40 : 220);
+}
+
+async function runGsSiswaSearchFetch() {
+    var inp = document.getElementById('gs_siswa_search_input');
+    var unitSel = document.getElementById('gs_siswa_search_unit');
+    var dd = document.getElementById('gs_siswa_search_dropdown');
+    if (!dd) return;
+
+    var q = inp ? inp.value.trim() : '';
+    var unit = unitSel ? unitSel.value.trim() : '';
+    var seq = ++gsSiswaSearchReqSeq;
+
+    dd.innerHTML = '<div class="px-4 py-3 text-xs text-slate-400">Mencari data siswa...</div>';
+    dd.classList.remove('hidden');
+
+    try {
+        var qs = 'q=' + encodeURIComponent(q) + '&unit=' + encodeURIComponent(unit) + '&limit=40';
+        var res = await fetch('<?= url('pembayaran-siswa/api/search-siswa') ?>?' + qs, { cache: 'no-store' });
+        var json = await res.json();
+        if (seq !== gsSiswaSearchReqSeq) return;
+
+        var items = (json && json.success && Array.isArray(json.items)) ? json.items : [];
+        gsSiswaSearchItems = items;
+
+        if (!items.length) {
+            dd.innerHTML = '<div class="px-4 py-3 text-xs text-slate-500">Siswa tidak ditemukan' + (q ? (' untuk kata kunci "' + psEscapeHtml(q) + '"') : '') + '.</div>';
+            return;
+        }
+
+        dd.innerHTML = items.map(function (it, idx) {
+            var ortuTxt = it.nama_wali && it.nama_wali !== 'Bapak/Ibu Orang Tua / Wali Murid'
+                ? ('<span class="text-emerald-700 font-bold">👤 Orang Tua: ' + psEscapeHtml(it.nama_wali) + '</span>')
+                : '<span class="text-slate-400">Nama orang tua belum tercatat di master siswa</span>';
+            var importBadge = it.has_import
+                ? '<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">✓ Data Import (' + (it.total_import || 1) + 'x)</span>'
+                : '<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">Master Siswa</span>';
+            return ''
+                + '<button type="button" onclick="selectGsSiswaItem(' + idx + ')" '
+                + 'class="w-full text-left px-3.5 py-2.5 hover:bg-indigo-50/80 transition-colors cursor-pointer block">'
+                + '  <div class="flex items-start justify-between gap-2">'
+                + '    <div class="font-extrabold text-xs text-slate-900">' + psEscapeHtml(it.label || it.nama_siswa || '-') + '</div>'
+                + '    <div class="shrink-0">' + importBadge + '</div>'
+                + '  </div>'
+                + '  <div class="text-[11px] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">'
+                + '    ' + ortuTxt
+                + (it.id_pembayaran ? (' <span class="text-slate-400">&bull;</span> <span class="font-mono text-[10.5px] text-slate-600">ID: ' + psEscapeHtml(it.id_pembayaran) + '</span>') : '')
+                + '  </div>'
+                + '</button>';
+        }).join('');
+    } catch (e) {
+        if (seq !== gsSiswaSearchReqSeq) return;
+        dd.innerHTML = '<div class="px-4 py-3 text-xs text-rose-600 font-semibold">Gagal memuat daftar siswa: ' + psEscapeHtml(e.message) + '</div>';
+    }
+}
+
+function selectGsSiswaItem(idx) {
+    var d = gsSiswaSearchItems[idx];
+    if (!d) return;
+
+    var dd = document.getElementById('gs_siswa_search_dropdown');
+    if (dd) dd.classList.add('hidden');
+
+    var inp = document.getElementById('gs_siswa_search_input');
+    if (inp) inp.value = d.nama_siswa || d.label || '';
+    var clr = document.getElementById('gs_siswa_search_clear');
+    if (clr) { clr.classList.remove('hidden'); clr.classList.add('flex'); }
+
+    document.getElementById('gs_batch_id').value = d.batch_id || '';
+    document.getElementById('gs_item_id').value = d.item_id || '';
+    document.getElementById('gs_id_pembayaran').value = d.id_pembayaran || '';
+    document.getElementById('gs_nama_siswa').value = d.nama_siswa || '';
+    document.getElementById('gs_kelas').value = d.kelas || '';
+    document.getElementById('gs_no_wa').value = d.no_wa || '';
+
+    var waliEl = document.getElementById('gs_nama_wali');
+    if (waliEl) {
+        waliEl.value = (d.nama_wali && d.nama_wali.trim()) ? d.nama_wali.trim() : 'Bapak/Ibu Orang Tua / Wali Murid';
+    }
+
+    var unitEl = document.getElementById('gs_unit');
+    if (unitEl && d.unit) unitEl.value = d.unit;
+
+    for (var i = 1; i <= 5; i++) {
+        var ti = document.getElementById('gs_text_' + i);
+        if (ti) ti.value = d['text_' + i] || '';
+    }
+
+    var keEl = document.getElementById('gs_panggilan_ke');
+    if (keEl && d.next_panggilan_ke) {
+        var nextKe = Math.min(4, Math.max(1, parseInt(d.next_panggilan_ke, 10)));
+        keEl.value = String(nextKe);
+    }
+
+    var picker = document.getElementById('gs_student_picker');
+    if (picker && d.id_pembayaran) {
+        picker.value = d.id_pembayaran;
+    }
+
+    onSuratJenisChange();
+
+    var statusEl = document.getElementById('gs_prefill_status');
+    if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = '✓ Siswa "' + (d.nama_siswa || d.id_pembayaran) + '" dipilih • Orang Tua: '
+            + (d.nama_wali || 'Bapak/Ibu Orang Tua / Wali Murid')
+            + (d.has_import
+                ? (' • Rincian tagihan terisi dari import' + (d.nama_batch ? (' "' + d.nama_batch + '"') : '') + ' (' + (d.total_import || 0) + 'x import, ' + (d.total_wa_sent || 0) + 'x WA).')
+                : ' • Belum ada data import Excel (silakan isi rincian tagihan di bawah bila diperlukan).');
+    }
+}
+
+document.addEventListener('click', function (ev) {
+    var wrap = document.getElementById('gs_siswa_search_wrap');
+    var dd = document.getElementById('gs_siswa_search_dropdown');
+    if (wrap && dd && !wrap.contains(ev.target)) {
+        dd.classList.add('hidden');
+    }
+});
 
 async function fetchPrefillForSurat(itemId, idPembayaran) {
     var statusEl = document.getElementById('gs_prefill_status');
@@ -2045,6 +2259,17 @@ async function fetchPrefillForSurat(itemId, idPembayaran) {
         document.getElementById('gs_nama_siswa').value = d.nama_siswa || '';
         document.getElementById('gs_kelas').value = d.kelas || '';
         document.getElementById('gs_no_wa').value = d.no_wa || '';
+
+        var waliEl = document.getElementById('gs_nama_wali');
+        if (waliEl) {
+            waliEl.value = (d.nama_wali && d.nama_wali.trim()) ? d.nama_wali.trim() : 'Bapak/Ibu Orang Tua / Wali Murid';
+        }
+        var searchInp = document.getElementById('gs_siswa_search_input');
+        if (searchInp && d.nama_siswa) {
+            searchInp.value = d.nama_siswa;
+            var clr = document.getElementById('gs_siswa_search_clear');
+            if (clr) { clr.classList.remove('hidden'); clr.classList.add('flex'); }
+        }
 
         var unitEl = document.getElementById('gs_unit');
         if (unitEl && d.unit) unitEl.value = d.unit;
@@ -2098,10 +2323,12 @@ function openGenerateSuratModal(jenis, itemId, idPembayaran) {
 
     // Reset ringkas jika dibuka kosong
     if (!itemId && !idPembayaran) {
+        clearGsSiswaSearch();
         document.getElementById('gs_batch_id').value = '';
         document.getElementById('gs_item_id').value = '';
         document.getElementById('gs_id_pembayaran').value = '';
         document.getElementById('gs_nama_siswa').value = '';
+        document.getElementById('gs_nama_wali').value = 'Bapak/Ibu Orang Tua / Wali Murid';
         document.getElementById('gs_kelas').value = '';
         document.getElementById('gs_no_wa').value = '';
         for (var i = 1; i <= 5; i++) {

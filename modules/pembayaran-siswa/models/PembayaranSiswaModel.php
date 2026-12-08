@@ -1422,6 +1422,317 @@ class PembayaranSiswaModel
     }
 
     /**
+     * Format resmi nama Orang Tua / Wali dari kolom nama_ayah & nama_ibu pada tabel siswa.
+     */
+    public static function formatNamaOrangTua(?string $namaAyah, ?string $namaIbu): string
+    {
+        $clean = static function (?string $raw): string {
+            $s = trim((string)$raw);
+            if ($s === '' || $s === '-' || strtolower($s) === 'null' || strtolower($s) === 'n/a') {
+                return '';
+            }
+            return $s;
+        };
+        $ayah = $clean($namaAyah);
+        $ibu  = $clean($namaIbu);
+
+        if ($ayah !== '' && $ibu !== '') {
+            $ayahLabel = preg_match('/^(bapak|bpk\.?|h\.?\s+bapak)/i', $ayah) ? $ayah : ('Bapak ' . $ayah);
+            $ibuLabel  = preg_match('/^(ibu|ny\.?)/i', $ibu) ? $ibu : ('Ibu ' . $ibu);
+            return $ayahLabel . ' / ' . $ibuLabel;
+        }
+        if ($ayah !== '') {
+            return preg_match('/^(bapak|bpk\.?)/i', $ayah) ? $ayah : ('Bapak ' . $ayah);
+        }
+        if ($ibu !== '') {
+            return preg_match('/^(ibu|ny\.?)/i', $ibu) ? $ibu : ('Ibu ' . $ibu);
+        }
+        return '';
+    }
+
+    /**
+     * Cari 1 profil siswa di tabel master `siswa` berdasarkan id_pembayaran (id_siswa/nis/nisn) atau nama siswa.
+     */
+    public static function lookupSiswaMasterForBilling(?string $idPembayaran, ?string $namaSiswa): ?array
+    {
+        $idPay = trim((string)$idPembayaran);
+        $nama  = trim((string)$namaSiswa);
+        if ($idPay === '' && $nama === '') {
+            return null;
+        }
+
+        try {
+            if ($idPay !== '') {
+                $row = self::db()->find("
+                    SELECT id, id_siswa, nis, nisn, nama_lengkap, nama, jenjang, kelas, no_hp, telepon, nama_ayah, nama_ibu
+                    FROM `siswa`
+                    WHERE is_active = 1 AND (id_siswa = ? OR nis = ? OR nisn = ?)
+                    ORDER BY id DESC
+                    LIMIT 1
+                ", [$idPay, $idPay, $idPay]);
+                if ($row) {
+                    return $row;
+                }
+            }
+            if ($nama !== '') {
+                $cleanNama = trim((string)preg_replace('/\s*\([^)]*\)\s*/', ' ', $nama));
+                $cleanNama = trim((string)preg_replace('/^(nama\s+siswa\s*[:\-]\s*)/i', '', $cleanNama));
+                if ($cleanNama !== '') {
+                    $row = self::db()->find("
+                        SELECT id, id_siswa, nis, nisn, nama_lengkap, nama, jenjang, kelas, no_hp, telepon, nama_ayah, nama_ibu
+                        FROM `siswa`
+                        WHERE is_active = 1 AND (
+                            LOWER(TRIM(COALESCE(NULLIF(nama_lengkap, ''), nama))) = LOWER(?)
+                            OR LOWER(nama_lengkap) LIKE LOWER(?)
+                            OR LOWER(nama) LIKE LOWER(?)
+                        )
+                        ORDER BY
+                            CASE WHEN LOWER(TRIM(COALESCE(NULLIF(nama_lengkap, ''), nama))) = LOWER(?) THEN 0 ELSE 1 END,
+                            id DESC
+                        LIMIT 1
+                    ", [$cleanNama, '%' . $cleanNama . '%', '%' . $cleanNama . '%', $cleanNama]);
+                    if ($row) {
+                        return $row;
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('lookupSiswaMasterForBilling error: ' . $e->getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Live search dropdown siswa (seperti di modul Persuratan) untuk Surat Tagihan & Surat Panggilan Kepsek.
+     * Menarik langsung data master `siswa` (termasuk nama ayah/ibu/wali, kelas, unit, no_hp) sekaligus
+     * memadankan otomatis data import tagihan Excel (`id_pembayaran`, `text_1`..`text_5`) bila tersedia.
+     */
+    public static function searchSiswaForSurat(string $query = '', string $unit = '', int $limit = 40): array
+    {
+        self::init();
+        $limit = max(10, min(80, $limit));
+        $qTrim = trim($query);
+        $unitUpper = strtoupper(trim($unit));
+
+        $items = [];
+        $seenKeys = [];
+
+        try {
+            $taRow = self::db()->find("SELECT id FROM `tahun_akademik` WHERE is_active = 1 LIMIT 1");
+            $taId = (int)($taRow['id'] ?? 0);
+
+            $where = ["is_active = 1"];
+            $params = [];
+
+            if ($taId > 0) {
+                $cntTa = self::db()->find("SELECT COUNT(*) AS c FROM `siswa` WHERE is_active = 1 AND tahun_akademik_id = ?", [$taId]);
+                if ((int)($cntTa['c'] ?? 0) > 0) {
+                    $where[] = "tahun_akademik_id = ?";
+                    $params[] = $taId;
+                }
+            }
+
+            if ($unitUpper !== '' && $unitUpper !== 'ALL' && $unitUpper !== 'YAYASAN') {
+                if ($unitUpper === 'PAUD') {
+                    $where[] = "UPPER(TRIM(jenjang)) IN ('PAUD','TK','KB')";
+                } else {
+                    $where[] = "UPPER(TRIM(jenjang)) = ?";
+                    $params[] = $unitUpper;
+                }
+            }
+
+            if ($qTrim !== '') {
+                $like = '%' . $qTrim . '%';
+                $where[] = "(nama_lengkap LIKE ? OR nama LIKE ? OR nis LIKE ? OR nisn LIKE ? OR id_siswa LIKE ? OR kelas LIKE ? OR nama_ayah LIKE ? OR nama_ibu LIKE ?)";
+                array_push($params, $like, $like, $like, $like, $like, $like, $like, $like);
+            }
+
+            $whereSql = implode(' AND ', $where);
+            $rows = self::db()->findAll("
+                SELECT id, id_siswa, nis, nisn, nama_lengkap, nama, jenjang, kelas, no_hp, telepon, nama_ayah, nama_ibu
+                FROM `siswa`
+                WHERE {$whereSql}
+                ORDER BY kelas ASC, COALESCE(NULLIF(TRIM(nama_lengkap), ''), nama) ASC
+                LIMIT {$limit}
+            ", $params);
+
+            foreach ($rows as $r) {
+                $namaSiswa = trim((string)($r['nama_lengkap'] ?: ($r['nama'] ?? '')));
+                if ($namaSiswa === '') {
+                    continue;
+                }
+                $nis      = trim((string)($r['nis'] ?? ''));
+                $nisn     = trim((string)($r['nisn'] ?? ''));
+                $idSiswa  = trim((string)($r['id_siswa'] ?? ''));
+                $kelas    = trim((string)($r['kelas'] ?? ''));
+                $unitDet  = self::detectUnitFromText((string)($r['jenjang'] ?? ''), $kelas);
+                $namaAyah = trim((string)($r['nama_ayah'] ?? ''));
+                $namaIbu  = trim((string)($r['nama_ibu'] ?? ''));
+                $namaWali = self::formatNamaOrangTua($namaAyah, $namaIbu);
+                $noHp     = trim((string)($r['no_hp'] ?: ($r['telepon'] ?? '')));
+
+                // Coba padankan dengan data import tagihan Excel / Master ID Pembayaran
+                $matchedImport = null;
+                $matchedMaster = null;
+                try {
+                    $idCandidates = array_values(array_unique(array_filter([$idSiswa, $nis, $nisn], static fn($v) => $v !== '')));
+                    if (!empty($idCandidates)) {
+                        $ph = implode(',', array_fill(0, count($idCandidates), '?'));
+                        $matchedMaster = self::db()->find("SELECT * FROM `pembayaran_siswa_master` WHERE id_pembayaran IN ({$ph}) LIMIT 1", $idCandidates);
+                        $matchedImport = self::db()->find("
+                            SELECT i.*, b.nama_batch
+                            FROM `pembayaran_broadcast_items` i
+                            LEFT JOIN `pembayaran_broadcast_batch` b ON b.id = i.batch_id
+                            WHERE i.id_pembayaran IN ({$ph})
+                            ORDER BY i.id DESC LIMIT 1
+                        ", $idCandidates);
+                    }
+                    if (!$matchedImport) {
+                        $matchedImport = self::db()->find("
+                            SELECT i.*, b.nama_batch
+                            FROM `pembayaran_broadcast_items` i
+                            LEFT JOIN `pembayaran_broadcast_batch` b ON b.id = i.batch_id
+                            WHERE LOWER(TRIM(i.nama_siswa)) = LOWER(?) OR LOWER(i.text_1) LIKE LOWER(?)
+                            ORDER BY i.id DESC LIMIT 1
+                        ", [$namaSiswa, '%' . $namaSiswa . '%']);
+                    }
+                    if (!$matchedMaster && !$matchedImport) {
+                        $matchedMaster = self::db()->find("
+                            SELECT * FROM `pembayaran_siswa_master`
+                            WHERE LOWER(TRIM(nama_siswa)) = LOWER(?)
+                            ORDER BY id DESC LIMIT 1
+                        ", [$namaSiswa]);
+                    }
+                } catch (Throwable $e) {}
+
+                $isUuidIdSiswa = (bool)preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $idSiswa);
+                $fallbackIdPay = ($nis !== '')
+                    ? $nis
+                    : (($nisn !== '')
+                        ? $nisn
+                        : ((!$isUuidIdSiswa && $idSiswa !== '') ? $idSiswa : ('SISWA-' . (int)$r['id'])));
+                $resolvedIdPay = trim((string)($matchedImport['id_pembayaran'] ?? ($matchedMaster['id_pembayaran'] ?? ''))) ?: $fallbackIdPay;
+                $resolvedNoWa = trim((string)($matchedMaster['no_wa'] ?? ($matchedImport['no_wa'] ?? ''))) ?: $noHp;
+
+                $counts = null;
+                if ($resolvedIdPay !== '') {
+                    try {
+                        $counts = self::db()->find("
+                            SELECT
+                                (SELECT COUNT(*) FROM `pembayaran_broadcast_items` WHERE id_pembayaran = ?) AS total_import,
+                                (SELECT COUNT(*) FROM `pembayaran_broadcast_items` WHERE id_pembayaran = ? AND status = 'sent') AS total_wa_sent,
+                                (SELECT COUNT(*) FROM `pembayaran_surat_history` WHERE id_pembayaran = ? AND jenis_surat = 'tagihan') AS total_surat_tagihan,
+                                (SELECT COUNT(*) FROM `pembayaran_surat_history` WHERE id_pembayaran = ? AND jenis_surat = 'panggilan_kepsek') AS total_surat_panggilan
+                        ", [$resolvedIdPay, $resolvedIdPay, $resolvedIdPay, $resolvedIdPay]);
+                    } catch (Throwable $e) {}
+                }
+
+                $totalPgl = (int)($counts['total_surat_panggilan'] ?? 0);
+                $totalTag = (int)($counts['total_surat_tagihan'] ?? 0);
+                $totalImp = (int)($counts['total_import'] ?? 0);
+                $totalWa  = (int)($counts['total_wa_sent'] ?? 0);
+
+                $metaParts = array_values(array_filter([
+                    $unitDet,
+                    $kelas !== '' ? "Kelas {$kelas}" : '',
+                    $nisn !== '' ? "NISN: {$nisn}" : ($nis !== '' ? "NIS: {$nis}" : ''),
+                ]));
+
+                $subParts = [];
+                if ($namaWali !== '') {
+                    $subParts[] = 'Orang Tua: ' . $namaWali;
+                }
+                if ($matchedImport || $matchedMaster) {
+                    $subParts[] = 'ID Bayar: ' . $resolvedIdPay;
+                }
+
+                $items[] = [
+                    'source'                => 'siswa',
+                    'siswa_id'              => (int)$r['id'],
+                    'label'                 => $namaSiswa . (!empty($metaParts) ? ' (' . implode(' • ', $metaParts) . ')' : ''),
+                    'sublabel'              => implode(' • ', $subParts),
+                    'has_import'            => (bool)$matchedImport,
+                    'id_pembayaran'         => $resolvedIdPay,
+                    'batch_id'              => $matchedImport ? (int)$matchedImport['batch_id'] : null,
+                    'item_id'               => $matchedImport ? (int)$matchedImport['id'] : null,
+                    'nama_batch'            => (string)($matchedImport['nama_batch'] ?? ''),
+                    'nama_siswa'            => $namaSiswa,
+                    'nama_ayah'             => $namaAyah,
+                    'nama_ibu'              => $namaIbu,
+                    'nama_wali'             => $namaWali !== '' ? $namaWali : 'Bapak/Ibu Orang Tua / Wali Murid',
+                    'unit'                  => $unitDet,
+                    'kelas'                 => $kelas,
+                    'nis'                   => $nis,
+                    'nisn'                  => $nisn,
+                    'no_wa'                 => $resolvedNoWa,
+                    'text_1'                => (string)($matchedImport['text_1'] ?? ''),
+                    'text_2'                => (string)($matchedImport['text_2'] ?? ''),
+                    'text_3'                => (string)($matchedImport['text_3'] ?? ''),
+                    'text_4'                => (string)($matchedImport['text_4'] ?? ''),
+                    'text_5'                => (string)($matchedImport['text_5'] ?? ''),
+                    'total_import'          => $totalImp,
+                    'total_wa_sent'         => $totalWa,
+                    'total_surat_tagihan'   => $totalTag,
+                    'total_surat_panggilan' => $totalPgl,
+                    'next_panggilan_ke'     => $totalPgl + 1,
+                ];
+                $seenKeys[strtolower($resolvedIdPay)] = true;
+                $seenKeys['name:' . strtolower($namaSiswa)] = true;
+            }
+        } catch (Throwable $e) {
+            error_log('searchSiswaForSurat siswa query error: ' . $e->getMessage());
+        }
+
+        // Jika pencarian mengetik ID Pembayaran dari hasil import Excel yang belum cocok dengan tabel siswa, sertakan juga
+        if ($qTrim !== '' && count($items) < $limit) {
+            try {
+                $impMatches = self::getBillingHistoryRanking($qTrim, ($unitUpper !== '' && $unitUpper !== 'ALL' && $unitUpper !== 'YAYASAN') ? $unitUpper : null, 'most_billed', 15);
+                foreach ($impMatches as $im) {
+                    $idP = trim((string)($im['id_pembayaran'] ?? ''));
+                    $nmS = trim((string)($im['nama_siswa'] ?? ''));
+                    if ($idP === '' || isset($seenKeys[strtolower($idP)])) {
+                        continue;
+                    }
+                    $pref = self::getPrefillDataForSurat(null, $idP);
+                    $items[] = [
+                        'source'                => 'import',
+                        'siswa_id'              => 0,
+                        'label'                 => ($pref['nama_siswa'] ?: $idP) . ' (ID: ' . $idP . ($pref['kelas'] ? (' • Kelas ' . $pref['kelas']) : '') . ')',
+                        'sublabel'              => 'Data Import Excel • Unit ' . $pref['unit'] . (!empty($pref['nama_wali']) ? (' • Orang Tua: ' . $pref['nama_wali']) : ''),
+                        'has_import'            => true,
+                        'id_pembayaran'         => $idP,
+                        'batch_id'              => $pref['batch_id'],
+                        'item_id'               => $pref['item_id'],
+                        'nama_batch'            => $pref['nama_batch'],
+                        'nama_siswa'            => $pref['nama_siswa'],
+                        'nama_ayah'             => $pref['nama_ayah'] ?? '',
+                        'nama_ibu'              => $pref['nama_ibu'] ?? '',
+                        'nama_wali'             => $pref['nama_wali'] ?: 'Bapak/Ibu Orang Tua / Wali Murid',
+                        'unit'                  => $pref['unit'],
+                        'kelas'                 => $pref['kelas'],
+                        'nis'                   => '',
+                        'nisn'                  => '',
+                        'no_wa'                 => $pref['no_wa'],
+                        'text_1'                => $pref['text_1'],
+                        'text_2'                => $pref['text_2'],
+                        'text_3'                => $pref['text_3'],
+                        'text_4'                => $pref['text_4'],
+                        'text_5'                => $pref['text_5'],
+                        'total_import'          => $pref['total_import'],
+                        'total_wa_sent'         => $pref['total_wa_sent'],
+                        'total_surat_tagihan'   => $pref['total_surat_tagihan'],
+                        'total_surat_panggilan' => $pref['total_surat_panggilan'],
+                        'next_panggilan_ke'     => $pref['next_panggilan_ke'],
+                    ];
+                    $seenKeys[strtolower($idP)] = true;
+                }
+            } catch (Throwable $e) {}
+        }
+
+        return $items;
+    }
+
+    /**
      * Daftar siswa hasil import terbaru untuk dropdown pemilihan cepat saat generate surat.
      */
     public static function getImportedStudentOptions(int $limit = 300): array
@@ -1476,7 +1787,32 @@ class PembayaranSiswaModel
         $kelas = trim((string)($master['kelas'] ?? '')) ?: trim((string)($item['kelas'] ?? ''));
         $noWa = trim((string)($master['no_wa'] ?? '')) ?: trim((string)($item['no_wa'] ?? ''));
         $extraTxt = $item ? trim(($item['text_1'] ?? '') . ' ' . ($item['text_2'] ?? '') . ' ' . ($item['text_3'] ?? '')) : '';
-        $unit = self::detectUnitFromText($master['unit'] ?? '', $kelas, $extraTxt);
+
+        // Lengkapi otomatis nama orang tua / kelas / unit / HP dari master tabel `siswa` bila cocok
+        $siswaRow = self::lookupSiswaMasterForBilling($idPembayaran, $namaSiswa ?: $extraTxt);
+        $namaAyah = '';
+        $namaIbu  = '';
+        $namaWali = '';
+        if ($siswaRow) {
+            if ($namaSiswa === '') {
+                $namaSiswa = trim((string)($siswaRow['nama_lengkap'] ?: ($siswaRow['nama'] ?? '')));
+            }
+            if ($kelas === '') {
+                $kelas = trim((string)($siswaRow['kelas'] ?? ''));
+            }
+            if ($noWa === '') {
+                $noWa = trim((string)($siswaRow['no_hp'] ?: ($siswaRow['telepon'] ?? '')));
+            }
+            $namaAyah = trim((string)($siswaRow['nama_ayah'] ?? ''));
+            $namaIbu  = trim((string)($siswaRow['nama_ibu'] ?? ''));
+            $namaWali = self::formatNamaOrangTua($namaAyah, $namaIbu);
+        }
+
+        $unit = self::detectUnitFromText(
+            trim((string)($master['unit'] ?? '')) ?: trim((string)($siswaRow['jenjang'] ?? '')),
+            $kelas,
+            $extraTxt
+        );
 
         $totalPanggilan = (int)($counts['total_surat_panggilan'] ?? 0);
 
@@ -1486,6 +1822,9 @@ class PembayaranSiswaModel
             'item_id'              => $item ? (int)$item['id'] : null,
             'nama_batch'           => $item['nama_batch'] ?? '',
             'nama_siswa'           => $namaSiswa,
+            'nama_ayah'            => $namaAyah,
+            'nama_ibu'             => $namaIbu,
+            'nama_wali'            => $namaWali,
             'unit'                 => $unit,
             'kelas'                => $kelas,
             'no_wa'                => $noWa,
@@ -1567,7 +1906,11 @@ class PembayaranSiswaModel
             ? ('Surat Panggilan Orang Tua / Wali Murid (Panggilan Ke-' . self::toRoman($panggilanKe) . ')')
             : 'Pemberitahuan & Tagihan Pembayaran Biaya Pendidikan';
         $perihal = trim((string)($data['perihal'] ?? '')) ?: $defaultPerihal;
-        $lampiran = trim((string)($data['lampiran'] ?? '')) ?: '-';
+        $defaultLampiran = $jenis === 'tagihan' ? '1 (Satu) Lembar Rincian Tagihan' : '-';
+        $lampiran = trim((string)($data['lampiran'] ?? ''));
+        if ($lampiran === '' || ($jenis === 'tagihan' && $lampiran === '-')) {
+            $lampiran = $defaultLampiran;
+        }
 
         $text1 = array_key_exists('text_1', $data) ? trim((string)$data['text_1']) : ($prefill['text_1'] ?? '');
         $text2 = array_key_exists('text_2', $data) ? trim((string)$data['text_2']) : ($prefill['text_2'] ?? '');

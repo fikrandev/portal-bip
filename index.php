@@ -895,6 +895,7 @@ $router->get('/pembayaran-siswa/surat/cetak', [PembayaranSiswaController::class,
 $router->post('/pembayaran-siswa/surat/delete', [PembayaranSiswaController::class, 'deleteSurat'], [Middleware::permissionRequired('pembayaran_siswa.delete')]);
 $router->get('/pembayaran-siswa/api/siswa-history', [PembayaranSiswaController::class, 'apiSiswaHistory'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 $router->get('/pembayaran-siswa/api/import-data', [PembayaranSiswaController::class, 'apiImportDataForSurat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
+$router->get('/pembayaran-siswa/api/search-siswa', [PembayaranSiswaController::class, 'apiSearchSiswa'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 $router->get('/pembayaran-siswa/history/cetak', [PembayaranSiswaController::class, 'cetakRiwayatSiswa'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 $router->get('/pembayaran-siswa/history/cetak-rekap', [PembayaranSiswaController::class, 'cetakRekapRiwayat'], [Middleware::permissionRequired(['pembayaran_siswa.view', 'pembayaran_siswa.create', 'pembayaran_siswa.update', 'pembayaran_siswa.broadcast'])]);
 // -- Kelola SPMB (Seleksi Penerimaan Murid Baru) --

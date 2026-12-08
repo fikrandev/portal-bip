@@ -527,6 +527,39 @@ class PembayaranSiswaController
     }
 
     /**
+     * API AJAX: Live-search dropdown siswa (master tabel siswa + padanan data import Excel)
+     * untuk auto-fill Nama Siswa, Nama Orang Tua/Wali, Kelas, Unit, ID Pembayaran, dan Detail Tagihan.
+     */
+    public static function apiSearchSiswa(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        $q     = trim((string)($_GET['q'] ?? ''));
+        $unit  = trim((string)($_GET['unit'] ?? ''));
+        $limit = !empty($_GET['limit']) ? (int)$_GET['limit'] : 40;
+
+        try {
+            $items = PembayaranSiswaModel::searchSiswaForSurat($q, $unit, $limit);
+            echo json_encode([
+                'success' => true,
+                'items'   => $items,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Gagal mencari data siswa: ' . $e->getMessage(),
+                'items'   => [],
+            ], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
      * Cetak Laporan Resmi A4 Detail Riwayat Penagihan 1 Siswa (untuk dilaporkan ke Kepala Sekolah)
      */
     public static function cetakRiwayatSiswa(): void

@@ -62,7 +62,47 @@ $jatuhTempo = trim((string)($surat['jatuh_tempo'] ?? ''));
 $infoRek    = trim((string)($surat['info_rekening'] ?? ''));
 $catatan    = trim((string)($surat['catatan_tambahan'] ?? ''));
 
+$hasDetailTagihan = (!empty($rincianItems) || $totalTeks !== '' || $jatuhTempo !== '');
+// Surat Tagihan SELALU memisahkan detail tagihan ke Lembar Kedua; Surat Panggilan juga memakai Lembar Kedua bila ada rincian tagihan
+$hasSecondPage = (!$isPanggilan) || $hasDetailTagihan;
+$totalPages = $hasSecondPage ? 2 : 1;
+
+$lampiranRaw = trim((string)($surat['lampiran'] ?? ''));
+$lampiranDisplay = ($lampiranRaw === '' || $lampiranRaw === '-')
+    ? ($hasSecondPage ? '1 (Satu) Lembar Rincian Tagihan' : '-')
+    : $lampiranRaw;
+
+$isGenericWali = (stripos($namaWali, 'orang tua') !== false || stripos($namaWali, 'wali murid') !== false);
+
 $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . ($namaSiswa ?: $idPay) . ' (' . $surat['nomor_surat'] . ')';
+
+// Helper closure render Kop Surat agar identik di Lembar 1 dan Lembar 2
+$renderKopSurat = static function () use ($kopImgUrl, $unitLabel, $logoKiriUrl, $logoKananUrl, $baris1, $namaSekolah, $subJudul, $alamatKop, $kontakKop): void {
+    if ($kopImgUrl !== '') {
+        echo '<div class="kop-img-wrap"><img src="' . htmlspecialchars($kopImgUrl) . '" alt="Kop Surat ' . htmlspecialchars($unitLabel) . '"></div>';
+        return;
+    }
+    echo '<header class="kop-surat">';
+    echo '  <div class="kop-logo-cell">';
+    if ($logoKiriUrl !== '') {
+        echo '    <img src="' . htmlspecialchars($logoKiriUrl) . '" alt="Logo Unit">';
+    }
+    echo '  </div>';
+    echo '  <div class="kop-text-cell">';
+    echo '    <p class="kop-yayasan">' . htmlspecialchars($baris1) . '</p>';
+    echo '    <p class="kop-sekolah">' . htmlspecialchars($namaSekolah) . '</p>';
+    if ($subJudul !== '') {
+        echo '    <p class="kop-sub">' . htmlspecialchars($subJudul) . '</p>';
+    }
+    echo '    <p class="kop-alamat">' . htmlspecialchars($alamatKop) . '<br>' . htmlspecialchars($kontakKop) . '</p>';
+    echo '  </div>';
+    echo '  <div class="kop-logo-cell">';
+    if ($logoKananUrl !== '') {
+        echo '    <img src="' . htmlspecialchars($logoKananUrl) . '" alt="Logo Yayasan">';
+    }
+    echo '  </div>';
+    echo '</header>';
+};
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -131,7 +171,9 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
         .sheet-wrap {
             padding: 24px 16px 48px;
             display: flex;
-            justify-content: center;
+            flex-direction: column;
+            align-items: center;
+            gap: 24px;
         }
         .sheet-a4 {
             width: 210mm;
@@ -143,6 +185,55 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             display: flex;
             flex-direction: column;
             justify-content: space-between;
+        }
+        .sheet-page-break {
+            page-break-before: always;
+            break-before: page;
+        }
+        .lampiran-header {
+            text-align: center;
+            margin: 6px 0 14px;
+            padding-bottom: 10px;
+            border-bottom: 1.5px solid #334155;
+        }
+        .lampiran-title {
+            font-size: 13pt;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin: 0 0 4px;
+            color: #0f172a;
+        }
+        .lampiran-sub {
+            font-size: 10pt;
+            color: #334155;
+            margin: 0;
+        }
+        .identitas-box {
+            margin: 10px 0 14px;
+            padding: 10px 14px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            font-size: 10.8pt;
+            line-height: 1.5;
+        }
+        .identitas-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .identitas-table td {
+            padding: 2px 4px;
+            vertical-align: top;
+        }
+        .identitas-label { width: 155px; font-weight: 700; color: #1e293b; }
+        .identitas-colon { width: 14px; text-align: center; font-weight: 700; }
+        .ringkas-summary-box {
+            margin: 10px 0 12px;
+            padding: 10px 14px;
+            border-left: 3.5px solid #0284c7;
+            background: #f8fafc;
+            font-size: 11pt;
+            line-height: 1.5;
         }
         .sheet-main { flex: 1 0 auto; }
         .sheet-foot { margin-top: 16px; page-break-inside: avoid; }
@@ -397,12 +488,17 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
         @media print {
             html, body { background: #ffffff; }
             .toolbar-no-print { display: none !important; }
-            .sheet-wrap { padding: 0; display: block; }
+            .sheet-wrap { padding: 0; display: block; gap: 0; }
             .sheet-a4 {
                 width: auto;
                 min-height: 271mm;
                 padding: 0;
                 box-shadow: none;
+                margin: 0;
+            }
+            .sheet-page-break {
+                page-break-before: always !important;
+                break-before: page !important;
             }
         }
     </style>
@@ -416,6 +512,11 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
         </span>
         <span style="font-size:13px;font-weight:600;"><?= htmlspecialchars((string)$surat['nomor_surat']) ?></span>
         <span style="font-size:12px;color:#94a3b8;">&bull; <?= htmlspecialchars($namaSiswa ?: $idPay) ?> (Unit <?= htmlspecialchars($unitLabel) ?>)</span>
+        <?php if ($hasSecondPage): ?>
+            <span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#1e293b;color:#38bdf8;border:1px solid #334155;">
+                2 Lembar A4 (Halaman 1: Surat &bull; Halaman 2: Detail Tagihan)
+            </span>
+        <?php endif; ?>
     </div>
     <div style="display:flex;gap:8px;align-items:center;">
         <a href="<?= htmlspecialchars(url('pembayaran-siswa?tab=surat')) ?>" class="toolbar-btn btn-back">&larr; Riwayat Surat</a>
@@ -427,36 +528,8 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
     <article class="sheet-a4">
         <div class="sheet-main">
 
-        <!-- KOP SURAT RESMI (Mengacu ke Pengaturan Sistem jika gambar kop sudah diunggah) -->
-        <?php if ($kopImgUrl !== ''): ?>
-            <div class="kop-img-wrap">
-                <img src="<?= htmlspecialchars($kopImgUrl) ?>" alt="Kop Surat <?= htmlspecialchars($unitLabel) ?>">
-            </div>
-        <?php else: ?>
-        <header class="kop-surat">
-            <div class="kop-logo-cell">
-                <?php if ($logoKiriUrl !== ''): ?>
-                    <img src="<?= htmlspecialchars($logoKiriUrl) ?>" alt="Logo Unit">
-                <?php endif; ?>
-            </div>
-            <div class="kop-text-cell">
-                <p class="kop-yayasan"><?= htmlspecialchars($baris1) ?></p>
-                <p class="kop-sekolah"><?= htmlspecialchars($namaSekolah) ?></p>
-                <?php if ($subJudul !== ''): ?>
-                    <p class="kop-sub"><?= htmlspecialchars($subJudul) ?></p>
-                <?php endif; ?>
-                <p class="kop-alamat">
-                    <?= htmlspecialchars($alamatKop) ?><br>
-                    <?= htmlspecialchars($kontakKop) ?>
-                </p>
-            </div>
-            <div class="kop-logo-cell">
-                <?php if ($logoKananUrl !== ''): ?>
-                    <img src="<?= htmlspecialchars($logoKananUrl) ?>" alt="Logo Yayasan">
-                <?php endif; ?>
-            </div>
-        </header>
-        <?php endif; ?>
+        <!-- KOP SURAT RESMI LEMBAR 1 -->
+        <?php $renderKopSurat(); ?>
 
         <!-- NOMOR, LAMPIRAN, PERIHAL & TANGGAL -->
         <section class="meta-row">
@@ -470,7 +543,7 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
                     <tr>
                         <td class="meta-label">Lampiran</td>
                         <td class="meta-colon">:</td>
-                        <td><?= htmlspecialchars((string)($surat['lampiran'] ?: '-')) ?></td>
+                        <td><?= htmlspecialchars($lampiranDisplay) ?></td>
                     </tr>
                     <tr>
                         <td class="meta-label">Perihal</td>
@@ -488,7 +561,11 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
         <section class="tujuan-block">
             Kepada Yth.<br>
             <strong><?= htmlspecialchars($namaWali) ?></strong><br>
-            dari Ananda <strong><?= htmlspecialchars($namaSiswa ?: '-') ?></strong>
+            <?php if (!$isGenericWali): ?>
+                Orang Tua / Wali dari Ananda <strong><?= htmlspecialchars($namaSiswa ?: '-') ?></strong>
+            <?php else: ?>
+                dari Ananda <strong><?= htmlspecialchars($namaSiswa ?: '-') ?></strong>
+            <?php endif; ?>
             <?php if ($kelas !== ''): ?>
                 (Kelas <?= htmlspecialchars($kelas) ?>)
             <?php endif; ?><br>
@@ -496,50 +573,43 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             Di &mdash; Tempat
         </section>
 
-        <!-- ISI SURAT -->
+        <!-- ISI SURAT LEMBAR 1 -->
         <section class="body-text">
             <p class="salam">Assalamu'alaikum Warahmatullahi Wabarakatuh.</p>
 
             <?php if (!$isPanggilan): ?>
-                <!-- ══════════ FORMAT RESMI SURAT TAGIHAN ══════════ -->
+                <!-- ══════════ LEMBAR 1: SURAT PEMBERITAHUAN & TAGIHAN RESMI (DETAIL DI LEMBAR 2) ══════════ -->
                 <p class="indent">
                     Puji syukur kehadirat Allah SWT atas segala limpahan rahmat dan karunia-Nya. Shalawat serta salam semoga senantiasa tercurah kepada junjungan kita Nabi Muhammad SAW. Kami mendoakan semoga Bapak/Ibu beserta keluarga senantiasa dalam keadaan sehat wal'afiat dan selalu dalam lindungan Allah SWT.
                 </p>
                 <p class="indent">
-                    Sehubungan dengan kelancaran penyelenggaraan proses belajar mengajar serta pengelolaan administrasi pendidikan pada <strong><?= htmlspecialchars($namaSekolah) ?></strong>, bersama surat ini kami dari Bagian Keuangan Yayasan Bina Insan Palu menyampaikan rincian pemberitahuan tagihan biaya pendidikan Ananda sebagai berikut:
+                    Sehubungan dengan kelancaran penyelenggaraan proses belajar mengajar serta pengelolaan administrasi pendidikan pada <strong><?= htmlspecialchars($namaSekolah) ?></strong>, bersama surat ini kami dari Bagian Keuangan Yayasan Bina Insan Palu menyampaikan pemberitahuan tagihan biaya pendidikan Ananda <strong><?= htmlspecialchars($namaSiswa ?: $idPay) ?></strong><?php if ($kelas !== ''): ?> (Kelas <?= htmlspecialchars($kelas) ?>)<?php endif; ?>. Adapun <strong>rincian / detail tagihan selengkapnya kami lampirkan pada Lembar Kedua (Lampiran)</strong> surat ini.
                 </p>
 
-                <?php if (!empty($rincianItems) || $totalTeks !== '' || $jatuhTempo !== ''): ?>
-                    <table class="rincian-table">
-                        <thead>
-                            <tr>
-                                <th style="width:36px;text-align:center;">No</th>
-                                <th style="width:32%;">Uraian</th>
-                                <th>Rincian / Keterangan</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php $noRow = 1; foreach ($rincianItems as $ri): ?>
-                                <tr>
-                                    <td style="text-align:center;"><?= $noRow++ ?></td>
-                                    <td><?= htmlspecialchars($ri['label']) ?></td>
-                                    <td><?= nl2br(htmlspecialchars($ri['value'])) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
+                <?php if ($totalTeks !== '' || $jatuhTempo !== ''): ?>
+                    <div class="ringkas-summary-box">
+                        <table class="jadwal-table">
                             <?php if ($totalTeks !== ''): ?>
-                                <tr class="row-highlight">
-                                    <td colspan="2">Total / Ringkasan Tagihan</td>
-                                    <td><?= htmlspecialchars($totalTeks) ?></td>
+                                <tr>
+                                    <td class="jadwal-label">Ringkasan Tagihan</td>
+                                    <td class="jadwal-colon">:</td>
+                                    <td><strong><?= htmlspecialchars($totalTeks) ?></strong></td>
                                 </tr>
                             <?php endif; ?>
                             <?php if ($jatuhTempo !== ''): ?>
-                                <tr class="row-highlight">
-                                    <td colspan="2">Batas Waktu Pembayaran (Jatuh Tempo)</td>
-                                    <td><?= htmlspecialchars($jatuhTempo) ?></td>
+                                <tr>
+                                    <td class="jadwal-label">Jatuh Tempo</td>
+                                    <td class="jadwal-colon">:</td>
+                                    <td><strong><?= htmlspecialchars($jatuhTempo) ?></strong></td>
                                 </tr>
                             <?php endif; ?>
-                        </tbody>
-                    </table>
+                            <tr>
+                                <td class="jadwal-label">Detail Rincian</td>
+                                <td class="jadwal-colon">:</td>
+                                <td><em>Terlampir pada Lembar Kedua (Halaman 2)</em></td>
+                            </tr>
+                        </table>
+                    </div>
                 <?php endif; ?>
 
                 <?php if ($infoRek !== ''): ?>
@@ -556,13 +626,13 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
                 <?php endif; ?>
 
                 <p class="indent">
-                    Kami mohon kesediaan Bapak/Ibu Orang Tua/Wali Murid untuk dapat menyelesaikan kewajiban administrasi pembayaran tersebut sebelum batas waktu yang telah ditentukan. Apabila Bapak/Ibu telah melakukan pembayaran sebelum surat ini diterima, mohon kiranya mengabaikan surat ini dan berkenan mengirimkan bukti transaksi kepada Bagian Keuangan Yayasan Bina Insan Palu guna pemutakhiran data.
+                    Kami mohon kesediaan Bapak/Ibu Orang Tua/Wali Murid untuk berkenan memeriksa rincian tagihan pada halaman lampiran dan menyelesaikan kewajiban administrasi pembayaran tersebut sebelum batas waktu yang telah ditentukan. Apabila Bapak/Ibu telah melakukan pembayaran sebelum surat ini diterima, mohon kiranya mengabaikan surat ini dan berkenan mengirimkan bukti transaksi kepada Bagian Keuangan Yayasan Bina Insan Palu guna pemutakhiran data.
                 </p>
                 <p class="indent">
                     Demikian surat pemberitahuan dan tagihan ini kami sampaikan. Atas perhatian, pengertian, dan kerja sama Bapak/Ibu yang baik, kami ucapkan <em>jazakumullahu khairan katsiran</em>.
                 </p>
             <?php else: ?>
-                <!-- ══════════ FORMAT RESMI SURAT PANGGILAN KEPALA SEKOLAH ══════════ -->
+                <!-- ══════════ LEMBAR 1: SURAT PANGGILAN KEPALA SEKOLAH (DETAIL TAGIHAN DI LEMBAR 2 BILA ADA) ══════════ -->
                 <p class="indent">
                     Puji syukur kehadirat Allah SWT atas limpahan rahmat dan karunia-Nya. Shalawat serta salam semoga senantiasa tercurah kepada junjungan kita Nabi Muhammad SAW. Semoga Bapak/Ibu Orang Tua/Wali Murid beserta keluarga senantiasa diberikan kesehatan, keberkahan, dan kemudahan dalam segala aktivitas sehari-hari.
                 </p>
@@ -595,32 +665,10 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
                     </table>
                 </div>
 
-                <?php if (!empty($rincianItems) || $totalTeks !== ''): ?>
-                    <p style="margin-bottom:6px;">Adapun ringkasan catatan administrasi pembayaran yang dimaksud adalah sebagai berikut:</p>
-                    <table class="rincian-table">
-                        <thead>
-                            <tr>
-                                <th style="width:36px;text-align:center;">No</th>
-                                <th style="width:32%;">Uraian</th>
-                                <th>Keterangan</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php $noRow = 1; foreach ($rincianItems as $ri): ?>
-                                <tr>
-                                    <td style="text-align:center;"><?= $noRow++ ?></td>
-                                    <td><?= htmlspecialchars($ri['label']) ?></td>
-                                    <td><?= nl2br(htmlspecialchars($ri['value'])) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                            <?php if ($totalTeks !== ''): ?>
-                                <tr class="row-highlight">
-                                    <td colspan="2">Total / Ringkasan Tagihan</td>
-                                    <td><?= htmlspecialchars($totalTeks) ?></td>
-                                </tr>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
+                <?php if ($hasDetailTagihan): ?>
+                    <p class="indent">
+                        Adapun <strong>rincian / detail catatan administrasi pembayaran</strong> Ananda yang dimaksud kami lampirkan secara lengkap pada <strong>Lembar Kedua (Lampiran)</strong> surat panggilan ini<?= $totalTeks !== '' ? (' dengan ringkasan tagihan sebesar <strong>' . htmlspecialchars($totalTeks) . '</strong>') : '' ?>.
+                    </p>
                 <?php endif; ?>
 
                 <?php if ($catatan !== ''): ?>
@@ -696,10 +744,154 @@ $docTitle = ($isPanggilan ? 'Surat Panggilan Kepsek - ' : 'Surat Tagihan - ') . 
             <?php endif; ?>
             <footer class="doc-footer-code">
                 <span>Dicetak melalui Portal BIP — Modul Pembayaran Siswa (Group Keuangan)</span>
-                <span>Ref #<?= (int)$surat['id'] ?> &bull; ID Pembayaran: <?= htmlspecialchars($idPay) ?></span>
+                <span>Ref #<?= (int)$surat['id'] ?> &bull; ID Pembayaran: <?= htmlspecialchars($idPay) ?> &bull; Halaman 1 dari <?= $totalPages ?></span>
             </footer>
         </div>
     </article>
+
+    <?php if ($hasSecondPage): ?>
+    <!-- ══════════ LEMBAR KEDUA (HALAMAN 2 A4): LAMPIRAN DETAIL / RINCIAN TAGIHAN ══════════ -->
+    <article class="sheet-a4 sheet-page-break">
+        <div class="sheet-main">
+
+            <!-- KOP SURAT RESMI LEMBAR 2 -->
+            <?php $renderKopSurat(); ?>
+
+            <div class="lampiran-header">
+                <h2 class="lampiran-title">LAMPIRAN RINCIAN TAGIHAN BIAYA PENDIDIKAN</h2>
+                <p class="lampiran-sub">
+                    Lampiran Surat Nomor: <strong><?= htmlspecialchars((string)$surat['nomor_surat']) ?></strong>
+                    &bull; Tanggal: <?= htmlspecialchars($tanggalIndo) ?>
+                </p>
+            </div>
+
+            <!-- IDENTITAS SISWA & ORANG TUA -->
+            <div class="identitas-box">
+                <table class="identitas-table">
+                    <tr>
+                        <td class="identitas-label">Nama Siswa</td>
+                        <td class="identitas-colon">:</td>
+                        <td><strong><?= htmlspecialchars($namaSiswa ?: '-') ?></strong></td>
+                    </tr>
+                    <tr>
+                        <td class="identitas-label">Nama Orang Tua / Wali</td>
+                        <td class="identitas-colon">:</td>
+                        <td><strong><?= htmlspecialchars($namaWali) ?></strong></td>
+                    </tr>
+                    <tr>
+                        <td class="identitas-label">Unit / Kelas</td>
+                        <td class="identitas-colon">:</td>
+                        <td><?= htmlspecialchars($namaSekolah) ?><?= $kelas !== '' ? (' &mdash; Kelas ' . htmlspecialchars($kelas)) : '' ?></td>
+                    </tr>
+                    <tr>
+                        <td class="identitas-label">ID Pembayaran</td>
+                        <td class="identitas-colon">:</td>
+                        <td><strong><?= htmlspecialchars($idPay) ?></strong></td>
+                    </tr>
+                    <?php if ($jatuhTempo !== ''): ?>
+                    <tr>
+                        <td class="identitas-label">Batas Pembayaran</td>
+                        <td class="identitas-colon">:</td>
+                        <td><strong><?= htmlspecialchars($jatuhTempo) ?></strong></td>
+                    </tr>
+                    <?php endif; ?>
+                </table>
+            </div>
+
+            <!-- TABEL DETAIL TAGIHAN -->
+            <div style="font-size:11.2pt;font-weight:700;margin:12px 0 6px;color:#0f172a;">
+                Detail Rincian Tagihan:
+            </div>
+            <table class="rincian-table">
+                <thead>
+                    <tr>
+                        <th style="width:40px;text-align:center;">No</th>
+                        <th style="width:32%;">Uraian</th>
+                        <th>Rincian / Keterangan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (!empty($rincianItems)): ?>
+                        <?php $noRow = 1; foreach ($rincianItems as $ri): ?>
+                            <tr>
+                                <td style="text-align:center;"><?= $noRow++ ?></td>
+                                <td><?= htmlspecialchars($ri['label']) ?></td>
+                                <td><?= nl2br(htmlspecialchars($ri['value'])) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php elseif ($totalTeks === ''): ?>
+                        <tr>
+                            <td style="text-align:center;">1</td>
+                            <td>Tagihan Biaya Pendidikan</td>
+                            <td>Sesuai catatan administrasi Bagian Keuangan Yayasan Bina Insan Palu</td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php if ($totalTeks !== ''): ?>
+                        <tr class="row-highlight">
+                            <td colspan="2">Total / Ringkasan Tagihan</td>
+                            <td><?= htmlspecialchars($totalTeks) ?></td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php if ($jatuhTempo !== ''): ?>
+                        <tr class="row-highlight">
+                            <td colspan="2">Batas Waktu Pembayaran (Jatuh Tempo)</td>
+                            <td><?= htmlspecialchars($jatuhTempo) ?></td>
+                        </tr>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+
+            <?php if ($infoRek !== ''): ?>
+                <div class="info-box">
+                    <strong>Informasi Tata Cara Pembayaran / Rekening Resmi:</strong><br>
+                    <?= nl2br(htmlspecialchars($infoRek)) ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($catatan !== ''): ?>
+                <div class="info-box" style="background:#fffbeb;border-color:#d97706;">
+                    <strong>Catatan Tambahan:</strong><br>
+                    <?= nl2br(htmlspecialchars($catatan)) ?>
+                </div>
+            <?php endif; ?>
+
+            <!-- PENGESAHAN LAMPIRAN -->
+            <section class="ttd-wrap">
+                <div class="ttd-col">
+                    <div>Mengetahui,</div>
+                    <div><strong><?= htmlspecialchars($kepsekJab) ?></strong></div>
+                    <div class="ttd-space"></div>
+                    <div class="ttd-nama"><?= htmlspecialchars($kepsekNama !== '' ? $kepsekNama : '( .................................................. )') ?></div>
+                    <?php if ($kepsekNip !== ''): ?>
+                        <div class="ttd-nip">NIP / NIY. <?= htmlspecialchars($kepsekNip) ?></div>
+                    <?php endif; ?>
+                </div>
+                <div class="ttd-col">
+                    <div>Palu, <?= htmlspecialchars($tanggalIndo) ?></div>
+                    <div><strong><?= htmlspecialchars($keuJab) ?></strong></div>
+                    <div class="ttd-space"></div>
+                    <div class="ttd-nama"><?= htmlspecialchars($keuNama !== '' ? $keuNama : '( .................................................. )') ?></div>
+                    <?php if ($keuNiy !== ''): ?>
+                        <div class="ttd-nip">NIY. <?= htmlspecialchars($keuNiy) ?></div>
+                    <?php endif; ?>
+                </div>
+            </section>
+
+        </div>
+
+        <div class="sheet-foot">
+            <?php if ($footerImgUrl !== ''): ?>
+                <div class="footer-img-wrap">
+                    <img src="<?= htmlspecialchars($footerImgUrl) ?>" alt="Footer Surat <?= htmlspecialchars($unitLabel) ?>">
+                </div>
+            <?php endif; ?>
+            <footer class="doc-footer-code">
+                <span>Lampiran Detail Tagihan &mdash; Portal BIP (Group Keuangan)</span>
+                <span>Ref #<?= (int)$surat['id'] ?> &bull; ID Pembayaran: <?= htmlspecialchars($idPay) ?> &bull; Halaman 2 dari 2</span>
+            </footer>
+        </div>
+    </article>
+    <?php endif; ?>
 </div>
 
 </body>
