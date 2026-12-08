@@ -20,8 +20,10 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
-    jidNormalizedUser
+    jidNormalizedUser,
+    Browsers
 } = require('@whiskeysockets/baileys');
 
 const app = express();
@@ -322,11 +324,24 @@ async function getBaileysVersionSafe(forceRefresh = false) {
         return cachedBaileysVersion;
     }
     try {
+        if (typeof fetchLatestWaWebVersion === 'function') {
+            const webRes = await Promise.race([
+                fetchLatestWaWebVersion({}),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
+            ]);
+            if (webRes && Array.isArray(webRes.version) && webRes.version.length === 3) {
+                cachedBaileysVersion = webRes.version;
+                cachedBaileysVersionAt = Date.now();
+                return webRes.version;
+            }
+        }
+    } catch (e) {}
+    try {
         const res = await Promise.race([
             fetchLatestBaileysVersion(),
             new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
         ]);
-        if (res && res.version) {
+        if (res && Array.isArray(res.version) && res.version.length === 3) {
             cachedBaileysVersion = res.version;
             cachedBaileysVersionAt = Date.now();
             return res.version;
@@ -334,7 +349,24 @@ async function getBaileysVersionSafe(forceRefresh = false) {
     } catch (e) {
         console.warn('[WA Gateway eportal] fetchLatestBaileysVersion fallback:', e.message);
     }
-    return cachedBaileysVersion || [2, 3000, 1023223821];
+    return cachedBaileysVersion || [2, 3000, 1057620564];
+}
+
+function isStandardPnJid(jidStr) {
+    return typeof jidStr === 'string' && /^\d{8,16}@s\.whatsapp\.net$/.test(jidStr);
+}
+
+function clearContactSessionFiles(cleanPhone) {
+    if (!cleanPhone) return;
+    try {
+        if (!fs.existsSync(AUTH_DIR)) return;
+        const files = fs.readdirSync(AUTH_DIR);
+        for (const f of files) {
+            if (f.startsWith(`session-${cleanPhone}.`) || f === `session-${cleanPhone}.json`) {
+                try { fs.unlinkSync(path.join(AUTH_DIR, f)); } catch (e) {}
+            }
+        }
+    } catch (e) {}
 }
 
 /**
@@ -383,6 +415,10 @@ async function connectToWhatsApp() {
             ? makeCacheableSignalKeyStore(state.keys, logger)
             : state.keys;
 
+        const browserTuple = (Browsers && typeof Browsers.ubuntu === 'function')
+            ? Browsers.ubuntu('Chrome')
+            : ['Ubuntu', 'Chrome', '20.0.04'];
+
         const currentSock = makeWASocket({
             version,
             logger,
@@ -391,7 +427,7 @@ async function connectToWhatsApp() {
                 creds: state.creds,
                 keys: cachedKeys
             },
-            browser: ['WA Gateway eportal', 'Chrome', '1.0.0'], // Nama perangkat tertaut di WhatsApp HP
+            browser: browserTuple,
             msgRetryCounterCache,
             getMessage: async (key) => getStoredMessage(key),
             syncFullHistory: false,
@@ -668,17 +704,19 @@ async function resolveCanonicalJid(activeSock, rawJid) {
     const cleanNum = String(rawJid || '').replace('@s.whatsapp.net', '');
     if (!cleanNum) return rawJid;
     const cached = jidLookupCache.get(cleanNum);
-    if (cached) return cached;
+    if (cached && isStandardPnJid(cached)) return cached;
     try {
         if (activeSock && typeof activeSock.onWhatsApp === 'function') {
             const res = await Promise.race([
                 activeSock.onWhatsApp(cleanNum),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 5000))
+                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 3000))
             ]);
             if (Array.isArray(res) && res[0] && res[0].exists && res[0].jid) {
                 const normalized = normalizeJidSafe(res[0].jid) || res[0].jid;
-                jidLookupCache.set(cleanNum, normalized);
-                return normalized;
+                if (isStandardPnJid(normalized)) {
+                    jidLookupCache.set(cleanNum, normalized);
+                    return normalized;
+                }
             }
         }
     } catch (e) {}
@@ -804,18 +842,44 @@ app.post('/api/send', async (req, res) => {
 
         let targetJid = jid;
         if (isSelf && sock.user && sock.user.id) {
-            // Wajib normalisasi (hapus suffix device :XX) agar pesan terenkripsi benar untuk semua perangkat (HP & WA Web)
-            targetJid = normalizeJidSafe(sock.user.id) || jid;
+            const selfCandidate = normalizeJidSafe(sock.user.id) || jid;
+            targetJid = isStandardPnJid(selfCandidate) ? selfCandidate : jid;
         } else {
             targetJid = await resolveCanonicalJid(sock, jid);
         }
+        if (!isStandardPnJid(targetJid)) {
+            targetJid = jid;
+        }
 
-        // Kirim pesan dengan timeout 25 detik agar tidak menggantung selamanya saat socket mati diam-diam
+        // Kirim pesan dengan timeout 25 detik + auto-recovery jika terjadi 400 bad-request
         const textBody = String(message);
-        const sent = await Promise.race([
-            sock.sendMessage(targetJid, { text: textBody }),
+        const sendWithTimeout = (destJid) => Promise.race([
+            sock.sendMessage(destJid, { text: textBody }),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (25s)')), 25000))
         ]);
+
+        let sent;
+        try {
+            sent = await sendWithTimeout(targetJid);
+        } catch (firstErr) {
+            const firstMsg = firstErr?.message || String(firstErr);
+            const isBadReq = /bad-request/i.test(firstMsg) || Number(firstErr?.output?.statusCode || firstErr?.data) === 400;
+            console.error(`[WA Gateway eportal] Send attempt 1 failed (${targetJid}):`, firstMsg, firstErr?.output?.payload || firstErr?.data || '');
+            if (!isBadReq) {
+                throw firstErr;
+            }
+            jidLookupCache.del(targetClean);
+            clearContactSessionFiles(targetClean);
+            try {
+                if (typeof sock.assertSessions === 'function') {
+                    await Promise.race([
+                        sock.assertSessions([jid], true),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('assertSessions_timeout')), 4000))
+                    ]);
+                }
+            } catch (assertErr) {}
+            sent = await sendWithTimeout(jid);
+        }
         if (sent && sent.key && sent.key.id) {
             rememberSentMessage(sent.key, sent.message || { conversation: textBody });
         }

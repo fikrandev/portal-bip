@@ -22,8 +22,10 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     makeCacheableSignalKeyStore,
-    jidNormalizedUser
+    jidNormalizedUser,
+    Browsers
 } = require('@whiskeysockets/baileys');
 
 const app = express();
@@ -276,17 +278,47 @@ async function getBaileysVersionSafe(forceRefresh = false) {
         return cachedBaileysVersion;
     }
     try {
+        if (typeof fetchLatestWaWebVersion === 'function') {
+            const webRes = await Promise.race([
+                fetchLatestWaWebVersion({}),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
+            ]);
+            if (webRes && Array.isArray(webRes.version) && webRes.version.length === 3) {
+                cachedBaileysVersion = webRes.version;
+                cachedBaileysVersionAt = Date.now();
+                return webRes.version;
+            }
+        }
+    } catch (e) {}
+    try {
         const res = await Promise.race([
             fetchLatestBaileysVersion(),
             new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000))
         ]);
-        if (res && res.version) {
+        if (res && Array.isArray(res.version) && res.version.length === 3) {
             cachedBaileysVersion = res.version;
             cachedBaileysVersionAt = Date.now();
             return res.version;
         }
     } catch (e) {}
-    return cachedBaileysVersion || [2, 3000, 1023223821];
+    return cachedBaileysVersion || [2, 3000, 1057620564];
+}
+
+function clearContactSessionFiles(cleanPhone) {
+    if (!cleanPhone) return;
+    try {
+        if (!fs.existsSync(AUTH_DIR)) return;
+        const files = fs.readdirSync(AUTH_DIR);
+        for (const f of files) {
+            if (f.startsWith(`session-${cleanPhone}.`) || f === `session-${cleanPhone}.json`) {
+                try { fs.unlinkSync(path.join(AUTH_DIR, f)); } catch (e) {}
+            }
+        }
+    } catch (e) {}
+}
+
+function isStandardPnJid(jidStr) {
+    return typeof jidStr === 'string' && /^\d{8,16}@s\.whatsapp\.net$/.test(jidStr);
 }
 
 function clearAuthDir() {
@@ -305,7 +337,7 @@ async function resolveCanonicalJid(activeSock, rawJid) {
     const cleanNum = String(rawJid || '').replace('@s.whatsapp.net', '');
     if (!cleanNum) return rawJid;
     const cached = jidLookupCache.get(cleanNum);
-    if (cached) return cached;
+    if (cached && isStandardPnJid(cached)) return cached;
     try {
         if (activeSock && typeof activeSock.onWhatsApp === 'function') {
             const res = await Promise.race([
@@ -314,8 +346,11 @@ async function resolveCanonicalJid(activeSock, rawJid) {
             ]);
             if (Array.isArray(res) && res[0] && res[0].exists && res[0].jid) {
                 const normalized = normalizeJidSafe(res[0].jid) || res[0].jid;
-                jidLookupCache.set(cleanNum, normalized);
-                return normalized;
+                // WAJIB hanya terima JID nomor telepon standar (@s.whatsapp.net), JANGAN pernah kirim ke @lid di Baileys 6.x (memicu 400 bad-request)
+                if (isStandardPnJid(normalized)) {
+                    jidLookupCache.set(cleanNum, normalized);
+                    return normalized;
+                }
             }
         }
     } catch (e) {}
@@ -360,12 +395,16 @@ async function connectToWhatsApp() {
             ? makeCacheableSignalKeyStore(state.keys, logger)
             : state.keys;
 
+        const browserTuple = (Browsers && typeof Browsers.ubuntu === 'function')
+            ? Browsers.ubuntu('Chrome')
+            : ['Ubuntu', 'Chrome', '20.0.04'];
+
         const currentSock = makeWASocket({
             version,
             logger,
             printQRInTerminal: true,
             auth: { creds: state.creds, keys: cachedKeys },
-            browser: [SERVER_NAME, 'Chrome', '1.0.0'],
+            browser: browserTuple,
             msgRetryCounterCache,
             getMessage: async (key) => getStoredMessage(key),
             syncFullHistory: false,
@@ -608,15 +647,51 @@ app.post('/api/send', async (req, res) => {
 
         const targetClean = jid.replace('@s.whatsapp.net', '');
         const isSelf = Boolean(connectedPhone && targetClean === connectedPhone);
-        const targetJid = (isSelf && sock.user && sock.user.id)
-            ? (normalizeJidSafe(sock.user.id) || jid)
+        const selfCandidate = (isSelf && sock.user && sock.user.id) ? (normalizeJidSafe(sock.user.id) || jid) : jid;
+        let targetJid = isSelf
+            ? (isStandardPnJid(selfCandidate) ? selfCandidate : jid)
             : (await resolveCanonicalJid(sock, jid));
+        if (!isStandardPnJid(targetJid)) {
+            targetJid = jid;
+        }
 
         const textBody = String(message);
-        const sendRes = await Promise.race([
-            sock.sendMessage(targetJid, { text: textBody }),
+        const sendWithTimeout = (destJid) => Promise.race([
+            sock.sendMessage(destJid, { text: textBody }),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (20s)')), 20000))
         ]);
+
+        let sendRes;
+        try {
+            sendRes = await sendWithTimeout(targetJid);
+        } catch (firstErr) {
+            const firstMsg = firstErr?.message || String(firstErr);
+            const isBadReq = /bad-request/i.test(firstMsg) || Number(firstErr?.output?.statusCode || firstErr?.data) === 400;
+            console.error(`[${SERVER_NAME}] Send attempt 1 failed (${targetJid}):`, firstMsg, firstErr?.output?.payload || firstErr?.data || '');
+            if (!isBadReq) {
+                throw firstErr;
+            }
+
+            // Auto-recovery saat WhatsApp mengembalikan 400 bad-request:
+            // 1. Bersihkan cache JID & file session kontak yang mungkin korup
+            jidLookupCache.del(targetClean);
+            clearContactSessionFiles(targetClean);
+
+            // 2. Refresh session Signal secara paksa jika method tersedia, lalu retry dengan JID standar @s.whatsapp.net
+            try {
+                if (typeof sock.assertSessions === 'function') {
+                    await Promise.race([
+                        sock.assertSessions([jid], true),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('assertSessions_timeout')), 4000))
+                    ]);
+                }
+            } catch (assertErr) {
+                console.warn(`[${SERVER_NAME}] assertSessions retry skipped:`, assertErr?.message || assertErr);
+            }
+
+            sendRes = await sendWithTimeout(jid);
+        }
+
         if (sendRes && sendRes.key && sendRes.key.id) {
             rememberSentMessage(sendRes.key, sendRes.message || { conversation: textBody });
         }
@@ -633,13 +708,18 @@ app.post('/api/send', async (req, res) => {
         });
     } catch (err) {
         const errMsg = err?.message || String(err);
+        const isBadReq = /bad-request/i.test(errMsg) || Number(err?.output?.statusCode || err?.data) === 400;
+        console.error(`[${SERVER_NAME}] /api/send error:`, errMsg, err?.output?.payload || err?.data || '');
         if (/timed out|Connection Closed|Stream Errored/i.test(errMsg)) {
             consecutiveSendTimeouts++;
             if (consecutiveSendTimeouts >= 2) {
                 forceReconnect('consecutive_send_timeout', 800);
             }
         }
-        return res.status(500).json({ success: false, message: errMsg });
+        const friendlyMsg = isBadReq
+            ? `bad-request (WhatsApp menolak stanza pengiriman). Pastikan nomor tujuan aktif di WA, jalankan 'npm install' untuk memperbarui Baileys ke v6.7.24+ & restart PM2, atau klik Putuskan Koneksi lalu Scan QR ulang.`
+            : errMsg;
+        return res.status(500).json({ success: false, message: friendlyMsg, raw_error: errMsg });
     }
 });
 
