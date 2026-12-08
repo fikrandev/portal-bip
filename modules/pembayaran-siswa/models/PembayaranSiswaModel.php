@@ -808,6 +808,7 @@ class PembayaranSiswaModel
 
                 $excelWa = self::pickCol($norm, ['no_wa', 'nowa', 'wa', 'whatsapp', 'no_hp', 'nohp', 'hp', 'telepon', 'telp', 'phone']);
                 $excelNama = self::pickCol($norm, ['nama_siswa', 'namasiswa', 'nama', 'siswa', 'nama_lengkap']);
+                $excelUnit = self::pickCol($norm, ['unit', 'jenjang', 'unit_sekolah']);
                 $excelKelas = self::pickCol($norm, ['kelas', 'rombel']);
 
                 $t1 = self::pickCol($norm, ['text_1', 'text1', 'teks_1', 'teks1']);
@@ -862,7 +863,8 @@ class PembayaranSiswaModel
 
                 $resolvedNama = $excelNama ?: (($mRec['nama_siswa'] ?? '') ?: (($sRec['nama_siswa'] ?? '') ?: $text1Name));
                 $resolvedKelas = $excelKelas ?: (($mRec['kelas'] ?? '') ?: ($sRec['kelas'] ?? ''));
-                $resolvedUnit = trim((string)($mRec['unit'] ?? '')) ?: trim((string)($sRec['unit'] ?? ''));
+                $resolvedUnit = ($excelUnit !== '' ? self::detectUnitFromText($excelUnit, $resolvedKelas, '', '') : '')
+                    ?: (trim((string)($mRec['unit'] ?? '')) ?: trim((string)($sRec['unit'] ?? '')));
 
                 // Simpan otomatis ke Master ID Pembayaran Keuangan bila ada nomor WA atau nama siswa yang berhasil dikenali
                 if (($resolvedWa !== '' && $excelWa !== '') || $resolvedNama !== '') {

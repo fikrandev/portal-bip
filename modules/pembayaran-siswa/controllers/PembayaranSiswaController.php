@@ -124,27 +124,33 @@ class PembayaranSiswaController
 
     public static function downloadTemplateBroadcast(): void
     {
-        $headers = ['no', 'id_pembayaran', 'no_wa', 'text_1', 'text_2', 'text_3', 'text_4', 'text_5'];
+        $headers = ['no', 'id_pembayaran', 'nama_siswa', 'unit', 'kelas', 'no_wa', 'text_1', 'text_2', 'text_3', 'text_4', 'text_5'];
         $sampleRows = [
             [
                 1,
                 '20260001',
+                'Ahmad Fauzan',
+                'SD',
+                '3 Abdurrahman',
                 '081234567890',
-                'Nama Siswa: Ahmad Fauzan (Kelas 3 Abdurrahman)',
                 'Tagihan SPP Desember 2026: Rp 450.000',
                 'Uang Makan / Katering: Rp 150.000',
                 'Total Tagihan: Rp 600.000 (Jatuh Tempo 10 Des 2026)',
                 'Transfer BSI VA: 7123456789 a.n. Yayasan Bina Insan Palu',
+                '',
             ],
             [
                 2,
                 '20260002',
+                'Aisyah Putri',
+                'SMP',
+                '7A',
                 '',
-                'Nama Siswa: Aisyah Putri (Kelas 2 Thalhah)',
                 'Tagihan SPP Desember 2026: Rp 450.000',
                 'Tunggakan Bulan Lalu: Rp 0',
                 'Total Tagihan: Rp 450.000 (Jatuh Tempo 10 Des 2026)',
                 'Catatan: Kolom no_wa boleh dikosongkan bila id_pembayaran sudah ada di Master Kontak Keuangan',
+                '',
             ],
         ];
         ExcelHelper::exportExcel('format_broadcast_tagihan_siswa.xlsx', $headers, $sampleRows, 'Broadcast Tagihan');

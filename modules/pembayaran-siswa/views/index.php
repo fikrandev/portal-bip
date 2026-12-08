@@ -299,7 +299,7 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                         <div>
                             <h2 class="text-sm font-extrabold text-slate-900">1. Import Excel Tagihan</h2>
                             <p class="text-[11px] text-slate-500 mt-0.5">
-                                Format kolom: <code>no</code>, <code>id_pembayaran</code>, <code>text_1</code> s/d <code>text_5</code> (<code>no_wa</code> opsional bila sudah di Master Keuangan).
+                                Format kolom: <code>no</code>, <code>id_pembayaran</code>, <code>nama_siswa</code>, <code>unit</code>, <code>kelas</code>, <code>no_wa</code>, <code>text_1</code> s/d <code>text_5</code> (<code>no_wa</code> opsional bila sudah di Master Keuangan).
                             </p>
                         </div>
                     </div>
@@ -378,7 +378,7 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                         <div class="w-16 h-16 mx-auto rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center text-3xl">📑</div>
                         <h3 class="text-base font-extrabold text-slate-800">Import Excel untuk Memulai Broadcast Tagihan</h3>
                         <p class="text-xs text-slate-500 max-w-md mx-auto">
-                            Download format Excel di panel kiri (<code>no</code>, <code>id_pembayaran</code>, <code>text_1</code> s/d <code>text_5</code>), isi data tagihan dari Keuangan, lalu upload untuk mengatur template &amp; memilih text mana saja yang ingin ditampilkan.
+                            Download format Excel di panel kiri (<code>no</code>, <code>id_pembayaran</code>, <code>nama_siswa</code>, <code>unit</code>, <code>kelas</code>, <code>no_wa</code>, <code>text_1</code> s/d <code>text_5</code>), isi data tagihan dari Keuangan, lalu upload untuk mengatur template &amp; memilih text mana saja yang ingin ditampilkan.
                         </p>
                     </div>
                 <?php else:
