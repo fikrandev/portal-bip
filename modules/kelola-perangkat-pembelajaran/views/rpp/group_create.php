@@ -49,7 +49,8 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                 <div class="sm:col-span-2">
                     <label class="block text-xs font-semibold text-slate-700 mb-1">Judul Folder / Grup RPP <span class="text-rose-500">*</span></label>
-                    <input type="text" name="judul" id="judul_grup" required value="<?= old('judul', "RPP & Modul Ajar (JSIT) {$selectedUnit} TP 2026/2027") ?>" placeholder="Contoh: RPP & Modul Ajar (JSIT) SD TP 2026/2027" class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-primary-500 focus:outline-none bg-slate-50/50">
+                    <input type="text" name="judul" id="judul_grup" required value="<?= e(old('judul', '')) ?>" placeholder="Contoh: RPP Pekan 1 — Unit <?= e($selectedUnit) ?> TP 2026/2027" class="w-full px-4 py-2.5 rounded-2xl border border-slate-200 text-xs font-medium focus:ring-2 focus:ring-primary-500 focus:outline-none bg-slate-50/50">
+                    <p class="text-[11px] text-slate-400 mt-1">Setiap folder baru terpisah (tidak menimpa/mengedit RPP pekan sebelumnya). Contoh: <em>RPP Pekan 1</em>, <em>RPP Pekan 2</em>, dst.</p>
                 </div>
 
                 <div>
@@ -122,9 +123,26 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
                     </div>
 
                     <div class="space-y-2.5" id="cpatpContainer">
+                        <!-- Opsi Default: Folder Kosong untuk RPP Pekanan -->
+                        <label class="relative flex items-start gap-3.5 p-4 rounded-2xl border-2 border-primary-300 bg-primary-50/40 hover:border-primary-500 cursor-pointer transition-all">
+                            <input type="radio" name="cpatp_group_id" value="" checked onchange="toggleAutoGenBox()"
+                                   class="mt-1 border-slate-300 text-primary-600 focus:ring-primary-500 h-4 w-4">
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="text-xs font-extrabold text-primary-900">📂 Folder Kosong / Pengumpulan RPP Pekanan (Disarankan)</span>
+                                    <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                        Mandiri Tiap Pekan
+                                    </span>
+                                </div>
+                                <p class="text-[11px] text-slate-600 mt-1">
+                                    Membuat folder RPP baru yang bersih &amp; terpisah dari pekan sebelumnya. Guru langsung klik <strong>+ Tambah RPP Baru</strong> di dalam folder ini.
+                                </p>
+                            </div>
+                        </label>
+
                         <?php if (empty($cpatp_groups)): ?>
-                            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
-                                ⚠️ Belum ada data Grup CP & ATP di sistem. Anda tetap dapat membuat folder RPP dan menambahkan dokumen RPP secara manual.
+                            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs">
+                                ℹ️ Belum ada data Grup CP &amp; ATP di sistem. Folder akan dibuat sebagai folder RPP mandiri.
                             </div>
                         <?php else: ?>
                             <?php foreach ($cpatp_groups as $cg): ?>
@@ -132,11 +150,11 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
                                        data-unit="<?= e($cg['unit']) ?>"
                                        data-ta="<?= (int)$cg['tahun_akademik_id'] ?>"
                                        data-semester="<?= e($cg['semester']) ?>">
-                                    <input type="radio" name="cpatp_group_id" value="<?= $cg['id'] ?>" 
+                                    <input type="radio" name="cpatp_group_id" value="<?= $cg['id'] ?>" onchange="toggleAutoGenBox()"
                                            class="mt-1 border-slate-300 text-primary-600 focus:ring-primary-500 h-4 w-4">
                                     <div class="flex-1 min-w-0">
                                         <div class="flex items-center gap-2 flex-wrap">
-                                            <span class="text-xs font-bold text-slate-800"><?= e($cg['judul']) ?></span>
+                                            <span class="text-xs font-bold text-slate-800">🔗 <?= e($cg['judul']) ?></span>
                                             <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold <?= ($cg['semester'] === 'Ganjil') ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-primary-100 text-primary-800 border border-primary-300' ?>">
                                                 Semester <?= e($cg['semester']) ?>
                                             </span>
@@ -153,6 +171,16 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
                                 </label>
                             <?php endforeach; ?>
                         <?php endif; ?>
+                    </div>
+
+                    <div id="autoGenerateRppBox" class="hidden p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200">
+                        <label class="flex items-start gap-2.5 cursor-pointer">
+                            <input type="checkbox" name="auto_generate_rpp" value="1" class="mt-0.5 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500">
+                            <span class="text-xs text-indigo-950 leading-snug">
+                                <strong>Langsung auto-generate dokumen RPP dari Grup CP &amp; ATP terpilih</strong><br>
+                                <span class="text-[11px] text-indigo-700">Biarkan tidak dicentang jika ingin folder tetap kosong agar guru membuat RPP baru sendiri (tautan CP &amp; ATP tetap tersimpan sebagai referensi).</span>
+                            </span>
+                        </label>
                     </div>
 
                     <div class="p-3.5 rounded-2xl bg-primary-50/80 border border-primary-200 flex items-start gap-3 text-xs text-primary-950">
@@ -197,10 +225,23 @@ function onUnitChanged(unit, element) {
     const taText = taSelect ? taSelect.options[taSelect.selectedIndex]?.text || '2026/2027' : '2026/2027';
     const judulInput = document.getElementById('judul_grup');
     if (judulInput) {
-        judulInput.value = 'RPP & Modul Ajar (JSIT) ' + unit + ' TP ' + taText;
+        judulInput.placeholder = 'Contoh: RPP Pekan 1 — Unit ' + unit + ' TP ' + taText;
     }
 
     filterCpatpOptions();
+}
+
+function toggleAutoGenBox() {
+    const checked = document.querySelector('input[name="cpatp_group_id"]:checked');
+    const box = document.getElementById('autoGenerateRppBox');
+    if (!box) return;
+    if (checked && checked.value) {
+        box.classList.remove('hidden');
+    } else {
+        box.classList.add('hidden');
+        const cb = box.querySelector('input[name="auto_generate_rpp"]');
+        if (cb) cb.checked = false;
+    }
 }
 
 function filterCpatpOptions() {
@@ -210,8 +251,6 @@ function filterCpatpOptions() {
     const semester = document.getElementById('semester_select')?.value;
 
     const items = document.querySelectorAll('.cpatp-opt');
-    let firstVisibleRadio = null;
-
     items.forEach(item => {
         const itemUnit = item.getAttribute('data-unit');
         const itemTa = item.getAttribute('data-ta');
@@ -222,20 +261,18 @@ function filterCpatpOptions() {
 
         if (matchUnit && matchTa && matchSmt) {
             item.style.display = 'flex';
-            const rb = item.querySelector('input[type="radio"]');
-            if (!firstVisibleRadio && rb) {
-                firstVisibleRadio = rb;
-            }
         } else {
             item.style.display = 'none';
             const rb = item.querySelector('input[type="radio"]');
-            if (rb && rb.checked) rb.checked = false;
+            if (rb && rb.checked) {
+                rb.checked = false;
+                const emptyRadio = document.querySelector('input[name="cpatp_group_id"][value=""]');
+                if (emptyRadio) emptyRadio.checked = true;
+            }
         }
     });
 
-    if (firstVisibleRadio && !document.querySelector('input[name="cpatp_group_id"]:checked')) {
-        firstVisibleRadio.checked = true;
-    }
+    toggleAutoGenBox();
 }
 
 document.addEventListener('DOMContentLoaded', function() {

@@ -3130,8 +3130,16 @@ class PerangkatController
             SELECT p.*, ta.nama_tahun,
                    (SELECT COUNT(*) FROM perangkat_pembelajaran doc 
                     WHERE doc.tipe = 'rpp' 
-                      AND (doc.konten_json LIKE CONCAT('%\"rpp_group_id\":', p.id, '%') 
-                           OR (doc.unit = p.unit AND doc.tahun_akademik_id = p.tahun_akademik_id AND doc.semester = p.semester))
+                      AND (
+                          doc.konten_json LIKE CONCAT('%\"rpp_group_id\":', p.id, ',%')
+                          OR doc.konten_json LIKE CONCAT('%\"rpp_group_id\":', p.id, '}%')
+                          OR doc.konten_json LIKE CONCAT('%\"rpp_group_id\":\"', p.id, '\"%')
+                          OR (
+                              (doc.konten_json IS NULL OR doc.konten_json NOT LIKE '%\"rpp_group_id\":%' OR doc.konten_json LIKE '%\"rpp_group_id\":null%' OR doc.konten_json LIKE '%\"rpp_group_id\":0,%' OR doc.konten_json LIKE '%\"rpp_group_id\":0}%')
+                              AND doc.unit = p.unit AND doc.tahun_akademik_id = p.tahun_akademik_id AND doc.semester = p.semester
+                              AND p.id = (SELECT MIN(g0.id) FROM perangkat_pembelajaran g0 WHERE g0.tipe = 'rpp_group' AND g0.unit = p.unit AND g0.tahun_akademik_id = p.tahun_akademik_id AND g0.semester = p.semester)
+                          )
+                      )
                       {$docPersonalCond}
                    ) as doc_count
             FROM perangkat_pembelajaran p
@@ -3250,16 +3258,56 @@ class PerangkatController
         $rppGroupId = PerangkatModel::create($groupData);
 
         $generatedCount = 0;
-        if ($cpatpGroupId) {
+        $shouldAutoGenerate = !empty($_POST['auto_generate_rpp']);
+        if ($cpatpGroupId && $shouldAutoGenerate) {
             $generatedCount = self::executeGenerateRppFromCpatp($rppGroupId, $cpatpGroupId);
         }
 
-        $msg = "Folder Grup RPP berhasil dibuat.";
+        $msg = "Folder Grup RPP baru berhasil dibuat.";
         if ($generatedCount > 0) {
             $msg .= " Berhasil menyusun {$generatedCount} dokumen RPP JSIT dari Grup CP & ATP.";
         }
 
         Response::withSuccess(url("kelola-perangkat-pembelajaran/rpp/group/{$rppGroupId}"), $msg);
+    }
+
+    /**
+     * Kondisi SQL isolasi dokumen RPP per Folder Grup (mendukung banyak folder pekanan di Unit+TA+Semester yang sama)
+     */
+    private static function buildRppFolderMatchSql(string $alias, array $group, array &$params, bool $includeLegacyIfOldest = true): string
+    {
+        $id = (int)($group['id'] ?? 0);
+        $col   = $alias !== '' ? "{$alias}.konten_json" : 'konten_json';
+        $uCol  = $alias !== '' ? "{$alias}.unit" : 'unit';
+        $taCol = $alias !== '' ? "{$alias}.tahun_akademik_id" : 'tahun_akademik_id';
+        $sCol  = $alias !== '' ? "{$alias}.semester" : 'semester';
+
+        $exactCond = "({$col} LIKE ? OR {$col} LIKE ? OR {$col} LIKE ?)";
+        $params[] = '%"rpp_group_id":' . $id . ',%';
+        $params[] = '%"rpp_group_id":' . $id . '}%';
+        $params[] = '%"rpp_group_id":"' . $id . '"%';
+
+        if (!$includeLegacyIfOldest) {
+            return $exactCond;
+        }
+
+        $db = Database::getInstance();
+        $oldest = $db->find("
+            SELECT MIN(id) AS min_id FROM perangkat_pembelajaran
+            WHERE tipe = 'rpp_group' AND unit = ? AND tahun_akademik_id = ? AND semester = ?
+        ", [$group['unit'] ?? '', (int)($group['tahun_akademik_id'] ?? 0), $group['semester'] ?? 'Ganjil']);
+        $isOldest = ($oldest && (int)($oldest['min_id'] ?? 0) === $id);
+
+        if (!$isOldest) {
+            return $exactCond;
+        }
+
+        $legacyCond = "(({$col} IS NULL OR {$col} NOT LIKE '%\"rpp_group_id\":%' OR {$col} LIKE '%\"rpp_group_id\":null%' OR {$col} LIKE '%\"rpp_group_id\":0,%' OR {$col} LIKE '%\"rpp_group_id\":0}%') AND {$uCol} = ? AND {$taCol} = ? AND {$sCol} = ?)";
+        $params[] = $group['unit'] ?? '';
+        $params[] = (int)($group['tahun_akademik_id'] ?? 0);
+        $params[] = $group['semester'] ?? 'Ganjil';
+
+        return "({$exactCond} OR {$legacyCond})";
     }
 
     public static function deleteRppGroup(int $id): void
@@ -3276,11 +3324,13 @@ class PerangkatController
         }
 
         $db = Database::getInstance();
+        $delParams = [];
+        $delCond = self::buildRppFolderMatchSql('', $group, $delParams, false);
         $db->query("
             DELETE FROM perangkat_pembelajaran 
             WHERE tipe = 'rpp' 
-              AND (konten_json LIKE ? OR (unit = ? AND tahun_akademik_id = ? AND semester = ?))
-        ", ['%"rpp_group_id":' . $id . '%', $group['unit'], $group['tahun_akademik_id'], $group['semester']]);
+              AND {$delCond}
+        ", $delParams);
 
         PerangkatModel::delete($id);
         Response::withSuccess(url('kelola-perangkat-pembelajaran/rpp'), 'Folder Grup RPP beserta seluruh dokumen di dalamnya berhasil dihapus.');
@@ -3302,7 +3352,8 @@ class PerangkatController
         }
 
         $db = Database::getInstance();
-        $rppParams = ['%"rpp_group_id":' . $id . '%', $group['unit'], $group['tahun_akademik_id'], $group['semester']];
+        $rppParams = [];
+        $folderCond = self::buildRppFolderMatchSql('p', $group, $rppParams, true);
         $rppPersonalCond = (class_exists('Auth') && Auth::isPersonalScope())
             ? ' AND (' . Auth::personalPerangkatSqlCondition('p', $rppParams) . ')'
             : '';
@@ -3311,7 +3362,7 @@ class PerangkatController
             FROM perangkat_pembelajaran p
             LEFT JOIN tahun_akademik ta ON ta.id = p.tahun_akademik_id
             WHERE p.tipe = 'rpp' 
-              AND (p.konten_json LIKE ? OR (p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?))
+              AND {$folderCond}
               {$rppPersonalCond}
             ORDER BY p.guru_nama ASC, p.mata_pelajaran ASC, p.id ASC
         ", $rppParams);
@@ -3439,9 +3490,21 @@ class PerangkatController
                 $topikJudul = !empty($elemen) ? "[{$elemen}] " . (mb_substr($tpText, 0, 60)) : (mb_substr($tpText, 0, 60) ?: "Modul Ajar Pembelajaran " . ($idx + 1));
                 $judulDoc = "RPP {$doc['mata_pelajaran']} {$doc['tingkat_kelas']} - {$topikJudul}";
 
+                $existParams = [];
+                $existFolderCond = self::buildRppFolderMatchSql('', $rppGroup, $existParams, false);
+                $existParams = array_merge($existParams, [
+                    $doc['unit'],
+                    $doc['tahun_akademik_id'],
+                    $doc['semester'],
+                    $doc['guru_id'],
+                    $doc['mata_pelajaran'],
+                    $doc['tingkat_kelas'],
+                    $judulDoc
+                ]);
                 $existing = $db->find("
                     SELECT id FROM perangkat_pembelajaran 
                     WHERE tipe = 'rpp' 
+                      AND {$existFolderCond}
                       AND unit = ? 
                       AND tahun_akademik_id = ? 
                       AND semester = ? 
@@ -3450,7 +3513,7 @@ class PerangkatController
                       AND tingkat_kelas = ?
                       AND judul = ?
                     LIMIT 1
-                ", [$doc['unit'], $doc['tahun_akademik_id'], $doc['semester'], $doc['guru_id'], $doc['mata_pelajaran'], $doc['tingkat_kelas'], $judulDoc]);
+                ", $existParams);
 
                 $rppKonten = [
                     'rpp_group_id' => $rppGroupId,
@@ -4000,7 +4063,8 @@ class PerangkatController
         }
 
         $db = Database::getInstance();
-        $csRppParams = ['%"rpp_group_id":' . $id . '%', $group['unit'], $group['tahun_akademik_id'], $group['semester']];
+        $csRppParams = [];
+        $csFolderCond = self::buildRppFolderMatchSql('p', $group, $csRppParams, true);
         $csRppPersonalCond = (class_exists('Auth') && Auth::isPersonalScope())
             ? ' AND (' . Auth::personalPerangkatSqlCondition('p', $csRppParams) . ')'
             : '';
@@ -4011,7 +4075,7 @@ class PerangkatController
             LEFT JOIN users u ON p.approved_by = u.id
             WHERE p.tipe = 'rpp' 
               AND p.status = 'disetujui'
-              AND (p.konten_json LIKE ? OR (p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?))
+              AND {$csFolderCond}
               {$csRppPersonalCond}
             ORDER BY p.guru_nama ASC, p.mata_pelajaran ASC, p.id ASC
         ", $csRppParams);
