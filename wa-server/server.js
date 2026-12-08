@@ -15,16 +15,61 @@ const https = require('https');
 const { execFile } = require('child_process');
 const QRCode = require('qrcode');
 const pino = require('pino');
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestBaileysVersion,
-    fetchLatestWaWebVersion,
-    makeCacheableSignalKeyStore,
-    jidNormalizedUser,
-    Browsers
-} = require('@whiskeysockets/baileys');
+const { pathToFileURL } = require('url');
+
+// Baileys v7+ menggunakan ESM-only; muat secara dinamis (kompatibel penuh dengan v7.1.1+ maupun v6.x)
+let makeWASocket;
+let useMultiFileAuthState;
+let DisconnectReason;
+let fetchLatestBaileysVersion;
+let fetchLatestWaWebVersion;
+let makeCacheableSignalKeyStore;
+let jidNormalizedUser;
+let Browsers;
+let BufferJSON;
+let loadedBaileysVersion = 'unknown';
+
+async function loadBaileys() {
+    if (makeWASocket) return;
+    let mod = null;
+    const pkgPath = path.join(__dirname, 'node_modules', '@whiskeysockets', 'baileys', 'package.json');
+    if (fs.existsSync(pkgPath)) {
+        try {
+            loadedBaileysVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || 'unknown';
+        } catch (e) {}
+    }
+
+    const localEntry = path.join(__dirname, 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'index.js');
+    if (fs.existsSync(localEntry)) {
+        try {
+            mod = await import(pathToFileURL(localEntry).href);
+        } catch (e) {}
+    }
+    if (!mod) {
+        try {
+            mod = await import('@whiskeysockets/baileys');
+        } catch (e) {
+            mod = require('@whiskeysockets/baileys');
+        }
+    }
+
+    const root = (mod && mod.default && typeof mod.default === 'object' && typeof mod.default.makeWASocket === 'function')
+        ? mod.default
+        : mod;
+    makeWASocket = root.makeWASocket || (typeof mod.default === 'function' ? mod.default : mod.default?.default);
+    useMultiFileAuthState = root.useMultiFileAuthState || mod.useMultiFileAuthState;
+    DisconnectReason = root.DisconnectReason || mod.DisconnectReason;
+    fetchLatestBaileysVersion = root.fetchLatestBaileysVersion || mod.fetchLatestBaileysVersion;
+    fetchLatestWaWebVersion = root.fetchLatestWaWebVersion || mod.fetchLatestWaWebVersion;
+    makeCacheableSignalKeyStore = root.makeCacheableSignalKeyStore || mod.makeCacheableSignalKeyStore;
+    jidNormalizedUser = root.jidNormalizedUser || mod.jidNormalizedUser;
+    Browsers = root.Browsers || mod.Browsers;
+    BufferJSON = root.BufferJSON || mod.BufferJSON;
+
+    if (typeof makeWASocket !== 'function') {
+        throw new Error('Gagal memuat makeWASocket dari @whiskeysockets/baileys');
+    }
+}
 
 const app = express();
 const PORT = process.env.PORT || 8001;
@@ -88,7 +133,7 @@ function loadSentMessageStore() {
     try {
         if (!fs.existsSync(SENT_CACHE_PATH)) return;
         const raw = fs.readFileSync(SENT_CACHE_PATH, 'utf8');
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw, BufferJSON && BufferJSON.reviver ? BufferJSON.reviver : undefined);
         if (!Array.isArray(parsed)) return;
         const cutoff = Date.now() - SENT_STORE_TTL_MS;
         for (const entry of parsed) {
@@ -121,7 +166,8 @@ function scheduleSaveSentMessageStore() {
                 }
             }
             const tmpPath = `${SENT_CACHE_PATH}.tmp`;
-            fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
+            const jsonText = JSON.stringify(out, BufferJSON && BufferJSON.replacer ? BufferJSON.replacer : undefined);
+            fs.writeFileSync(tmpPath, jsonText, 'utf8');
             fs.renameSync(tmpPath, SENT_CACHE_PATH);
         } catch (e) {
             console.warn('[WA Gateway eportal] Gagal menyimpan sent_messages_cache:', e.message);
@@ -158,7 +204,7 @@ function clearSentMessageStore() {
     } catch (e) {}
 }
 
-loadSentMessageStore();
+// loadSentMessageStore() dipanggil di bootstrap() setelah loadBaileys() memuat BufferJSON
 
 // Built-in Reminder Scheduler State
 const lastTriggeredSlots = new Set();
@@ -422,7 +468,6 @@ async function connectToWhatsApp() {
         const currentSock = makeWASocket({
             version,
             logger,
-            printQRInTerminal: true, // Tampilkan juga di console terminal jika dibuka manual
             auth: {
                 creds: state.creds,
                 keys: cachedKeys
@@ -1283,13 +1328,22 @@ app.get('/api/scheduler-status', (req, res) => {
 
 // Jalankan HTTP Server (default bind 127.0.0.1 agar tidak terekspos langsung ke internet publik)
 const BIND_HOST = process.env.HOST || '127.0.0.1';
-app.listen(PORT, BIND_HOST, () => {
-    console.log(`========================================================`);
-    console.log(` [WA Gateway eportal] Server REST API Berjalan`);
-    console.log(` Port: ${PORT}`);
-    console.log(` URL : http://127.0.0.1:${PORT}`);
-    console.log(`========================================================`);
-    connectToWhatsApp();
-    startConnectionWatchdog();
-    startReminderScheduler();
+async function bootstrap() {
+    await loadBaileys();
+    loadSentMessageStore();
+    app.listen(PORT, BIND_HOST, () => {
+        console.log(`========================================================`);
+        console.log(` [WA Gateway eportal] Server REST API Berjalan`);
+        console.log(` Port: ${PORT} | Node ${process.version} | Baileys ${loadedBaileysVersion}`);
+        console.log(` URL : http://127.0.0.1:${PORT}`);
+        console.log(`========================================================`);
+        connectToWhatsApp();
+        startConnectionWatchdog();
+        startReminderScheduler();
+    });
+}
+
+bootstrap().catch((err) => {
+    console.error('[WA Gateway eportal] Fatal startup error:', err);
+    process.exit(1);
 });

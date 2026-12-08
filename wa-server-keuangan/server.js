@@ -17,16 +17,69 @@ const express = require('express');
 const cors = require('cors');
 const QRCode = require('qrcode');
 const pino = require('pino');
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    DisconnectReason,
-    fetchLatestBaileysVersion,
-    fetchLatestWaWebVersion,
-    makeCacheableSignalKeyStore,
-    jidNormalizedUser,
-    Browsers
-} = require('@whiskeysockets/baileys');
+const { pathToFileURL } = require('url');
+
+// Baileys v7+ menggunakan ESM-only; muat secara dinamis (kompatibel penuh dengan v7.1.1+ maupun v6.x)
+let makeWASocket;
+let useMultiFileAuthState;
+let DisconnectReason;
+let fetchLatestBaileysVersion;
+let fetchLatestWaWebVersion;
+let makeCacheableSignalKeyStore;
+let jidNormalizedUser;
+let Browsers;
+let BufferJSON;
+let loadedBaileysVersion = 'unknown';
+
+async function loadBaileys() {
+    if (makeWASocket) return;
+    let mod = null;
+    const localPkg = path.join(__dirname, 'node_modules', '@whiskeysockets', 'baileys', 'package.json');
+    const sharedPkg = path.resolve(__dirname, '..', 'wa-server', 'node_modules', '@whiskeysockets', 'baileys', 'package.json');
+    const pkgPath = fs.existsSync(localPkg) ? localPkg : (fs.existsSync(sharedPkg) ? sharedPkg : null);
+    if (pkgPath) {
+        try {
+            loadedBaileysVersion = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || 'unknown';
+        } catch (e) {}
+    }
+
+    const candidates = [
+        path.join(__dirname, 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'index.js'),
+        path.resolve(__dirname, '..', 'wa-server', 'node_modules', '@whiskeysockets', 'baileys', 'lib', 'index.js'),
+    ];
+    for (const entry of candidates) {
+        if (fs.existsSync(entry)) {
+            try {
+                mod = await import(pathToFileURL(entry).href);
+                break;
+            } catch (e) {}
+        }
+    }
+    if (!mod) {
+        try {
+            mod = await import('@whiskeysockets/baileys');
+        } catch (e) {
+            mod = require('@whiskeysockets/baileys');
+        }
+    }
+
+    const root = (mod && mod.default && typeof mod.default === 'object' && typeof mod.default.makeWASocket === 'function')
+        ? mod.default
+        : mod;
+    makeWASocket = root.makeWASocket || (typeof mod.default === 'function' ? mod.default : mod.default?.default);
+    useMultiFileAuthState = root.useMultiFileAuthState || mod.useMultiFileAuthState;
+    DisconnectReason = root.DisconnectReason || mod.DisconnectReason;
+    fetchLatestBaileysVersion = root.fetchLatestBaileysVersion || mod.fetchLatestBaileysVersion;
+    fetchLatestWaWebVersion = root.fetchLatestWaWebVersion || mod.fetchLatestWaWebVersion;
+    makeCacheableSignalKeyStore = root.makeCacheableSignalKeyStore || mod.makeCacheableSignalKeyStore;
+    jidNormalizedUser = root.jidNormalizedUser || mod.jidNormalizedUser;
+    Browsers = root.Browsers || mod.Browsers;
+    BufferJSON = root.BufferJSON || mod.BufferJSON;
+
+    if (typeof makeWASocket !== 'function') {
+        throw new Error('Gagal memuat makeWASocket dari @whiskeysockets/baileys');
+    }
+}
 
 const app = express();
 const PORT = Number(process.env.PORT || 8002);
@@ -79,7 +132,10 @@ function normalizeJidSafe(jid) {
 function loadSentMessageStore() {
     try {
         if (!fs.existsSync(SENT_CACHE_PATH)) return;
-        const parsed = JSON.parse(fs.readFileSync(SENT_CACHE_PATH, 'utf8'));
+        const parsed = JSON.parse(
+            fs.readFileSync(SENT_CACHE_PATH, 'utf8'),
+            BufferJSON && BufferJSON.reviver ? BufferJSON.reviver : undefined
+        );
         if (!Array.isArray(parsed)) return;
         const cutoff = Date.now() - SENT_STORE_TTL_MS;
         for (const entry of parsed) {
@@ -107,7 +163,8 @@ function scheduleSaveSentMessageStore() {
                 }
             }
             const tmpPath = `${SENT_CACHE_PATH}.tmp`;
-            fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
+            const jsonText = JSON.stringify(out, BufferJSON && BufferJSON.replacer ? BufferJSON.replacer : undefined);
+            fs.writeFileSync(tmpPath, jsonText, 'utf8');
             fs.renameSync(tmpPath, SENT_CACHE_PATH);
         } catch (e) {}
     }, 1500);
@@ -136,7 +193,7 @@ function clearSentMessageStore() {
     try { if (fs.existsSync(SENT_CACHE_PATH)) fs.unlinkSync(SENT_CACHE_PATH); } catch (e) {}
 }
 
-loadSentMessageStore();
+// loadSentMessageStore() dipanggil di bootstrap() setelah loadBaileys() memuat BufferJSON
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -402,7 +459,6 @@ async function connectToWhatsApp() {
         const currentSock = makeWASocket({
             version,
             logger,
-            printQRInTerminal: true,
             auth: { creds: state.creds, keys: cachedKeys },
             browser: browserTuple,
             msgRetryCounterCache,
@@ -717,9 +773,9 @@ app.post('/api/send', async (req, res) => {
             }
         }
         const friendlyMsg = isBadReq
-            ? `bad-request (WhatsApp menolak stanza pengiriman). Pastikan nomor tujuan aktif di WA, jalankan 'npm install' untuk memperbarui Baileys ke v6.7.24+ & restart PM2, atau klik Putuskan Koneksi lalu Scan QR ulang.`
+            ? `bad-request [Baileys ${loadedBaileysVersion}] (WhatsApp menolak stanza pengiriman). Pastikan Baileys sudah v7.1.1+ ('npm install'), lalu klik Putuskan Koneksi & Scan QR ulang.`
             : errMsg;
-        return res.status(500).json({ success: false, message: friendlyMsg, raw_error: errMsg });
+        return res.status(500).json({ success: false, message: friendlyMsg, raw_error: errMsg, baileys_version: loadedBaileysVersion });
     }
 });
 
@@ -750,7 +806,16 @@ app.post('/api/logout', async (req, res) => {
     return res.json({ success: true, message: 'Sesi WhatsApp Keuangan diputuskan. QR Code baru sedang disiapkan.' });
 });
 
-app.listen(PORT, '127.0.0.1', () => {
-    console.log(`[${SERVER_NAME}] Listening on http://127.0.0.1:${PORT}`);
-    connectToWhatsApp();
+async function bootstrap() {
+    await loadBaileys();
+    loadSentMessageStore();
+    app.listen(PORT, '127.0.0.1', () => {
+        console.log(`[${SERVER_NAME}] Listening on http://127.0.0.1:${PORT} (Node ${process.version}, Baileys ${loadedBaileysVersion})`);
+        connectToWhatsApp();
+    });
+}
+
+bootstrap().catch((err) => {
+    console.error(`[${SERVER_NAME}] Fatal startup error:`, err);
+    process.exit(1);
 });
