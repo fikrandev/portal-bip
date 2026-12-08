@@ -71,13 +71,19 @@ class BukuNilaiController
 
         $filterUnit = isset($_GET['unit']) && $_GET['unit'] !== '' ? trim((string)$_GET['unit']) : '';
 
-        // Ambil Tab Kelas yang diampu
-        $kelasTabs = BukuNilaiModel::getKelasDiampuTabs(
-            $filterGuruId > 0 ? $filterGuruId : null,
-            $filterTa > 0 ? $filterTa : null,
-            $filterSemester,
-            $filterUnit
-        );
+        // Ambil Tab Kelas yang diampu (untuk akun personal, kunci ketat ke guru login; bila belum terhubung pegawai, jangan tampilkan kelas guru lain)
+        $loggedUserId = class_exists('Auth') ? (int)(Auth::id() ?? 0) : 0;
+        if ($isPersonal && $filterGuruId <= 0) {
+            $kelasTabs = [];
+        } else {
+            $kelasTabs = BukuNilaiModel::getKelasDiampuTabs(
+                $filterGuruId > 0 ? $filterGuruId : null,
+                $filterTa > 0 ? $filterTa : null,
+                $filterSemester,
+                $filterUnit,
+                $isPersonal ? ($loggedUserId > 0 ? $loggedUserId : null) : null
+            );
+        }
 
         // Tentukan Tab Kelas aktif & Mapel aktif
         $reqKelasNorm = BukuNilaiModel::normalizeKelasName($_GET['kelas'] ?? '');
@@ -131,7 +137,9 @@ class BukuNilaiController
                 $filterTa > 0 ? $filterTa : null,
                 $filterSemester,
                 $effectiveGuruId,
-                $activeTab['unit']
+                $activeTab['unit'],
+                $isPersonal,
+                $isPersonal && $loggedUserId > 0 ? $loggedUserId : null
             );
             $siswaList = BukuNilaiModel::getSiswaByKelas($activeTab['nama_kelas'], $activeTab['unit']);
             $savedData = BukuNilaiModel::getSavedGradesData(
@@ -249,7 +257,15 @@ class BukuNilaiController
 
         try {
             $userId = class_exists('Auth') ? (int)(Auth::id() ?? 0) : null;
-            $res = BukuNilaiModel::saveNilaiBatch($_POST, $userId ?: null);
+            $postData = $_POST;
+            if (class_exists('Auth') && Auth::isPersonalScope()) {
+                $loggedGuru = PerangkatModel::getLoggedInGuru();
+                $ownGuruId = (int)(Auth::personalPegawaiId() ?: ($loggedGuru['id'] ?? 0));
+                if ($ownGuruId > 0) {
+                    $postData['guru_id'] = $ownGuruId;
+                }
+            }
+            $res = BukuNilaiModel::saveNilaiBatch($postData, $userId ?: null);
             Response::withSuccess(
                 $redirect,
                 "Buku Nilai kelas {$kelas} ({$mapel}) berhasil disimpan ({$res['saved_scores']} nilai TP tercatat, KKTP/KKM: {$res['kkm']})."

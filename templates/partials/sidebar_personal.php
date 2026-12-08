@@ -61,6 +61,7 @@ if (!function_exists('getPersonalModuleSubItems')) {
                     ['label' => 'Program Semester (Prosem)', 'url' => url('kelola-perangkat-pembelajaran/prosem'),                'match' => '/kelola-perangkat-pembelajaran/prosem',                'exact' => false, 'perm' => 'perangkat.prosem.view'],
                     ['label' => 'Program Tahunan (Prota)',   'url' => url('kelola-perangkat-pembelajaran/prota'),                 'match' => '/kelola-perangkat-pembelajaran/prota',                 'exact' => false, 'perm' => 'perangkat.prota.view'],
                     ['label' => 'RPP / Modul Ajar',          'url' => url('kelola-perangkat-pembelajaran/rpp'),                   'match' => '/kelola-perangkat-pembelajaran/rpp',                   'exact' => false, 'perm' => 'perangkat.rpp.view'],
+                    ['label' => 'Buku Nilai Per Kelas',      'url' => url('kelola-perangkat-pembelajaran/buku-nilai'),            'match' => '/kelola-perangkat-pembelajaran/buku-nilai',            'exact' => false, 'perm' => 'perangkat.rpp.view'],
                     ['label' => 'Pusat Verifikasi',          'url' => url('kelola-perangkat-pembelajaran/verifikasi'),            'match' => '/kelola-perangkat-pembelajaran/verifikasi',            'exact' => false, 'perm' => 'perangkat.approve'],
                 ];
                 break;

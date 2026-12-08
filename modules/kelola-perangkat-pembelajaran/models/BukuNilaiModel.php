@@ -208,7 +208,7 @@ class BukuNilaiModel
      *
      * @return array<int, array{kelas_norm: string, nama_kelas: string, unit: string, siswa_count: int, mapels: array}>
      */
-    public static function getKelasDiampuTabs(?int $guruId = null, ?int $tahunAkademikId = null, string $semester = '', string $filterUnit = ''): array
+    public static function getKelasDiampuTabs(?int $guruId = null, ?int $tahunAkademikId = null, string $semester = '', string $filterUnit = '', ?int $createdByUserId = null): array
     {
         $entries = []; // [kelas_norm => ['nama_kelas' => ..., 'unit' => ..., 'mapels' => [mapel_norm => [...]]]]
         $normUnitFilter = self::normalizeUnit($filterUnit);
@@ -348,8 +348,14 @@ class BukuNilaiModel
             $where = ["tipe = 'rpp'", "tingkat_kelas IS NOT NULL", "TRIM(tingkat_kelas) != ''", "mata_pelajaran IS NOT NULL", "TRIM(mata_pelajaran) != ''"];
             $params = [];
             if ($guruId !== null && $guruId > 0) {
-                $where[] = "guru_id = ?";
-                $params[] = $guruId;
+                if ($createdByUserId !== null && $createdByUserId > 0) {
+                    $where[] = "(guru_id = ? OR created_by = ?)";
+                    $params[] = $guruId;
+                    $params[] = $createdByUserId;
+                } else {
+                    $where[] = "guru_id = ?";
+                    $params[] = $guruId;
+                }
             } else {
                 $uCond = class_exists('Auth') ? Auth::unitSqlCondition('unit', $params) : '1=1';
                 $where[] = "({$uCond})";
@@ -405,7 +411,9 @@ class BukuNilaiModel
         ?int $tahunAkademikId = null,
         string $semester = '',
         ?int $guruId = null,
-        string $unit = ''
+        string $unit = '',
+        bool $strictOwnRpp = false,
+        ?int $createdByUserId = null
     ): array {
         $kelasNorm = self::normalizeKelasName($namaKelas);
         $mapelNorm = self::normalizeMapel($mataPelajaran);
@@ -426,9 +434,19 @@ class BukuNilaiModel
             $where[] = "semester = ?";
             $params[] = $semester;
         }
+        if ($strictOwnRpp && ($guruId !== null && $guruId > 0)) {
+            if ($createdByUserId !== null && $createdByUserId > 0) {
+                $where[] = "(guru_id = ? OR created_by = ?)";
+                $params[] = $guruId;
+                $params[] = $createdByUserId;
+            } else {
+                $where[] = "guru_id = ?";
+                $params[] = $guruId;
+            }
+        }
 
         $allRpps = self::db()->findAll("
-            SELECT id, judul, mata_pelajaran, unit, tingkat_kelas, fase, semester, guru_id, guru_nama, status, konten_json, created_at
+            SELECT id, judul, mata_pelajaran, unit, tingkat_kelas, fase, semester, guru_id, guru_nama, created_by, status, konten_json, created_at
             FROM `perangkat_pembelajaran`
             WHERE " . implode(' AND ', $where) . "
             ORDER BY id ASC
@@ -450,22 +468,26 @@ class BukuNilaiModel
             $rTingkat = self::extractTingkatAngka($rpp['tingkat_kelas'] ?? '');
             $rUnit = self::normalizeUnit($rpp['unit'] ?? '');
             $rGuruId = !empty($rpp['guru_id']) ? (int)$rpp['guru_id'] : 0;
+            $rCreatedBy = !empty($rpp['created_by']) ? (int)$rpp['created_by'] : 0;
+            $isOwnRpp = ($guruId === null || $guruId <= 0)
+                || ($rGuruId === $guruId)
+                || ($createdByUserId !== null && $createdByUserId > 0 && $rCreatedBy === $createdByUserId);
 
             $isExactKelas = ($rKelasNorm === $kelasNorm)
                 || (strlen($kelasNorm) >= 6 && strlen($rKelasNorm) >= 6 && (str_starts_with($rKelasNorm, $kelasNorm) || str_starts_with($kelasNorm, $rKelasNorm)));
 
-            if ($isExactKelas && ($guruId === null || $guruId <= 0 || $rGuruId === $guruId)) {
+            if ($isExactKelas && $isOwnRpp) {
                 $tierExact[] = $rpp;
                 continue;
             }
 
             $sameGrade = ($tingkatAngka !== null && $rTingkat !== null && $rTingkat === $tingkatAngka);
-            if ($sameGrade && $guruId !== null && $guruId > 0 && $rGuruId === $guruId) {
+            if ($sameGrade && $guruId !== null && $guruId > 0 && $isOwnRpp) {
                 $tierSameGuruGrade[] = $rpp;
                 continue;
             }
 
-            if (($isExactKelas || $sameGrade) && ($unitNorm === '' || $rUnit === '' || $rUnit === $unitNorm)) {
+            if (!$strictOwnRpp && ($isExactKelas || $sameGrade) && ($unitNorm === '' || $rUnit === '' || $rUnit === $unitNorm)) {
                 $tierSameMapelGrade[] = $rpp;
             }
         }
