@@ -616,8 +616,8 @@ class PembayaranSiswaModel
      * Format kolom: no, id_pembayaran, text_1, text_2, text_3, text_4, text_5 (plus opsional no_wa, nama_siswa, kelas)
      */
     /**
-     * Format nominal angka di kolom text_1..text_5 hasil import Excel agar 600000 tampil 600.000
-     * (tidak mengubah tahun 1900-2100, nomor HP, atau nomor rekening/VA panjang >=10 digit).
+     * Format nominal angka di kolom text_1..text_5 hasil import Excel agar 600000 atau 600,000 tampil 600.000
+     * (tidak mengubah tahun 1900-2100, tanggal/nomor surat, nomor HP, atau nomor rekening/VA/NISN/ID).
      */
     public static function formatBroadcastTextCell(string $val): string
     {
@@ -626,26 +626,63 @@ class PembayaranSiswaModel
             return '';
         }
 
-        // 1. Jika isi sel berupa angka murni tanpa pemisah (misal 600000 atau 600000.00 hasil format General Excel)
-        if (preg_match('/^([1-9]\d{3,8})(?:\.(\d+))?$/', $trimmed, $m)) {
-            $intPart = (int)$m[1];
-            $decPart = isset($m[2]) ? rtrim($m[2], '0') : '';
-            // Jangan format angka tahun (1900..2100)
-            if ($decPart === '' && $intPart >= 1900 && $intPart <= 2100) {
+        // 1. Jika isi sel berupa angka murni (termasuk desimal .00 atau notasi ilmiah Excel misal 6E+5)
+        if (preg_match('/^-?(?:[1-9]\d{3,8}(?:\.\d+)?|[1-9](?:\.\d+)?[eE]\+?\d+)$/', $trimmed)) {
+            $num = (float)$trimmed;
+            $absInt = (int)round(abs($num));
+            $hasFrac = abs($num - round($num)) > 0.00001;
+            // Jangan format angka tahun (1900..2100) atau nomor telepon (628...)
+            if (!$hasFrac && $absInt >= 1900 && $absInt <= 2100) {
                 return $trimmed;
             }
-            $formatted = number_format($intPart, 0, ',', '.');
-            return $decPart !== '' ? ($formatted . ',' . substr($decPart, 0, 2)) : $formatted;
+            if ($absInt >= 1000 && $absInt <= 999999999 && !str_starts_with((string)$absInt, '628')) {
+                $formatted = $hasFrac
+                    ? rtrim(rtrim(number_format($num, 2, ',', '.'), '0'), ',')
+                    : number_format(round($num), 0, ',', '.');
+                return $formatted;
+            }
+            return $trimmed;
         }
 
-        // 2. Jika terdapat teks "Rp 600000" / "Rp.600000" tanpa titik ribuan, rapikan menjadi "Rp 600.000"
+        // 2. Ubah format ribuan koma Inggris (misal 600,000 atau 1,250,000 atau Rp 600,000) menjadi titik Indonesia (600.000)
         $trimmed = (string)preg_replace_callback(
-            '/\b(Rp\.?\s*)([1-9]\d{3,8})(?![.,\d])/i',
+            '/(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?(?![\d.,])/',
             static function (array $m): string {
-                return rtrim($m[1]) . ' ' . number_format((int)$m[2], 0, ',', '.');
+                $dots = str_replace(',', '.', $m[1]);
+                $dec = isset($m[2]) ? rtrim($m[2], '0') : '';
+                return $dec !== '' ? ($dots . ',' . $dec) : $dots;
             },
             $trimmed
         );
+
+        // 3. Rapikan "Rp600000" / "Rp. 600000" / "Rp 600000"
+        $trimmed = (string)preg_replace_callback(
+            '/\b(Rp\.?)\s*([1-9]\d{3,8})(?![.,\d])/i',
+            static function (array $m): string {
+                return $m[1] . ' ' . number_format((int)$m[2], 0, ',', '.');
+            },
+            $trimmed
+        );
+
+        // 4. Format angka nominal 4-9 digit di dalam kalimat (misal "SPP: 600000", "Total 1250000", "Tagihan = 450000")
+        //    dengan tetap melindungi tahun, tanggal, nomor surat, nomor HP, ID/NIS/NISN, dan nomor VA/rekening.
+        if (preg_match_all('/(?<![.,\d\/\-])([1-9]\d{3,8})(?![.,\d\/\-])/', $trimmed, $allMatches, PREG_OFFSET_CAPTURE)) {
+            $result = '';
+            $cursor = 0;
+            foreach ($allMatches[1] as [$digits, $offset]) {
+                $result .= substr($trimmed, $cursor, $offset - $cursor);
+                $num = (int)$digits;
+                $before = substr($trimmed, max(0, $offset - 28), min($offset, 28));
+                $isProtectedContext = ($num >= 1900 && $num <= 2100)
+                    || str_starts_with($digits, '628')
+                    || (bool)preg_match('/\b(?:va|virtual\s*account|bsi|bri|bni|bca|mandiri|rek(?:ening)?|nisn?|id(?:\s*pembayaran|\s*bayar|\s*siswa)?|no\.?\s*(?:va|rek|hp|wa|telp|hp|surat|induk)|hp|wa|whatsapp|telp|telepon|kode\s*pos|nip|niy|nik|rt|rw)\b[\s:.\-#=]*$/i', $before);
+
+                $result .= $isProtectedContext ? $digits : number_format($num, 0, ',', '.');
+                $cursor = $offset + strlen($digits);
+            }
+            $result .= substr($trimmed, $cursor);
+            $trimmed = $result;
+        }
 
         return $trimmed;
     }
@@ -851,7 +888,7 @@ class PembayaranSiswaModel
 
         $activeLines = [];
         foreach ($allTextFields as $tf) {
-            $val = trim((string)($item[$tf] ?? ''));
+            $val = self::formatBroadcastTextCell((string)($item[$tf] ?? ''));
             if (isset($activeSet[$tf]) && $val !== '') {
                 $activeLines[] = $val;
             }
@@ -870,7 +907,7 @@ class PembayaranSiswaModel
                 $allEmptyOrDisabled = true;
                 foreach ($matches[1] as $mField) {
                     $fk = strtolower($mField);
-                    $val = isset($activeSet[$fk]) ? trim((string)($item[$fk] ?? '')) : '';
+                    $val = isset($activeSet[$fk]) ? self::formatBroadcastTextCell((string)($item[$fk] ?? '')) : '';
                     if ($val !== '') {
                         $allEmptyOrDisabled = false;
                     }

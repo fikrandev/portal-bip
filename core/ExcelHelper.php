@@ -533,8 +533,8 @@ class ExcelHelper
         $codeClean = trim($formatCode);
         // Ambil bagian format angka positif (sebelum ';' pertama)
         $posSection = explode(';', $codeClean)[0] ?? '';
-        // Deteksi mata uang Rupiah sebelum menghapus bracket/quote
-        $hasRp = (bool)preg_match('/(?:^|[\[\s"\'])Rp\.?(?:[\s"\'\-\]]|$)/i', $posSection);
+        // Deteksi mata uang Rupiah sebelum menghapus bracket/quote (termasuk [$Rp-421], "Rp ", Rp.)
+        $hasRp = (bool)preg_match('/(?:^|[\[\$\s"\'])Rp\.?(?:[\s"\'\-\]]|$)/i', $posSection);
         // Bersihkan tag warna/locale [Red], [$Rp-421] dan literal string "..."
         $stripped = preg_replace('/\[[^\]]*\]/', '', $posSection);
         $stripped = preg_replace('/"[^"]*"/', '', (string)$stripped);
@@ -543,7 +543,7 @@ class ExcelHelper
         // Built-in Excel thousands/currency format IDs: 3,4,5,6,7,8,37,38,39,40,41,42,43,44
         $builtinThousandsIds = [3, 4, 5, 6, 7, 8, 37, 38, 39, 40, 41, 42, 43, 44];
         $hasThousandsGrouping = in_array($numFmtId, $builtinThousandsIds, true)
-            || (bool)preg_match('/[#0],[#0]{2,}/', $stripped);
+            || (bool)preg_match('/[#0]\s*,\s*[#0]{2,}/', $stripped);
 
         if ($hasThousandsGrouping) {
             $roundedInt = round($num);
