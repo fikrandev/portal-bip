@@ -370,7 +370,10 @@ class PembayaranWaService
                     pclose(popen('cd /d "' . $serverDir . '" && start /B node server.js >nul 2>&1', 'r'));
                 }
             } else {
-                pclose(popen('cd "' . $serverDir . '" && (pm2 start ecosystem.config.js || nohup env PORT=8002 node server.js > /dev/null 2>&1 &)', 'r'));
+                // Jalankan detached agar tidak pernah memblokir worker PHP-FPM / memicu 502 Bad Gateway
+                $logFile = BASE_PATH . '/storage/logs/wa-keuangan.log';
+                $cmd = 'cd ' . escapeshellarg($serverDir) . ' && nohup env PORT=' . self::LOCAL_SERVER_PORT . ' node server.js >> ' . escapeshellarg($logFile) . ' 2>&1 < /dev/null &';
+                pclose(popen($cmd, 'r'));
             }
 
             usleep(1600000);
@@ -481,25 +484,54 @@ class PembayaranWaService
                 break;
         }
 
-        $ch = curl_init($targetUrl);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_POSTFIELDS     => $isJson ? json_encode($payload) : $payload,
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => false,
-        ]);
-        $resp = curl_exec($ch);
-        $errNo = curl_errno($ch);
-        $errMsg = curl_error($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        unset($ch);
+        $postBody = $isJson
+            ? json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)
+            : $payload;
+
+        $executeCurl = static function (string $endpoint) use ($headers, $postBody): array {
+            $ch = curl_init($endpoint);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_TIMEOUT        => 30,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_HTTPHEADER     => $headers,
+                CURLOPT_POSTFIELDS     => $postBody,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_SSL_VERIFYHOST => false,
+            ]);
+            $resp = curl_exec($ch);
+            $errNo = curl_errno($ch);
+            $errMsg = curl_error($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            unset($ch);
+            return [$resp, $errNo, $errMsg, $httpCode];
+        };
+
+        [$resp, $errNo, $errMsg, $httpCode] = $executeCurl($targetUrl);
+
+        // Jika mode self_hosted diarahkan ke URL proxy/domain lalu mendapat 502/503/504 atau gagal koneksi,
+        // otomatis fallback langsung ke server lokal http://127.0.0.1:8002/api/send agar lolos dari Bad Gateway proxy
+        $localFallbackUrl = self::LOCAL_SERVER_URL . '/api/send';
+        if (
+            $provider === 'self_hosted' &&
+            strcasecmp($targetUrl, $localFallbackUrl) !== 0 &&
+            ($errNo !== 0 || in_array($httpCode, [502, 503, 504], true))
+        ) {
+            [$fbResp, $fbErrNo, $fbErrMsg, $fbCode] = $executeCurl($localFallbackUrl);
+            if ($fbErrNo === 0 && $fbCode >= 200 && $fbCode < 500) {
+                $resp = $fbResp;
+                $errNo = $fbErrNo;
+                $errMsg = $fbErrMsg;
+                $httpCode = $fbCode;
+            }
+        }
 
         if ($errNo) {
-            return ['success' => false, 'error' => "cURL Error ({$errNo}): {$errMsg}", 'raw' => null];
+            $friendlyErr = ($errNo === 7 || $errNo === 28)
+                ? "Server WA Gateway Keuangan (Port " . self::LOCAL_SERVER_PORT . ") tidak dapat dihubungi ({$errMsg}). Pastikan service wa-server-keuangan berjalan."
+                : "cURL Error ({$errNo}): {$errMsg}";
+            return ['success' => false, 'error' => $friendlyErr, 'raw' => null];
         }
 
         $decoded = json_decode((string)$resp, true);
@@ -512,10 +544,22 @@ class PembayaranWaService
             }
         }
 
+        $errorMsg = null;
+        if (!$ok) {
+            if (is_array($decoded)) {
+                $errorMsg = $decoded['message'] ?? ($decoded['reason'] ?? ("HTTP {$httpCode}"));
+            } elseif (in_array($httpCode, [502, 503, 504], true)) {
+                $errorMsg = "HTTP {$httpCode} Bad Gateway — Server WA Gateway Keuangan (Port " . self::LOCAL_SERVER_PORT . ") belum aktif / sedang restart. Cek tab WA Gateway Keuangan.";
+            } else {
+                $plain = trim(strip_tags((string)$resp));
+                $errorMsg = $plain !== '' ? mb_substr($plain, 0, 220) : "HTTP {$httpCode}";
+            }
+        }
+
         return [
             'success' => $ok,
-            'error'   => $ok ? null : (is_array($decoded) ? ($decoded['message'] ?? ($decoded['reason'] ?? (string)$resp)) : (string)$resp),
-            'raw'     => is_array($decoded) ? $decoded : ['response' => (string)$resp],
+            'error'   => $errorMsg,
+            'raw'     => is_array($decoded) ? $decoded : ['http_code' => $httpCode, 'response' => mb_substr(trim(strip_tags((string)$resp)), 0, 300)],
         ];
     }
 

@@ -240,6 +240,9 @@ class PembayaranSiswaController
 
     public static function updateItemPhone(): void
     {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/json; charset=utf-8');
         $input = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($input)) $input = $_POST;
@@ -278,7 +281,15 @@ class PembayaranSiswaController
      */
     public static function apiSendItem(): void
     {
+        $userId = Auth::id();
+        // Wajib lepas session lock SEGERA sebelum cURL ke WA Gateway agar tidak memblokir worker PHP-FPM / memicu 502 Bad Gateway
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        @set_time_limit(45);
+
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
         $input = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($input)) $input = $_POST;
 
@@ -293,8 +304,8 @@ class PembayaranSiswaController
         $overrideFields = isset($input['active_fields']) && is_array($input['active_fields']) ? $input['active_fields'] : null;
 
         try {
-            $res = PembayaranSiswaModel::sendSingleBroadcastItem($itemId, $overrideTpl, $overrideFields, Auth::id());
-            echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $res = PembayaranSiswaModel::sendSingleBroadcastItem($itemId, $overrideTpl, $overrideFields, $userId);
+            echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         } catch (Throwable $e) {
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
@@ -343,6 +354,9 @@ class PembayaranSiswaController
 
     public static function apiWaStart(): void
     {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(PembayaranWaService::startLocalServer(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
@@ -350,6 +364,9 @@ class PembayaranSiswaController
 
     public static function apiWaLogout(): void
     {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(PembayaranWaService::logoutLocalServer(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
@@ -357,6 +374,11 @@ class PembayaranSiswaController
 
     public static function apiWaTestSend(): void
     {
+        $userId = Auth::id();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        @set_time_limit(45);
         header('Content-Type: application/json; charset=utf-8');
         $input = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($input)) $input = $_POST;
@@ -368,8 +390,8 @@ class PembayaranSiswaController
             echo json_encode(['success' => false, 'message' => 'Nomor tujuan dan pesan tes wajib diisi.']);
             exit;
         }
-        $res = PembayaranWaService::send($phone, $msg, ['user_id' => Auth::id(), 'id_pembayaran' => 'TEST']);
-        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $res = PembayaranWaService::send($phone, $msg, ['user_id' => $userId, 'id_pembayaran' => 'TEST']);
+        echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
 

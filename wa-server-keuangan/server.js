@@ -310,7 +310,7 @@ async function resolveCanonicalJid(activeSock, rawJid) {
         if (activeSock && typeof activeSock.onWhatsApp === 'function') {
             const res = await Promise.race([
                 activeSock.onWhatsApp(cleanNum),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 5000))
+                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 3000))
             ]);
             if (Array.isArray(res) && res[0] && res[0].exists && res[0].jid) {
                 const normalized = normalizeJidSafe(res[0].jid) || res[0].jid;
@@ -589,7 +589,7 @@ app.post('/api/send', async (req, res) => {
                 scheduleReconnect(500);
             }
             if (hasSavedAuthSession() && connectionStatus !== 'qr_ready') {
-                await waitForConnected(8000);
+                await waitForConnected(4000);
             }
         }
 
@@ -615,7 +615,7 @@ app.post('/api/send', async (req, res) => {
         const textBody = String(message);
         const sendRes = await Promise.race([
             sock.sendMessage(targetJid, { text: textBody }),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (25s)')), 25000))
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (20s)')), 20000))
         ]);
         if (sendRes && sendRes.key && sendRes.key.id) {
             rememberSentMessage(sendRes.key, sendRes.message || { conversation: textBody });

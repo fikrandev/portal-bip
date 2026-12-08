@@ -1771,10 +1771,23 @@ async function sendSingleItemNow(itemId, btnEl) {
     try {
         var res = await fetch('<?= url('pembayaran-siswa/api/send-item') ?>', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             body: JSON.stringify({ item_id: itemId, template_pesan: tpl, active_fields: fields })
         });
-        var json = await res.json();
+        var rawText = await res.text();
+        var json = null;
+        try { json = JSON.parse(rawText); } catch (parseErr) {}
+        if (!json) {
+            json = {
+                success: false,
+                http_code: res.status,
+                message: (res.status === 502 || res.status === 503 || res.status === 504)
+                    ? ('HTTP ' + res.status + ' Bad Gateway — Server WA Gateway Keuangan sedang sibuk/offline. Pastikan WA Keuangan (Port 8002) aktif.')
+                    : ('Respon server tidak valid (HTTP ' + res.status + ').')
+            };
+        } else {
+            json.http_code = res.status;
+        }
         var stCell = document.getElementById('ps_status_cell_' + itemId);
         if (stCell) {
             stCell.innerHTML = json.success
@@ -1784,10 +1797,10 @@ async function sendSingleItemNow(itemId, btnEl) {
         if (!json.success && btnEl) {
             alert(json.message || 'Gagal mengirim pesan WA.');
         }
-        return !!json.success;
+        return json;
     } catch (e) {
         if (btnEl) alert('Kesalahan jaringan: ' + e.message);
-        return false;
+        return { success: false, http_code: 0, message: 'Kesalahan jaringan: ' + e.message };
     } finally {
         if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Kirim'; }
     }
@@ -1804,6 +1817,19 @@ async function startBroadcastQueue() {
         alert('Centang minimal satu baris tagihan terlebih dahulu (atau klik "Pilih Siap Kirim").');
         return;
     }
+
+    // Pra-cek status WA Gateway Keuangan sebelum memulai antrean broadcast
+    try {
+        var stRes = await fetch('<?= url('pembayaran-siswa/wa/api/status') ?>?_=' + Date.now(), { cache: 'no-store' });
+        if (stRes.ok) {
+            var stJson = await stRes.json();
+            if (stJson && !stJson.connected) {
+                alert('WA Gateway Keuangan belum terhubung (' + (stJson.message || stJson.status || 'Offline') + '). Silakan buka tab "WA Gateway Keuangan" untuk menyalakan server / scan QR terlebih dahulu.');
+                return;
+            }
+        }
+    } catch (preErr) {}
+
     if (!confirm('Kirim broadcast tagihan WA ke ' + cbs.length + ' penerima terpilih melalui Server WA Gateway Keuangan?')) return;
 
     psBroadcastRunning = true;
@@ -1819,6 +1845,7 @@ async function startBroadcastQueue() {
 
     var okCnt = 0;
     var failCnt = 0;
+    var consecutiveGatewayErr = 0;
     for (var i = 0; i < cbs.length; i++) {
         if (psBroadcastStopFlag) {
             if (lbl) lbl.textContent = 'Pengiriman dihentikan oleh pengguna (' + okCnt + ' berhasil, ' + failCnt + ' gagal).';
@@ -1826,14 +1853,26 @@ async function startBroadcastQueue() {
         }
         var itemId = parseInt(cbs[i].value, 10);
         if (lbl) lbl.textContent = 'Mengirim pesan ke-' + (i + 1) + ' dari ' + cbs.length + '...';
-        var ok = await sendSingleItemNow(itemId, null);
+        var resObj = await sendSingleItemNow(itemId, null);
+        var ok = !!(resObj && resObj.success);
         if (ok) {
             okCnt++;
+            consecutiveGatewayErr = 0;
             cbs[i].checked = false;
             cbs[i].dataset.status = 'sent';
         } else {
             failCnt++;
             cbs[i].dataset.status = 'failed';
+            var errMsg = (resObj && resObj.message) ? resObj.message : 'Gagal kirim';
+            if (lbl) lbl.textContent = 'Gagal pesan ke-' + (i + 1) + ': ' + errMsg;
+            if (resObj && (resObj.http_code === 502 || resObj.http_code === 503 || resObj.http_code === 504 || /Bad Gateway|tidak dapat dihubungi|belum terhubung/i.test(errMsg))) {
+                consecutiveGatewayErr++;
+                if (consecutiveGatewayErr >= 3) {
+                    if (lbl) lbl.textContent = 'Antrean dihentikan otomatis: WA Gateway Keuangan bermasalah (' + errMsg + ').';
+                    alert('Broadcast dihentikan sementara karena WA Gateway Keuangan tidak merespon:\n' + errMsg);
+                    break;
+                }
+            }
         }
         var pct = Math.round(((i + 1) / cbs.length) * 100);
         if (bar) bar.style.width = pct + '%';
@@ -1845,7 +1884,7 @@ async function startBroadcastQueue() {
         }
     }
 
-    if (!psBroadcastStopFlag && lbl) {
+    if (!psBroadcastStopFlag && consecutiveGatewayErr < 3 && lbl) {
         lbl.textContent = 'Broadcast selesai! Berhasil: ' + okCnt + ', Gagal: ' + failCnt + '.';
     }
     psBroadcastRunning = false;
