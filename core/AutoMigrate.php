@@ -112,6 +112,7 @@ class AutoMigrate
             '2026_11_28_000074_create_pusat_notifikasi_module'             => 'migration074CreatePusatNotifikasiModule',
             '2026_12_01_000075_create_penggajian_module'                   => 'migration075CreatePenggajianModule',
             '2026_12_07_000076_add_security_and_performance_indexes'       => 'migration076AddSecurityAndPerformanceIndexes',
+            '2026_12_08_000077_sync_keuangan_rbac_and_clean_dummy_keterlambatan' => 'migration077SyncKeuanganRbacAndCleanDummyKeterlambatan',
         ];
     }
     /**
@@ -5383,6 +5384,38 @@ class AutoMigrate
                 $pdo->exec("ALTER TABLE `{$table}` ADD INDEX `{$idxName}` ({$colList})");
             } catch (Throwable $e) {
                 error_log("migration076 index {$table}.{$idxName} skipped: " . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * 077. Sinkronisasi RBAC Granular Group Keuangan (Penggajian & Pembayaran Siswa)
+     *      serta modul Kelola Keterlambatan Siswa + pembersihan data dummy keterlambatan lama.
+     */
+    protected static function migration077SyncKeuanganRbacAndCleanDummyKeterlambatan(PDO $pdo): void
+    {
+        if (file_exists(BASE_PATH . '/modules/penggajian/models/PenggajianModel.php')) {
+            require_once BASE_PATH . '/modules/penggajian/models/PenggajianModel.php';
+            if (class_exists('PenggajianModel')) {
+                PenggajianModel::init();
+                PenggajianModel::ensureModuleAndPermissions();
+            }
+        }
+
+        if (file_exists(BASE_PATH . '/modules/pembayaran-siswa/models/PembayaranSiswaModel.php')) {
+            require_once BASE_PATH . '/modules/pembayaran-siswa/models/PembayaranSiswaModel.php';
+            if (class_exists('PembayaranSiswaModel')) {
+                PembayaranSiswaModel::init();
+                PembayaranSiswaModel::ensureModuleAndPermissions();
+            }
+        }
+
+        if (file_exists(BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php')) {
+            require_once BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+            if (class_exists('KeterlambatanSiswaModel')) {
+                KeterlambatanSiswaModel::init();
+                KeterlambatanSiswaModel::ensureModuleAndPermissions();
+                KeterlambatanSiswaModel::purgeDummyRecords();
             }
         }
     }

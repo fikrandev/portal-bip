@@ -30,7 +30,7 @@ class PembayaranSiswaModel
         }
         self::$initialized = true;
 
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pembayaran_siswa', 'v2')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('pembayaran_siswa', 'v3')) {
             return;
         }
 
@@ -157,7 +157,7 @@ class PembayaranSiswaModel
 
         self::ensureModuleAndPermissions();
         if (class_exists('SecurityHelper')) {
-            SecurityHelper::markSchemaStamp('pembayaran_siswa', 'v2');
+            SecurityHelper::markSchemaStamp('pembayaran_siswa', 'v3');
         }
     }
 
@@ -175,7 +175,7 @@ class PembayaranSiswaModel
                 ", [
                     'Pembayaran Siswa',
                     'pembayaran-siswa',
-                    'Dashboard pembayaran siswa, broadcast tagihan berbasis import Excel (id_pembayaran & text_1 s/d text_5), dan server WA Gateway khusus Keuangan.',
+                    'Dashboard pembayaran siswa, broadcast tagihan berbasis import Excel (id_pembayaran & text_1 s/d text_5), surat tagihan/panggilan, dan server WA Gateway khusus Keuangan.',
                     'Keuangan',
                     $iconSvg,
                     '#0284C7',
@@ -191,18 +191,29 @@ class PembayaranSiswaModel
             }
 
             $perms = [
-                ['pembayaran_siswa.view', 'Lihat Pembayaran Siswa', 'Melihat dashboard pembayaran siswa, daftar tagihan, dan status WA Gateway Keuangan'],
-                ['pembayaran_siswa.create', 'Import Excel Tagihan & Master ID', 'Mengimport Excel tagihan dan mengelola Master ID Pembayaran Keuangan'],
-                ['pembayaran_siswa.update', 'Atur Template & WA Gateway Keuangan', 'Mengubah template broadcast dan konfigurasi WA Gateway khusus Keuangan'],
-                ['pembayaran_siswa.broadcast', 'Kirim Broadcast Tagihan WA', 'Mengirim broadcast tagihan pembayaran siswa via WA Gateway Keuangan'],
-                ['pembayaran_siswa.delete', 'Hapus Data Broadcast Tagihan', 'Menghapus batch tagihan atau master ID pembayaran'],
+                ['pembayaran_siswa.dashboard',         'Dashboard Pembayaran Siswa',       'Melihat ringkasan statistik tagihan, surat, dan status WA Gateway Keuangan'],
+                ['pembayaran_siswa.broadcast.view',    'Lihat Broadcast & Master ID',      'Melihat batch broadcast tagihan, daftar penerima, dan master ID pembayaran'],
+                ['pembayaran_siswa.broadcast.create',  'Import Tagihan & Master ID',       'Mengimport Excel tagihan dan menambah data Master ID Pembayaran Keuangan'],
+                ['pembayaran_siswa.broadcast.update',  'Ubah Template & Kontak Tagihan',   'Mengubah template pesan broadcast dan memperbarui nomor WA penerima'],
+                ['pembayaran_siswa.broadcast.delete',  'Hapus Batch & Master ID',          'Menghapus batch tagihan atau data Master ID Pembayaran'],
+                ['pembayaran_siswa.broadcast.send',    'Kirim Broadcast Tagihan WA',       'Menjalankan pengiriman broadcast tagihan WA ke orang tua siswa'],
+                ['pembayaran_siswa.history.view',      'Lihat Riwayat Penagihan',          'Melihat riwayat penagihan siswa dan ranking terbanyak ditagih'],
+                ['pembayaran_siswa.history.export',    'Cetak Riwayat & Rekap Tagihan',    'Mencetak riwayat penagihan per siswa maupun rekap penagihan'],
+                ['pembayaran_siswa.surat.view',        'Lihat Surat Tagihan & Panggilan',  'Melihat daftar surat tagihan dan surat panggilan kepala sekolah'],
+                ['pembayaran_siswa.surat.create',      'Buat Surat Tagihan & Panggilan',   'Membuat surat tagihan baru dan surat panggilan orang tua'],
+                ['pembayaran_siswa.surat.delete',      'Hapus Riwayat Surat',              'Menghapus riwayat surat tagihan atau surat panggilan'],
+                ['pembayaran_siswa.surat.export',      'Cetak Surat Tagihan & Panggilan',  'Mencetak dokumen surat tagihan dan surat panggilan A4'],
+                ['pembayaran_siswa.wa_gateway.view',   'Lihat WA Gateway Keuangan',        'Melihat status koneksi, QR Code, dan log WA Gateway khusus Keuangan'],
+                ['pembayaran_siswa.wa_gateway.update', 'Kelola & Test WA Keuangan',        'Mengubah pengaturan, menyalakan server, logout, dan test kirim WA Keuangan'],
+                ['pembayaran_siswa.wa_gateway.delete', 'Hapus Log WA Keuangan',            'Membersihkan log pengiriman WA Gateway khusus Keuangan'],
             ];
 
             $hasMp = !empty($pdo->query("SHOW TABLES LIKE 'module_permissions'")->fetchAll());
             $adminRoleIds = $pdo->query("SELECT id FROM `roles` WHERE LOWER(name) LIKE '%admin%' OR LOWER(name) IN ('operator','keuangan','bendahara') OR LOWER(name) LIKE '%keuangan%' OR LOWER(name) LIKE '%bendahara%' OR LOWER(slug) IN ('super_admin','super-admin','admin','operator','keuangan','bendahara')")->fetchAll(PDO::FETCH_COLUMN);
 
+            $slugToId = [];
             foreach ($perms as [$slug, $name, $desc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
                     self::db()->query(
                         "INSERT INTO `permissions` (`name`, `slug`, `description`, `module_id`, `created_at`) VALUES (?, ?, ?, ?, NOW())",
@@ -211,16 +222,56 @@ class PembayaranSiswaModel
                     $permId = (int)self::db()->lastInsertId();
                 } else {
                     $permId = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `name` = ?, `description` = ?, `module_id` = ? WHERE id = ?", [$name, $desc, $modId, $permId]);
+                    }
                 }
+                $slugToId[$slug] = $permId;
 
                 if ($hasMp && $modId > 0 && $permId > 0) {
                     self::db()->query("INSERT IGNORE INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$modId, $permId]);
                 }
-                foreach ($adminRoleIds as $rid) {
-                    self::db()->query(
-                        "INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `granted_at`) VALUES (?, ?, NOW())",
-                        [(int)$rid, $permId]
-                    );
+            }
+
+            // Migrasi role_permissions dari slug legacy ke granular agar role existing tidak kehilangan akses
+            $legacyMap = [
+                'pembayaran_siswa.view'      => ['pembayaran_siswa.dashboard', 'pembayaran_siswa.broadcast.view', 'pembayaran_siswa.history.view', 'pembayaran_siswa.history.export', 'pembayaran_siswa.surat.view', 'pembayaran_siswa.surat.export', 'pembayaran_siswa.wa_gateway.view'],
+                'pembayaran_siswa.create'    => ['pembayaran_siswa.broadcast.create', 'pembayaran_siswa.surat.create'],
+                'pembayaran_siswa.update'    => ['pembayaran_siswa.broadcast.update', 'pembayaran_siswa.wa_gateway.update'],
+                'pembayaran_siswa.broadcast' => ['pembayaran_siswa.broadcast.send'],
+                'pembayaran_siswa.delete'    => ['pembayaran_siswa.broadcast.delete', 'pembayaran_siswa.surat.delete', 'pembayaran_siswa.wa_gateway.delete'],
+            ];
+            $stmtLegacyRoles = $pdo->prepare("SELECT rp.role_id FROM `role_permissions` rp JOIN `permissions` p ON p.id = rp.permission_id WHERE p.slug = ?");
+            $stmtGrantRp = $pdo->prepare("INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `granted_at`) VALUES (?, ?, NOW())");
+            $obsoleteIds = [];
+            foreach ($legacyMap as $oldSlug => $targets) {
+                $oldRow = self::db()->find("SELECT id FROM `permissions` WHERE slug = ? LIMIT 1", [$oldSlug]);
+                if (!$oldRow) {
+                    continue;
+                }
+                $obsoleteIds[] = (int)$oldRow['id'];
+                $stmtLegacyRoles->execute([$oldSlug]);
+                $rIds = $stmtLegacyRoles->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($rIds as $rid) {
+                    foreach ($targets as $tSlug) {
+                        if (!empty($slugToId[$tSlug])) {
+                            $stmtGrantRp->execute([(int)$rid, (int)$slugToId[$tSlug]]);
+                        }
+                    }
+                }
+            }
+            if (!empty($obsoleteIds)) {
+                $ph = implode(',', array_fill(0, count($obsoleteIds), '?'));
+                $pdo->prepare("DELETE FROM `role_permissions` WHERE `permission_id` IN ({$ph})")->execute($obsoleteIds);
+                if ($hasMp) {
+                    $pdo->prepare("DELETE FROM `module_permissions` WHERE `permission_id` IN ({$ph})")->execute($obsoleteIds);
+                }
+                $pdo->prepare("DELETE FROM `permissions` WHERE `id` IN ({$ph})")->execute($obsoleteIds);
+            }
+
+            foreach ($adminRoleIds as $rid) {
+                foreach ($slugToId as $permId) {
+                    $stmtGrantRp->execute([(int)$rid, (int)$permId]);
                 }
             }
 

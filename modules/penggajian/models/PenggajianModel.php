@@ -289,18 +289,25 @@ class PenggajianModel
             }
 
             $perms = [
-                ['penggajian.view', 'Lihat Penggajian', 'Melihat dashboard, data gaji, rincian slip, dan referensi gaji'],
-                ['penggajian.create', 'Buat Grup & Data Gaji', 'Membuat grup periode penggajian dan menambah komponen gaji'],
-                ['penggajian.update', 'Kelola & Tarik Data Gaji', 'Menarik data absen dan jurnal guru/staff serta mengubah nominal referensi atau rincian gaji'],
-                ['penggajian.delete', 'Hapus Data Penggajian', 'Menghapus grup penggajian atau komponen referensi gaji'],
-                ['penggajian.approve', 'Finalisasi & Pembayaran Gaji', 'Memfinalisasi grup gaji dan menandai status pembayaran gaji'],
+                ['penggajian.dashboard',        'Dashboard Penggajian',            'Melihat ringkasan statistik, total penggajian, dan grafik remunerasi'],
+                ['penggajian.data.view',        'Lihat Data Gaji & Slip',          'Melihat daftar grup penggajian, rincian gaji guru/staff, dan pratinjau slip'],
+                ['penggajian.data.create',      'Buat Grup Penggajian',            'Membuat grup periode penggajian baru dan inisialisasi daftar pegawai'],
+                ['penggajian.data.update',      'Tarik Absen/Jurnal & Ubah Gaji',  'Menarik data absen dan jurnal guru/staff, hitung ulang, dan ubah rincian gaji'],
+                ['penggajian.data.delete',      'Hapus Grup Penggajian',           'Menghapus grup periode penggajian beserta rinciannya'],
+                ['penggajian.data.approve',     'Finalisasi & Pembayaran Gaji',    'Memfinalisasi grup gaji dan menandai status pembayaran gaji pegawai'],
+                ['penggajian.data.export',      'Cetak Slip, Rekap & Ekspor CSV',  'Mencetak slip gaji, rekapitulasi grup gaji, dan ekspor CSV'],
+                ['penggajian.referensi.view',   'Lihat Referensi Gaji',            'Melihat master jenis komponen gaji, aturan default jabatan, dan gaji per pegawai'],
+                ['penggajian.referensi.create', 'Tambah Jenis & Aturan Gaji',      'Menambahkan master jenis komponen gaji dan aturan default jabatan/unit'],
+                ['penggajian.referensi.update', 'Ubah Referensi & Gaji Pegawai',   'Mengubah nominal default, komponen khusus per pegawai, dan terapkan massal'],
+                ['penggajian.referensi.delete', 'Hapus Jenis & Aturan Gaji',       'Menghapus komponen jenis gaji atau aturan default jabatan'],
             ];
 
             $hasMp = !empty($pdo->query("SHOW TABLES LIKE 'module_permissions'")->fetchAll());
             $adminRoleIds = $pdo->query("SELECT id FROM `roles` WHERE LOWER(name) LIKE '%admin%' OR LOWER(name) IN ('operator','keuangan','bendahara') OR LOWER(name) LIKE '%keuangan%' OR LOWER(name) LIKE '%bendahara%' OR LOWER(slug) IN ('super_admin','super-admin','admin','operator','keuangan','bendahara')")->fetchAll(PDO::FETCH_COLUMN);
 
+            $slugToId = [];
             foreach ($perms as [$slug, $name, $desc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
                     self::db()->query(
                         "INSERT INTO `permissions` (`name`, `slug`, `description`, `module_id`, `created_at`) VALUES (?, ?, ?, ?, NOW())",
@@ -309,16 +316,57 @@ class PenggajianModel
                     $permId = (int)self::db()->lastInsertId();
                 } else {
                     $permId = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `name` = ?, `description` = ?, `module_id` = ? WHERE id = ?", [$name, $desc, $modId, $permId]);
+                    }
                 }
+                $slugToId[$slug] = $permId;
 
                 if ($hasMp && $modId > 0 && $permId > 0) {
                     self::db()->query("INSERT IGNORE INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$modId, $permId]);
                 }
-                foreach ($adminRoleIds as $rid) {
-                    self::db()->query(
-                        "INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `granted_at`) VALUES (?, ?, NOW())",
-                        [(int)$rid, $permId]
-                    );
+            }
+
+            // Migrasi role_permissions dari slug legacy 2-bagian ke granular 3-bagian agar role existing tidak kehilangan akses
+            $legacyMap = [
+                'penggajian.view'    => ['penggajian.dashboard', 'penggajian.data.view', 'penggajian.data.export', 'penggajian.referensi.view'],
+                'penggajian.create'  => ['penggajian.data.create', 'penggajian.referensi.create'],
+                'penggajian.update'  => ['penggajian.data.update', 'penggajian.referensi.update'],
+                'penggajian.delete'  => ['penggajian.data.delete', 'penggajian.referensi.delete'],
+                'penggajian.approve' => ['penggajian.data.approve'],
+            ];
+            $stmtLegacyRoles = $pdo->prepare("SELECT rp.role_id FROM `role_permissions` rp JOIN `permissions` p ON p.id = rp.permission_id WHERE p.slug = ?");
+            $stmtGrantRp = $pdo->prepare("INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `granted_at`) VALUES (?, ?, NOW())");
+            $obsoleteIds = [];
+            foreach ($legacyMap as $oldSlug => $targets) {
+                $oldRow = self::db()->find("SELECT id FROM `permissions` WHERE slug = ? LIMIT 1", [$oldSlug]);
+                if (!$oldRow) {
+                    continue;
+                }
+                $obsoleteIds[] = (int)$oldRow['id'];
+                $stmtLegacyRoles->execute([$oldSlug]);
+                $rIds = $stmtLegacyRoles->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($rIds as $rid) {
+                    foreach ($targets as $tSlug) {
+                        if (!empty($slugToId[$tSlug])) {
+                            $stmtGrantRp->execute([(int)$rid, (int)$slugToId[$tSlug]]);
+                        }
+                    }
+                }
+            }
+            if (!empty($obsoleteIds)) {
+                $ph = implode(',', array_fill(0, count($obsoleteIds), '?'));
+                $pdo->prepare("DELETE FROM `role_permissions` WHERE `permission_id` IN ({$ph})")->execute($obsoleteIds);
+                if ($hasMp) {
+                    $pdo->prepare("DELETE FROM `module_permissions` WHERE `permission_id` IN ({$ph})")->execute($obsoleteIds);
+                }
+                $pdo->prepare("DELETE FROM `permissions` WHERE `id` IN ({$ph})")->execute($obsoleteIds);
+            }
+
+            // Pastikan role Admin/Keuangan/Bendahara memiliki seluruh permission Penggajian
+            foreach ($adminRoleIds as $rid) {
+                foreach ($slugToId as $permId) {
+                    $stmtGrantRp->execute([(int)$rid, (int)$permId]);
                 }
             }
 

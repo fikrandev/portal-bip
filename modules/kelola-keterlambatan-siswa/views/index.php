@@ -500,15 +500,15 @@ $statusBadgeFn = static function (string $st): string {
             <button type="button" onclick="closeKsCreateModal()" class="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-800 cursor-pointer">✕</button>
         </div>
 
-        <form method="POST" action="<?= url('kelola-keterlambatan-siswa/store') ?>" class="p-6 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+        <form method="POST" action="<?= url('kelola-keterlambatan-siswa/store') ?>" onsubmit="return validateKsCreateForm()" class="p-6 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
             <?= CSRF::field() ?>
             <input type="hidden" name="return_tab" value="<?= e($activeTab) ?>">
             <input type="hidden" name="siswa_id" id="ks_siswa_id" value="">
 
-            <!-- Live Search Siswa -->
+            <!-- Live Search Siswa (Wajib pilih dari Data Siswa Real) -->
             <div class="p-3.5 rounded-2xl bg-indigo-50/75 border border-indigo-200 space-y-2">
                 <div class="flex items-center justify-between gap-2">
-                    <label for="ks_siswa_search" class="font-extrabold text-indigo-950">🔍 Cari &amp; Pilih Siswa (Auto-Fill Biodata)</label>
+                    <label for="ks_siswa_search" class="font-extrabold text-indigo-950">🔍 Cari &amp; Pilih Siswa dari Data Siswa <span class="text-rose-600">*</span></label>
                     <select id="ks_search_unit" onchange="triggerKsSiswaSearch(true)" class="px-2.5 py-1 rounded-lg border border-indigo-200 bg-white text-[11px] font-bold text-indigo-900">
                         <option value="">Semua Unit</option>
                         <option value="PAUD">PAUD</option>
@@ -519,8 +519,8 @@ $statusBadgeFn = static function (string $st): string {
                 </div>
                 <div class="relative" id="ks_search_wrap">
                     <input type="text" id="ks_siswa_search" autocomplete="off"
-                           onfocus="triggerKsSiswaSearch(true)" oninput="triggerKsSiswaSearch(false)"
-                           placeholder="Ketik nama siswa, NIS/NISN, atau kelas..."
+                           onfocus="triggerKsSiswaSearch(true)" oninput="onKsSiswaTyped()"
+                           placeholder="Ketik nama siswa, NIS/NISN, atau kelas untuk memilih dari Data Siswa..."
                            class="w-full px-3.5 py-2.5 rounded-xl border border-indigo-300 bg-white font-semibold outline-none focus:border-indigo-500">
                     <div id="ks_siswa_dropdown" class="hidden absolute left-0 right-0 mt-1 bg-white border border-indigo-200 rounded-2xl shadow-xl max-h-56 overflow-y-auto z-50 divide-y divide-slate-100"></div>
                 </div>
@@ -529,31 +529,27 @@ $statusBadgeFn = static function (string $st): string {
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Nama Siswa *</label>
-                    <input type="text" name="nama_siswa" id="ks_nama_siswa" required placeholder="Nama lengkap siswa"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                    <label class="block font-bold text-slate-700 mb-1">Nama Siswa (Otomatis dari Data Siswa) *</label>
+                    <input type="text" name="nama_siswa" id="ks_nama_siswa" required readonly placeholder="Pilih siswa dari pencarian di atas..."
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed">
                 </div>
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Kelas *</label>
-                    <input type="text" name="kelas" id="ks_kelas" required placeholder="Contoh: 7A / 3 Abu Bakar"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                    <label class="block font-bold text-slate-700 mb-1">Kelas (Otomatis) *</label>
+                    <input type="text" name="kelas" id="ks_kelas" required readonly placeholder="Terisi otomatis"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-semibold cursor-not-allowed">
                 </div>
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Unit</label>
-                    <select name="unit" id="ks_unit" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-bold">
-                        <option value="PAUD">PAUD</option>
-                        <option value="SD" selected>SD</option>
-                        <option value="SMP">SMP</option>
-                        <option value="SMA">SMA</option>
-                    </select>
+                    <label class="block font-bold text-slate-700 mb-1">Unit (Otomatis)</label>
+                    <input type="text" name="unit" id="ks_unit" readonly placeholder="Terisi otomatis"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-bold cursor-not-allowed">
                 </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">NISN (Opsional)</label>
-                    <input type="text" name="nisn" id="ks_nisn" placeholder="NISN"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono">
+                    <label class="block font-bold text-slate-700 mb-1">NISN (Otomatis)</label>
+                    <input type="text" name="nisn" id="ks_nisn" readonly placeholder="Terisi otomatis"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-700 font-mono cursor-not-allowed">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Tanggal *</label>
@@ -725,6 +721,27 @@ function autoCalcKsMenit() {
     if (totalMin > masukMin) {
         document.getElementById('ks_menit').value = String(totalMin - masukMin);
     }
+}
+
+function onKsSiswaTyped() {
+    document.getElementById('ks_siswa_id').value = '';
+    document.getElementById('ks_nama_siswa').value = '';
+    document.getElementById('ks_kelas').value = '';
+    document.getElementById('ks_unit').value = '';
+    document.getElementById('ks_nisn').value = '';
+    var infoEl = document.getElementById('ks_siswa_selected_info');
+    if (infoEl) infoEl.classList.add('hidden');
+    triggerKsSiswaSearch(false);
+}
+
+function validateKsCreateForm() {
+    var sid = (document.getElementById('ks_siswa_id')?.value || '').trim();
+    if (!sid || parseInt(sid, 10) <= 0) {
+        alert('Silakan cari dan klik nama siswa dari daftar Data Siswa terlebih dahulu.');
+        document.getElementById('ks_siswa_search')?.focus();
+        return false;
+    }
+    return true;
 }
 
 function triggerKsSiswaSearch(immediate) {

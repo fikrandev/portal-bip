@@ -106,7 +106,7 @@ class KeterlambatanSiswaModel
         }
         self::$initialized = true;
 
-        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('keterlambatan_siswa', 'v1');
+        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('keterlambatan_siswa', 'v2');
         if ($hasStamp) {
             return;
         }
@@ -167,6 +167,9 @@ class KeterlambatanSiswaModel
                 $pdo->exec("ALTER TABLE `keterlambatan_siswa` ADD COLUMN `updated_at` DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER `created_at`");
             }
 
+            // Bersihkan data dummy lama (TRL-001 s/d TRL-004 tanpa siswa_id real) agar seluruh data 100% real dari tabel siswa
+            self::purgeDummyRecords();
+
             // Backfill unit pada baris lama yang kolom unit-nya masih kosong
             try {
                 $emptyUnitRows = self::db()->findAll("SELECT id, siswa_id, nisn, kelas FROM `keterlambatan_siswa` WHERE unit IS NULL OR TRIM(unit) = '' LIMIT 500");
@@ -181,10 +184,30 @@ class KeterlambatanSiswaModel
             self::ensureModuleAndPermissions();
 
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('keterlambatan_siswa', 'v1');
+                SecurityHelper::markSchemaStamp('keterlambatan_siswa', 'v2');
             }
         } catch (Throwable $e) {
             error_log('KeterlambatanSiswaModel init error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Hapus catatan dummy bawaan versi awal (yang tidak terhubung ke master `siswa`)
+     */
+    public static function purgeDummyRecords(): int
+    {
+        try {
+            $pdo = self::db()->getConnection();
+            $stmt = $pdo->prepare("
+                DELETE FROM `keterlambatan_siswa`
+                WHERE `siswa_id` IS NULL
+                  AND `kode_keterlambatan` IN ('TRL-001', 'TRL-002', 'TRL-003', 'TRL-004')
+                  AND `nama_siswa` IN ('Ahmad Fadhil', 'Bima Pratama', 'Chandra Wijaya', 'Dewi Anggraini')
+            ");
+            $stmt->execute();
+            return (int)$stmt->rowCount();
+        } catch (Throwable $e) {
+            return 0;
         }
     }
 
@@ -224,12 +247,15 @@ class KeterlambatanSiswaModel
 
             $permIds = [];
             foreach ($perms as [$slug, $name, $desc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $desc]);
+                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`, `module_id`, `created_at`) VALUES (?, ?, ?, ?, NOW())", [$name, $slug, $desc, $moduleId]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $moduleId) {
+                        self::db()->query("UPDATE `permissions` SET `name` = ?, `description` = ?, `module_id` = ? WHERE id = ?", [$name, $desc, $moduleId, $pid]);
+                    }
                 }
                 $permIds[] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE module_id = ? AND permission_id = ? LIMIT 1", [$moduleId, $pid]);
@@ -399,15 +425,27 @@ class KeterlambatanSiswaModel
     }
 
     /**
-     * Daftar kelas aktif untuk filter & form (menghormati unit & RBAC jenjang)
+     * Daftar kelas aktif 100% dari tabel master `siswa` (menghormati unit & tahun akademik aktif)
      */
     public static function getKelasOptions(string $unit = ''): array
     {
         $unitNorm = self::normalizeUnit($unit);
         $list = [];
         try {
+            $taRow = self::db()->find("SELECT id FROM `tahun_akademik` WHERE is_active = 1 LIMIT 1");
+            $taId = (int)($taRow['id'] ?? 0);
+
             $where = ["is_active = 1", "(status_siswa = 'Aktif' OR status_siswa IS NULL)", "kelas IS NOT NULL", "TRIM(kelas) != ''"];
             $params = [];
+
+            if ($taId > 0) {
+                $cntTa = self::db()->find("SELECT COUNT(*) AS c FROM `siswa` WHERE is_active = 1 AND tahun_akademik_id = ?", [$taId]);
+                if ((int)($cntTa['c'] ?? 0) > 0) {
+                    $where[] = "tahun_akademik_id = ?";
+                    $params[] = $taId;
+                }
+            }
+
             if ($unitNorm !== '' && in_array($unitNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
                 if ($unitNorm === 'PAUD') {
                     $where[] = "UPPER(TRIM(jenjang)) IN ('PAUD','TK','KB')";
@@ -430,19 +468,6 @@ class KeterlambatanSiswaModel
             }
         } catch (Throwable $e) {}
 
-        // Sertakan juga nama kelas yang pernah tercatat di keterlambatan_siswa agar filter selalu konsisten
-        try {
-            $kRows = self::db()->findAll("SELECT DISTINCT TRIM(kelas) AS kelas FROM `keterlambatan_siswa` WHERE kelas IS NOT NULL AND TRIM(kelas) != '' ORDER BY kelas ASC");
-            foreach ($kRows as $kr) {
-                $k = trim((string)($kr['kelas'] ?? ''));
-                if ($k !== '' && !in_array($k, $list, true)) {
-                    if ($unitNorm === '' || self::detectUnit('', $k) === $unitNorm) {
-                        $list[] = $k;
-                    }
-                }
-            }
-        } catch (Throwable $e) {}
-
         natcasesort($list);
         return array_values($list);
     }
@@ -460,13 +485,15 @@ class KeterlambatanSiswaModel
         $kelas = trim((string)($data['kelas'] ?? ''));
         $unit = self::normalizeUnit($data['unit'] ?? '');
 
-        // Lengkapi biodata otomatis dari master `siswa` jika siswa_id dipilih atau nama/nisn cocok
+        // WAJIB cocok dengan data siswa asli di tabel master `siswa` (tidak menerima data fiktif / dummy)
         $siswaRow = null;
         if ($siswaId && $siswaId > 0) {
             $siswaRow = self::db()->find("SELECT id, nis, nisn, nama_lengkap, nama, jenjang, kelas FROM `siswa` WHERE id = ? LIMIT 1", [$siswaId]);
-        } elseif ($nisn !== '') {
-            $siswaRow = self::db()->find("SELECT id, nis, nisn, nama_lengkap, nama, jenjang, kelas FROM `siswa` WHERE nisn = ? OR nis = ? LIMIT 1", [$nisn, $nisn]);
-        } elseif ($namaSiswa !== '') {
+        }
+        if (!$siswaRow && $nisn !== '') {
+            $siswaRow = self::db()->find("SELECT id, nis, nisn, nama_lengkap, nama, jenjang, kelas FROM `siswa` WHERE is_active = 1 AND (nisn = ? OR nis = ?) LIMIT 1", [$nisn, $nisn]);
+        }
+        if (!$siswaRow && $namaSiswa !== '') {
             $siswaRow = self::db()->find("
                 SELECT id, nis, nisn, nama_lengkap, nama, jenjang, kelas
                 FROM `siswa`
@@ -475,30 +502,22 @@ class KeterlambatanSiswaModel
             ", [$namaSiswa, $namaSiswa]);
         }
 
-        if ($siswaRow) {
-            $siswaId = (int)$siswaRow['id'];
-            if ($namaSiswa === '') {
-                $namaSiswa = trim((string)($siswaRow['nama_lengkap'] ?: ($siswaRow['nama'] ?? '')));
-            }
-            if ($nisn === '') {
-                $nisn = trim((string)($siswaRow['nisn'] ?: ($siswaRow['nis'] ?? '')));
-            }
-            if ($kelas === '') {
-                $kelas = trim((string)($siswaRow['kelas'] ?? ''));
-            }
-            if ($unit === '') {
-                $unit = self::detectUnit($siswaRow['jenjang'] ?? '', $kelas);
-            }
+        if (!$siswaRow) {
+            throw new InvalidArgumentException('Siswa tidak ditemukan pada Data Siswa. Silakan pilih siswa asli dari kolom pencarian siswa.');
         }
 
+        // Selalu gunakan biodata real langsung dari tabel master `siswa`
+        $siswaId   = (int)$siswaRow['id'];
+        $namaSiswa = trim((string)($siswaRow['nama_lengkap'] ?: ($siswaRow['nama'] ?? '')));
+        $nisn      = trim((string)($siswaRow['nisn'] ?: ($siswaRow['nis'] ?? '')));
+        $kelas     = trim((string)($siswaRow['kelas'] ?? '')) ?: $kelas;
+        $unit      = self::detectUnit($siswaRow['jenjang'] ?? '', $kelas) ?: ($unit ?: 'SD');
+
         if ($namaSiswa === '') {
-            throw new InvalidArgumentException('Nama siswa wajib diisi atau dipilih dari daftar siswa.');
+            throw new InvalidArgumentException('Biodata nama siswa pada Data Siswa kosong.');
         }
         if ($kelas === '') {
-            throw new InvalidArgumentException('Kelas siswa wajib diisi.');
-        }
-        if ($unit === '') {
-            $unit = self::detectUnit('', $kelas) ?: 'SD';
+            throw new InvalidArgumentException('Kelas siswa pada Data Siswa belum diatur.');
         }
 
         $tanggal = trim((string)($data['tanggal'] ?? ''));
@@ -711,6 +730,9 @@ class KeterlambatanSiswaModel
 
         return self::db()->findAll("
             SELECT ks.*,
+                   COALESCE(NULLIF(TRIM(s.nama_lengkap), ''), NULLIF(TRIM(s.nama), ''), ks.nama_siswa) AS nama_siswa,
+                   COALESCE(NULLIF(TRIM(s.nisn), ''), NULLIF(TRIM(s.nis), ''), ks.nisn) AS nisn,
+                   COALESCE(NULLIF(TRIM(s.kelas), ''), ks.kelas) AS kelas,
                    COALESCE(NULLIF(TRIM(ks.guru_pencatat_nama), ''), p.nama, u.full_name, 'Guru / Admin') AS pencatat_label,
                    s.nama_ayah, s.nama_ibu, s.no_hp AS siswa_no_hp
             FROM `keterlambatan_siswa` ks
@@ -769,9 +791,9 @@ class KeterlambatanSiswaModel
         return self::db()->findAll("
             SELECT
                 MAX(ks.siswa_id) AS siswa_id,
-                MAX(ks.nama_siswa) AS nama_siswa,
-                MAX(ks.nisn) AS nisn,
-                MAX(ks.kelas) AS kelas,
+                MAX(COALESCE(NULLIF(TRIM(s.nama_lengkap), ''), NULLIF(TRIM(s.nama), ''), ks.nama_siswa)) AS nama_siswa,
+                MAX(COALESCE(NULLIF(TRIM(s.nisn), ''), NULLIF(TRIM(s.nis), ''), ks.nisn)) AS nisn,
+                MAX(COALESCE(NULLIF(TRIM(s.kelas), ''), ks.kelas)) AS kelas,
                 MAX(ks.unit) AS unit,
                 MAX(s.nama_ayah) AS nama_ayah,
                 MAX(s.nama_ibu) AS nama_ibu,
@@ -786,7 +808,7 @@ class KeterlambatanSiswaModel
             FROM `keterlambatan_siswa` ks
             LEFT JOIN `siswa` s ON s.id = ks.siswa_id
             WHERE " . implode(' AND ', $where) . "
-            GROUP BY LOWER(TRIM(ks.nama_siswa)), LOWER(TRIM(ks.kelas))
+            GROUP BY COALESCE(CAST(ks.siswa_id AS CHAR), CONCAT(LOWER(TRIM(ks.nama_siswa)), '|', LOWER(TRIM(ks.kelas))))
             ORDER BY total_terlambat DESC, total_menit DESC, terakhir_tanggal DESC
             LIMIT {$limit}
         ", $params);

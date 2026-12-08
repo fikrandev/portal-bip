@@ -57,6 +57,10 @@ $featureMeta = [
     'identitas'        => ['label' => 'Identitas & Tahun Akademik', 'icon' => '🏫', 'desc' => 'Profil sekolah, logo & tahun akademik aktif'],
     'wa'               => ['label' => 'WA Gateway & Integrasi', 'icon' => '💬', 'desc' => 'Konfigurasi koneksi WhatsApp Gateway'],
     'logs'             => ['label' => 'Log Aktivitas Sistem', 'icon' => '🕵️', 'desc' => 'Audit trail & catatan aktivitas user'],
+    'broadcast'        => ['label' => 'Broadcast Tagihan & Master ID', 'icon' => '📢', 'desc' => 'Import Excel tagihan, template pesan, Master ID & kirim WA'],
+    'history'          => ['label' => 'Riwayat Penagihan & Ranking', 'icon' => '🕘', 'desc' => 'Riwayat tagihan siswa, ranking terbanyak ditagih & cetak'],
+    'surat'            => ['label' => 'Surat Tagihan & Panggilan', 'icon' => '✉️', 'desc' => 'Pembuatan dan cetak surat tagihan & surat panggilan kepsek'],
+    'wa_gateway'       => ['label' => 'WA Gateway Keuangan', 'icon' => '📱', 'desc' => 'Status koneksi, QR Code, pengaturan & log server WA Keuangan'],
 ];
 
 // Kelompokkan permissions per modul -> per sub-fitur -> per kolom aksi
@@ -65,10 +69,11 @@ foreach ($permissions as $p) {
     $modName = $p['module_name'] ?? 'Lainnya';
     if (!isset($groupedModules[$modName])) {
         $groupedModules[$modName] = [
-            'icon_svg' => $p['icon_svg'] ?? '',
-            'total'    => 0,
-            'checked'  => 0,
-            'features' => [],
+            'module_group' => trim((string)($p['module_group'] ?? '')),
+            'icon_svg'     => $p['icon_svg'] ?? '',
+            'total'        => 0,
+            'checked'      => 0,
+            'features'     => [],
         ];
     }
 
@@ -202,7 +207,7 @@ foreach ($permissions as $p) {
     <!-- Quick Filter Input -->
     <div class="relative">
         <input type="text" id="permSearch" onkeyup="filterPermissions()" 
-               placeholder="🔍 Cari modul atau sub-fitur (misal: siswa, galeri foto, spmb, tambah, hapus, dashboard, approve)..." 
+               placeholder="🔍 Cari modul, grup, atau sub-fitur (misal: keuangan, penggajian, pembayaran, siswa, spmb, dashboard, approve)..." 
                class="w-full px-4 py-3 pl-11 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all">
         <svg class="w-4 h-4 text-slate-400 absolute left-4 top-3.5 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
@@ -211,8 +216,20 @@ foreach ($permissions as $p) {
 
     <!-- Permission Matrix Cards -->
     <div class="space-y-5" id="moduleContainer">
-        <?php foreach ($groupedModules as $modName => $modData): ?>
-        <div class="module-card border border-slate-200 rounded-3xl overflow-hidden hover:border-slate-300 transition-all bg-white shadow-xs" data-module-name="<?= strtolower(e($modName)) ?>">
+        <?php foreach ($groupedModules as $modName => $modData):
+            $modGroup = $modData['module_group'] ?? '';
+            $groupBadgeClass = match ($modGroup) {
+                'Keuangan'           => 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                'Kesiswaan'          => 'bg-sky-100 text-sky-800 border-sky-200',
+                'Kepegawaian'        => 'bg-indigo-100 text-indigo-800 border-indigo-200',
+                'Administrasi Guru'  => 'bg-amber-100 text-amber-800 border-amber-200',
+                'Administrasi'       => 'bg-purple-100 text-purple-800 border-purple-200',
+                'Sarana & Prasarana' => 'bg-teal-100 text-teal-800 border-teal-200',
+                'Pengaturan'         => 'bg-slate-200 text-slate-700 border-slate-300',
+                default              => 'bg-slate-100 text-slate-600 border-slate-200',
+            };
+        ?>
+        <div class="module-card border border-slate-200 rounded-3xl overflow-hidden hover:border-slate-300 transition-all bg-white shadow-xs" data-module-name="<?= strtolower(e($modName . ' ' . $modGroup)) ?>">
             <!-- Card Header -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-5 py-4 bg-slate-50/70 border-b border-slate-200/80">
                 <div class="flex items-center gap-3">
@@ -220,7 +237,12 @@ foreach ($permissions as $p) {
                         <?= !empty($modData['icon_svg']) ? '<span class="w-4 h-4 [&>svg]:w-4 [&>svg]:h-4">' . $modData['icon_svg'] . '</span>' : '📁' ?>
                     </div>
                     <div>
-                        <h3 class="text-sm font-extrabold text-slate-800 tracking-tight"><?= e($modName) ?></h3>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-sm font-extrabold text-slate-800 tracking-tight"><?= e($modName) ?></h3>
+                            <?php if ($modGroup !== ''): ?>
+                                <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold <?= $groupBadgeClass ?>"><?= e($modGroup) ?></span>
+                            <?php endif; ?>
+                        </div>
                         <p class="text-[11px] text-slate-500">
                             <span class="mod-selected-count font-bold text-primary-600"><?= $modData['checked'] ?></span> dari <?= $modData['total'] ?> hak akses aktif
                         </p>
@@ -336,6 +358,10 @@ foreach ($permissions as $p) {
                                                 $pillClass = 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 has-[:checked]:bg-sky-50 has-[:checked]:border-sky-400 has-[:checked]:text-sky-800';
                                                 $cbClass = 'text-sky-600 border-slate-300';
                                                 $shortLabel = '📤 Ekspor/Cetak';
+                                            } elseif (str_ends_with($p['slug'], '.send') || str_ends_with($p['slug'], '.broadcast')) {
+                                                $pillClass = 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-800 has-[:checked]:bg-emerald-100 has-[:checked]:border-emerald-500';
+                                                $cbClass = 'text-emerald-600 border-emerald-300';
+                                                $shortLabel = '💬 Kirim Broadcast WA';
                                             } elseif (str_ends_with($p['slug'], '.reset')) {
                                                 $pillClass = 'border-rose-200 bg-rose-50/40 hover:bg-rose-50 text-rose-700 has-[:checked]:bg-rose-100 has-[:checked]:border-rose-500';
                                                 $cbClass = 'text-rose-600 border-rose-300';

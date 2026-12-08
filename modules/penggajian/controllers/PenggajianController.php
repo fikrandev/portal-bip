@@ -17,6 +17,27 @@ class PenggajianController
             $activeTab = 'dashboard';
         }
 
+        // Enforce granular RBAC per tab & otomatis alihkan ke tab pertama yang diizinkan
+        $tabPermMap = [
+            'dashboard' => ['penggajian.dashboard'],
+            'data'      => ['penggajian.data.view', 'penggajian.data.create', 'penggajian.data.update', 'penggajian.data.approve', 'penggajian.data.export'],
+            'referensi' => ['penggajian.referensi.view', 'penggajian.referensi.create', 'penggajian.referensi.update'],
+        ];
+        if (!RBAC::hasAnyPermission($tabPermMap[$activeTab])) {
+            $fallbackTab = null;
+            foreach ($tabPermMap as $tKey => $perms) {
+                if (RBAC::hasAnyPermission($perms)) {
+                    $fallbackTab = $tKey;
+                    break;
+                }
+            }
+            if ($fallbackTab === null) {
+                Response::forbidden('Anda tidak memiliki izin untuk mengakses tab Penggajian ini.');
+                return;
+            }
+            $activeTab = $fallbackTab;
+        }
+
         $units = PenggajianModel::getUnitsList();
         $basisOptions = PenggajianModel::basisOptions();
         $dashboardData = PenggajianModel::getDashboardData();

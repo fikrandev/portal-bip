@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Pencatatan Keterlambatan Siswa View (Mobile PWA - Portal Guru)
  * Terhubung langsung secara real-time dengan Modul Kelola Keterlambatan Siswa di Portal Web.
@@ -264,9 +264,9 @@ function openTambahKeterlambatanModal() {
                 </div>
 
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Kelas Siswa <span class="text-rose-500">*</span></label>
-                    <input type="text" id="input-late-class" placeholder="Otomatis terisi saat pilih siswa..."
-                           class="w-full px-3.5 py-2 text-xs bg-slate-50 rounded-2xl border border-slate-200 font-bold text-slate-800">
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Kelas Siswa (Otomatis dari Data Siswa) <span class="text-rose-500">*</span></label>
+                    <input type="text" id="input-late-class" readonly placeholder="Otomatis terisi saat pilih siswa dari daftar..."
+                           class="w-full px-3.5 py-2 text-xs bg-slate-100 rounded-2xl border border-slate-200 font-bold text-slate-600 cursor-not-allowed">
                 </div>
 
                 <div class="grid grid-cols-2 gap-2">
@@ -376,6 +376,10 @@ function autoCalcMobMenit() {
 function onMobKsStudentTyped() {
     const sidEl = document.getElementById('input-late-siswa-id');
     if (sidEl) sidEl.value = '';
+    const clsEl = document.getElementById('input-late-class');
+    if (clsEl) clsEl.value = '';
+    const nisnEl = document.getElementById('input-late-nisn');
+    if (nisnEl) nisnEl.value = '';
     const pill = document.getElementById('mob-ks-selected-pill');
     if (pill) pill.classList.add('hidden');
     triggerMobKsSearch(false);
@@ -449,12 +453,17 @@ async function submitKeterlambatan(btn) {
     const status = document.getElementById('input-late-status')?.value || 'Selesai Dibina';
     const notes = document.getElementById('input-late-notes')?.value.trim() || '';
 
+    if (!siswaId || parseInt(siswaId, 10) <= 0) {
+        AndroidUI.toast('Mohon cari dan klik nama siswa dari daftar Data Siswa terlebih dahulu!', 'warning');
+        document.getElementById('input-late-student')?.focus();
+        return;
+    }
     if (!studentName) {
-        AndroidUI.toast('Mohon pilih atau masukkan nama siswa!', 'warning');
+        AndroidUI.toast('Mohon pilih nama siswa dari daftar Data Siswa!', 'warning');
         return;
     }
     if (!className) {
-        AndroidUI.toast('Mohon pilih/isi kelas siswa!', 'warning');
+        AndroidUI.toast('Kelas siswa pada Data Siswa belum terisi!', 'warning');
         return;
     }
 

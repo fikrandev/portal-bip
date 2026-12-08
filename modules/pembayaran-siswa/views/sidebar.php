@@ -78,35 +78,43 @@ $totalSuratSb = (int)($dashboardData['total_surat'] ?? 0);
                     [
                         'key'   => 'dashboard',
                         'label' => 'Dashboard',
+                        'perms' => ['pembayaran_siswa.dashboard'],
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" /></svg>',
                         'badge' => null,
                     ],
                     [
                         'key'   => 'broadcast',
                         'label' => 'Broadcast Tagihan',
+                        'perms' => ['pembayaran_siswa.broadcast.view', 'pembayaran_siswa.broadcast.create', 'pembayaran_siswa.broadcast.update', 'pembayaran_siswa.broadcast.send'],
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" /></svg>',
                         'badge' => $pendingItemsSb > 0 ? $pendingItemsSb : null,
                     ],
                     [
                         'key'   => 'history',
                         'label' => 'Riwayat Penagihan',
+                        'perms' => ['pembayaran_siswa.history.view', 'pembayaran_siswa.history.export'],
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>',
                         'badge' => $totalSiswaDitagihSb > 0 ? $totalSiswaDitagihSb : null,
                     ],
                     [
                         'key'   => 'surat',
                         'label' => 'Surat Tagihan & Panggilan',
+                        'perms' => ['pembayaran_siswa.surat.view', 'pembayaran_siswa.surat.create', 'pembayaran_siswa.surat.export'],
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>',
                         'badge' => $totalSuratSb > 0 ? $totalSuratSb : null,
                     ],
                     [
                         'key'   => 'wa_gateway',
                         'label' => 'WA Gateway',
+                        'perms' => ['pembayaran_siswa.wa_gateway.view', 'pembayaran_siswa.wa_gateway.update'],
                         'icon'  => '<svg fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 9.75a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375m-13.5 3.01c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.184-4.183a1.14 1.14 0 0 1 .778-.332 48.294 48.294 0 0 0 5.83-.498c1.585-.233 2.708-1.626 2.708-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z" /></svg>',
                         'badge' => null,
                     ],
                 ];
                 foreach ($menuItems as $m):
+                    if (!empty($m['perms']) && !RBAC::hasAnyPermission($m['perms'])) {
+                        continue;
+                    }
                     $isActive = ($currentTab === $m['key']);
                     $activeClass = $isActive
                         ? 'bg-primary-600/30 text-white font-semibold shadow-sm border border-primary-500/40'

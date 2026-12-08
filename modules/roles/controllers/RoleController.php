@@ -6,6 +6,36 @@
 
 class RoleController
 {
+    /**
+     * Pastikan modul & hak akses RBAC terbaru (Keuangan: Penggajian, Pembayaran Siswa & Keterlambatan Siswa)
+     * selalu tersinkronisasi sebelum merender matriks hak akses di Kelola Peran.
+     */
+    private static function syncLatestModulesPermissions(): void
+    {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('rbac_keuangan_keterlambatan_sync', 'v1')) {
+            return;
+        }
+        try {
+            if (is_file(MODULES_PATH . '/penggajian/models/PenggajianModel.php')) {
+                require_once MODULES_PATH . '/penggajian/models/PenggajianModel.php';
+                PenggajianModel::ensureModuleAndPermissions();
+            }
+            if (is_file(MODULES_PATH . '/pembayaran-siswa/models/PembayaranSiswaModel.php')) {
+                require_once MODULES_PATH . '/pembayaran-siswa/models/PembayaranSiswaModel.php';
+                PembayaranSiswaModel::ensureModuleAndPermissions();
+            }
+            if (is_file(MODULES_PATH . '/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php')) {
+                require_once MODULES_PATH . '/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+                KeterlambatanSiswaModel::ensureModuleAndPermissions();
+            }
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('rbac_keuangan_keterlambatan_sync', 'v1');
+            }
+        } catch (Throwable $e) {
+            error_log('RoleController::syncLatestModulesPermissions warning: ' . $e->getMessage());
+        }
+    }
+
     public static function index(): void
     {
         $pageTitle = 'Kelola Peran';
@@ -40,9 +70,10 @@ class RoleController
             }
         }
 
+        self::syncLatestModulesPermissions();
         $pageTitle = $sourceRole ? 'Duplikat Peran: ' . $sourceRole['name'] : 'Tambah Peran';
         $breadcrumbs = [['label' => 'Kelola Peran', 'url' => url('roles')], ['label' => $sourceRole ? 'Duplikat' : 'Tambah']];
-        $permissions = $db->findAll("SELECT p.*, m.name as module_name, m.slug as module_slug, m.icon_svg, m.color FROM permissions p LEFT JOIN modules m ON p.module_id = m.id ORDER BY m.sort_order, m.id, p.id");
+        $permissions = $db->findAll("SELECT p.*, m.name as module_name, m.slug as module_slug, m.module_group, m.icon_svg, m.color FROM permissions p LEFT JOIN modules m ON p.module_id = m.id ORDER BY m.sort_order, m.id, p.id");
         
         ob_start();
         include MODULES_PATH . '/roles/views/create.php';
@@ -95,9 +126,10 @@ class RoleController
         $role = $db->find("SELECT * FROM roles WHERE id = ?", [$id]);
         if (!$role) { Response::withError(url('roles'), 'Peran tidak ditemukan.'); return; }
         
+        self::syncLatestModulesPermissions();
         $pageTitle = 'Edit Peran: ' . $role['name'];
         $breadcrumbs = [['label' => 'Kelola Peran', 'url' => url('roles')], ['label' => 'Edit']];
-        $permissions = $db->findAll("SELECT p.*, m.name as module_name, m.slug as module_slug, m.icon_svg, m.color FROM permissions p LEFT JOIN modules m ON p.module_id = m.id ORDER BY m.sort_order, m.id, p.id");
+        $permissions = $db->findAll("SELECT p.*, m.name as module_name, m.slug as module_slug, m.module_group, m.icon_svg, m.color FROM permissions p LEFT JOIN modules m ON p.module_id = m.id ORDER BY m.sort_order, m.id, p.id");
         $rolePermIds = array_column($db->findAll("SELECT permission_id FROM role_permissions WHERE role_id = ?", [$id]), 'permission_id');
         
         ob_start();

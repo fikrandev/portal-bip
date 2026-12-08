@@ -173,70 +173,24 @@ class PortalGuruModel
     }
 
     /**
-     * Get Student Lateness Records (Pencatatan Keterlambatan Siswa)
+     * Get Student Lateness Records (Pencatatan Keterlambatan Siswa) - 100% Real Data dari Database
      */
-    public static function getLateStudentRecords(): array
+    public static function getLateStudentRecords(?string $unit = null, int $limit = 80): array
     {
+        $modelPath = BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+        if (is_file($modelPath)) {
+            require_once $modelPath;
+            if (class_exists('KeterlambatanSiswaModel')) {
+                return KeterlambatanSiswaModel::getMobileFeed($unit, $limit);
+            }
+        }
         return [
             'summary' => [
-                'todayCount' => 5,
-                'avgMinutes' => 18,
-                'mostClass' => 'Kelas 8A'
+                'todayCount' => 0,
+                'avgMinutes' => 0,
+                'mostClass'  => '-',
             ],
-            'records' => [
-                [
-                    'id' => 'TRL-001',
-                    'studentName' => 'Ahmad Fadhil',
-                    'nisn' => '0082194821',
-                    'class' => 'Kelas 7A',
-                    'date' => date('d M Y'),
-                    'time' => '07:25 WITA',
-                    'minutesLate' => 25,
-                    'reason' => 'Macet Lalu Lintas di Flyover',
-                    'action' => 'Teguran Lisan & Pembacaan Doa',
-                    'recordedBy' => 'Bu Rina, S.Pd',
-                    'status' => 'Selesai Dibina'
-                ],
-                [
-                    'id' => 'TRL-002',
-                    'studentName' => 'Bima Pratama',
-                    'nisn' => '0083921849',
-                    'class' => 'Kelas 8B',
-                    'date' => date('d M Y'),
-                    'time' => '07:15 WITA',
-                    'minutesLate' => 15,
-                    'reason' => 'Kendaraan Ban Bocor',
-                    'action' => 'Pencatatan di Buku Piket',
-                    'recordedBy' => 'Pak Hendra, M.Pd',
-                    'status' => 'Selesai Dibina'
-                ],
-                [
-                    'id' => 'TRL-003',
-                    'studentName' => 'Chandra Wijaya',
-                    'nisn' => '0084920194',
-                    'class' => 'Kelas 8A',
-                    'date' => date('d M Y'),
-                    'time' => '07:40 WITA',
-                    'minutesLate' => 40,
-                    'reason' => 'Bangun Kesiangan',
-                    'action' => 'Tugas Tambahan & Notifikasi Ortu',
-                    'recordedBy' => 'Bu Rina, S.Pd',
-                    'status' => 'Peringatan'
-                ],
-                [
-                    'id' => 'TRL-004',
-                    'studentName' => 'Dewi Anggraini',
-                    'nisn' => '0085910294',
-                    'class' => 'Kelas 9A',
-                    'date' => date('d M Y', strtotime('-1 day')),
-                    'time' => '07:18 WITA',
-                    'minutesLate' => 18,
-                    'reason' => 'Hujan Deras di Perjalanan',
-                    'action' => 'Diizinkan Masuk Kelas',
-                    'recordedBy' => 'Pak Ridwan, S.Kom',
-                    'status' => 'Selesai Dibina'
-                ]
-            ]
+            'records' => [],
         ];
     }
 

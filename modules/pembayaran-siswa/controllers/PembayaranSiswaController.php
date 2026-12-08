@@ -18,6 +18,29 @@ class PembayaranSiswaController
             $activeTab = 'dashboard';
         }
 
+        // Enforce granular RBAC per tab & otomatis alihkan ke tab pertama yang diizinkan
+        $tabPermMap = [
+            'dashboard'  => ['pembayaran_siswa.dashboard'],
+            'broadcast'  => ['pembayaran_siswa.broadcast.view', 'pembayaran_siswa.broadcast.create', 'pembayaran_siswa.broadcast.update', 'pembayaran_siswa.broadcast.send'],
+            'history'    => ['pembayaran_siswa.history.view', 'pembayaran_siswa.history.export'],
+            'surat'      => ['pembayaran_siswa.surat.view', 'pembayaran_siswa.surat.create', 'pembayaran_siswa.surat.export'],
+            'wa_gateway' => ['pembayaran_siswa.wa_gateway.view', 'pembayaran_siswa.wa_gateway.update'],
+        ];
+        if (!RBAC::hasAnyPermission($tabPermMap[$activeTab])) {
+            $fallbackTab = null;
+            foreach ($tabPermMap as $tKey => $perms) {
+                if (RBAC::hasAnyPermission($perms)) {
+                    $fallbackTab = $tKey;
+                    break;
+                }
+            }
+            if ($fallbackTab === null) {
+                Response::forbidden('Anda tidak memiliki izin untuk mengakses tab Pembayaran Siswa ini.');
+                return;
+            }
+            $activeTab = $fallbackTab;
+        }
+
         $dashboardData = PembayaranSiswaModel::getDashboardData();
         $batchList = PembayaranSiswaModel::getBatchList(30);
 
