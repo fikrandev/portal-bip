@@ -60,7 +60,7 @@
                 <p class="text-[11.5px] text-slate-600 mt-1.5 leading-relaxed whitespace-pre-line"><?= e($n['message']) ?></p>
                 <?php if (!empty($n['link_url'])): ?>
                     <a href="<?= e($n['link_url']) ?>"
-                       onclick="window.BipNotifCenter && window.BipNotifCenter.markClick(<?= (int)$n['id'] ?>)"
+                       onclick="event.stopPropagation(); window.BipNotifCenter && window.BipNotifCenter.markClick(<?= (int)$n['id'] ?>)"
                        class="mt-2.5 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary-600 text-white text-[11px] font-bold shadow-xs press-bounce">
                         <span><?= e($n['link_label'] ?: 'Buka Tautan') ?></span>
                         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>

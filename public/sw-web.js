@@ -130,7 +130,7 @@ self.addEventListener('notificationclick', (event) => {
     for (const client of clientList) {
       if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
         return client.focus().then((focused) => {
-          if (focused && 'navigate' in focused && focused.url !== targetUrl) {
+          if (focused && 'navigate' in focused) {
             return focused.navigate(targetUrl).catch(() => focused);
           }
           return focused;

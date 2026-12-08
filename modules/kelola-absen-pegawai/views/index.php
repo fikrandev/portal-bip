@@ -122,6 +122,26 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
             </div>
         </div>
 
+        <?php if (!empty($pendingPerbaikanCount)): ?>
+            <div class="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div class="flex items-start gap-3">
+                    <span class="text-xl shrink-0">🛠️</span>
+                    <div>
+                        <h4 class="text-xs sm:text-sm font-extrabold text-amber-950 flex items-center gap-2 flex-wrap">
+                            <span>Ada <?= (int)$pendingPerbaikanCount ?> Pengajuan Perbaikan Absen Menunggu Persetujuan</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">Pending</span>
+                        </h4>
+                        <p class="text-xs text-amber-900/80 mt-0.5">
+                            Buka tab Perbaikan Absen untuk melihat rincian, bukti lampiran, dan langsung Approve atau Tolak.
+                        </p>
+                    </div>
+                </div>
+                <button type="button" onclick="switchAbsenTab('perbaikan')" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shrink-0 cursor-pointer self-start sm:self-auto shadow-xs transition-colors">
+                    Lihat &amp; Proses &rarr;
+                </button>
+            </div>
+        <?php endif; ?>
+
         <?php if (!empty($dashboardData['libur_info'])): ?>
             <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-start gap-3">

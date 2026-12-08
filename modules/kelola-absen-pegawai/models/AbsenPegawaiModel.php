@@ -3974,8 +3974,8 @@ class AbsenPegawaiModel
                     PusatNotifikasiModel::sendPersonalNotification($targetApproverUserIds, array_keys($approverPegawaiIds), [
                         'judul'           => '📝 Pengajuan Perbaikan Absen Baru',
                         'pesan'           => "{$pegNama}" . ($unitLabel ? " ({$unitLabel})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
-                        'link_url'        => '/dashboard',
-                        'link_label'      => 'Review di Dashboard',
+                        'link_url'        => '/kelola-absen-pegawai?tab=perbaikan',
+                        'link_label'      => 'Lihat & Proses Perbaikan',
                         'prioritas'       => 'warning',
                         'target_platform' => 'both',
                         'topic'           => 'perbaikan_absen_baru',

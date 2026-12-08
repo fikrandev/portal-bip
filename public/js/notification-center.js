@@ -334,7 +334,7 @@
                     <p class="text-xs text-slate-600 mt-1 whitespace-pre-line leading-relaxed">${escapeHtml(item.pesan)}</p>
                     <div class="mt-2.5 flex items-center justify-between gap-2">
                         <span class="text-[10px] font-semibold text-slate-400">${escapeHtml(item.created_by_name)} &bull; ${escapeHtml(item.time_ago)}</span>
-                        ${item.link_url ? `<a href="${escapeHtml(item.link_url)}" class="bip-push-link inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[11px] font-bold shadow-xs">${escapeHtml(item.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                        ${item.link_url ? `<a href="${escapeHtml(item.link_url)}" data-no-pjax="1" class="bip-push-link inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-[11px] font-bold shadow-xs">${escapeHtml(item.link_label || 'Buka Tautan')} ↗</a>` : ''}
                     </div>
                 </div>
             </div>
@@ -355,8 +355,10 @@
 
         const linkEl = card.querySelector('.bip-push-link');
         if (linkEl) {
-            linkEl.addEventListener('click', function () {
-                postJson('api/notifikasi/click', { notifikasi_id: item.id, platform: PLATFORM }).catch(function () {});
+            linkEl.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                card.remove();
+                navigateFromNotification(item.link_url, item.id);
             });
         }
 
@@ -465,7 +467,7 @@
                         <span class="px-2 py-0.5 rounded-md bg-slate-100 font-semibold">${escapeHtml(unitLabel)}</span>
                     </div>
                     <div class="flex flex-col sm:flex-row gap-2.5 pt-2">
-                        ${item.link_url ? `<a href="${escapeHtml(item.link_url)}" id="bip-popup-link-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs sm:text-sm font-bold shadow-sm">${escapeHtml(item.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                        ${item.link_url ? `<a href="${escapeHtml(item.link_url)}" data-no-pjax="1" id="bip-popup-link-btn" class="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs sm:text-sm font-bold shadow-sm">${escapeHtml(item.link_label || 'Buka Tautan')} ↗</a>` : ''}
                         <button type="button" id="bip-popup-close-btn" class="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold cursor-pointer">
                             Tutup (${Number(item.popup_interval_menit || 5)} mnt lagi)
                         </button>
@@ -500,10 +502,60 @@
 
         const linkBtn = modal.querySelector('#bip-popup-link-btn');
         if (linkBtn) {
-            linkBtn.addEventListener('click', function () {
+            linkBtn.addEventListener('click', function (ev) {
+                ev.preventDefault();
                 localStorage.setItem(getPopupLastClosedKey(item.id), String(Date.now()));
-                postJson('api/notifikasi/click', { notifikasi_id: item.id, platform: PLATFORM }).catch(function () {});
+                modal.remove();
+                state.activePopupId = null;
+                navigateFromNotification(item.link_url, item.id);
             });
+        }
+    }
+
+    function navigateFromNotification(rawHref, notifId) {
+        if (!rawHref) return;
+        const menu = document.getElementById('notif-dropdown-menu');
+        if (menu) menu.classList.add('hidden');
+
+        if (notifId > 0) {
+            const matched = state.inboxItems.find(function (x) { return Number(x.id) === notifId; });
+            if (matched && !matched.is_read) {
+                matched.is_read = true;
+                state.unreadCount = Math.max(0, state.unreadCount - 1);
+                updateUnreadBadges();
+            }
+            try {
+                fetch(apiUrl('api/notifikasi/click'), {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    keepalive: true,
+                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    body: JSON.stringify({ notifikasi_id: notifId, platform: PLATFORM })
+                }).catch(function () {});
+            } catch (e) {}
+        }
+
+        if (window.PortalRouter && typeof window.PortalRouter.invalidateCache === 'function') {
+            window.PortalRouter.invalidateCache();
+        }
+
+        try {
+            const target = new URL(rawHref, window.location.origin);
+            const current = new URL(window.location.href);
+            if (target.origin === current.origin && target.pathname === current.pathname && target.search === current.search) {
+                if (target.hash) {
+                    const hashEl = document.querySelector(target.hash);
+                    if (hashEl) {
+                        hashEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        return;
+                    }
+                }
+                window.location.reload();
+                return;
+            }
+            window.location.assign(target.href);
+        } catch (e) {
+            window.location.assign(rawHref);
         }
     }
 
@@ -579,7 +631,7 @@
                     <p class="text-[11px] text-slate-600 mt-0.5 whitespace-pre-line line-clamp-3">${escapeHtml(it.pesan)}</p>
                     <div class="mt-1.5 flex items-center justify-between gap-2">
                         <span class="text-[10px] text-slate-400 truncate">${escapeHtml(it.created_by_name || 'Sistem')}</span>
-                        ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-click-id="${it.id}" class="bip-dd-link inline-block text-[11px] font-bold text-primary-600 hover:underline shrink-0">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                        ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-no-pjax="1" data-click-id="${it.id}" class="bip-dd-link inline-block text-[11px] font-bold text-primary-600 hover:underline shrink-0">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
                     </div>
                 </div>
             `;
@@ -591,6 +643,10 @@
                 const nid = Number(cardEl.getAttribute('data-item-id') || 0);
                 if (nid > 0) {
                     const matched = state.inboxItems.find(function (x) { return Number(x.id) === nid; });
+                    if (matched && matched.link_url) {
+                        navigateFromNotification(matched.link_url, nid);
+                        return;
+                    }
                     if (matched && !matched.is_read) {
                         matched.is_read = true;
                         state.unreadCount = Math.max(0, state.unreadCount - 1);
@@ -603,16 +659,13 @@
         });
 
         listEl.querySelectorAll('.bip-dd-link').forEach(function (a) {
-            a.addEventListener('click', function () {
+            a.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
                 const nid = Number(a.getAttribute('data-click-id') || 0);
-                if (nid > 0) {
-                    const matched = state.inboxItems.find(function (x) { return Number(x.id) === nid; });
-                    if (matched && !matched.is_read) {
-                        matched.is_read = true;
-                        state.unreadCount = Math.max(0, state.unreadCount - 1);
-                        updateUnreadBadges();
-                    }
-                    postJson('api/notifikasi/click', { notifikasi_id: nid, platform: PLATFORM }).catch(function () {});
+                const href = a.getAttribute('href') || '';
+                if (href) {
+                    navigateFromNotification(href, nid);
                 }
             });
         });

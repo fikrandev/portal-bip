@@ -131,7 +131,14 @@ class DashboardController
         // Ambil Notifikasi Pengajuan Perbaikan Absen yang menunggu persetujuan untuk Admin/Approver di Dashboard
         $pendingPerbaikanAbsen = [];
         $pendingPerbaikanTotal = 0;
-        if (!$isPersonalScope && (RBAC::can('absen_pegawai.approve') || RBAC::can('absen_pegawai.update'))) {
+        $canViewPerbaikanDash = !$isPersonalScope && (
+            Auth::isSuperAdmin()
+            || RBAC::can('absen_pegawai.approve')
+            || RBAC::can('absen_pegawai.update')
+            || RBAC::can('absen_pegawai.view')
+            || RBAC::can('absen_pegawai.dashboard')
+        );
+        if ($canViewPerbaikanDash) {
             try {
                 $absenModelFile = MODULES_PATH . '/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
                 if (is_file($absenModelFile)) {

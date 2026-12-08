@@ -1614,6 +1614,17 @@ class PusatNotifikasiModel
             }
 
             $rawLink = trim((string)($row['link_url'] ?? ''));
+            $rawLabel = trim((string)($row['link_label'] ?? ''));
+            // Migrasi otomatis tautan lama notifikasi Perbaikan Absen (/dashboard -> /kelola-absen-pegawai?tab=perbaikan)
+            if (
+                in_array(strtolower(trim($rawLink, '/')), ['dashboard', ''], true)
+                && stripos((string)($row['judul'] ?? ''), 'Perbaikan Absen Baru') !== false
+            ) {
+                $rawLink = '/kelola-absen-pegawai?tab=perbaikan';
+                if ($rawLabel === '' || stripos($rawLabel, 'Dashboard') !== false) {
+                    $rawLabel = 'Lihat & Proses Perbaikan';
+                }
+            }
             $resolvedLink = '';
             if ($rawLink !== '') {
                 if (preg_match('#^https?://#i', $rawLink)) {
@@ -1633,7 +1644,7 @@ class PusatNotifikasiModel
                 'judul'                => (string)$row['judul'],
                 'pesan'                => (string)$row['pesan'],
                 'link_url'             => $resolvedLink,
-                'link_label'           => trim((string)($row['link_label'] ?? '')) ?: 'Buka Tautan',
+                'link_label'           => $rawLabel !== '' ? $rawLabel : 'Buka Tautan',
                 'tipe'                 => (string)$row['tipe'],
                 'prioritas'            => (string)($row['prioritas'] ?? 'info'),
                 'popup_interval_menit' => max(1, (int)($row['popup_interval_menit'] ?? 5)),
