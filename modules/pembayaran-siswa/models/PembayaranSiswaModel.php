@@ -687,6 +687,34 @@ class PembayaranSiswaModel
         return $trimmed;
     }
 
+    /**
+     * Ekstrak kandidat nama siswa dari kolom text_1 (misal "Ammar Haziq Nurmafaza" atau "Nama Siswa: Ahmad (Kelas 3A)")
+     */
+    public static function extractStudentNameFromText(string $text): string
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return '';
+        }
+        // Buang prefix "Nama Siswa:" / "Nama:" / "Ananda:"
+        $clean = preg_replace('/^(?:nama\s*siswa|nama|ananda)\s*[:\-]\s*/i', '', $clean);
+        // Buang suffix "(Kelas ...)" bila ada
+        $clean = preg_replace('/\s*\((?:kelas|kls|unit|sd|smp|sma|paud)[^)]*\)\s*$/i', '', (string)$clean);
+        $clean = trim((string)$clean);
+
+        if ($clean === '' || mb_strlen($clean) < 2 || mb_strlen($clean) > 100) {
+            return '';
+        }
+        // Tolak jika bukan nama orang (nominal, label tagihan, rekening, URL, angka saja)
+        if (preg_match('/^(?:rp\.?|tagihan|total|spp|uang|tunggakan|biaya|transfer|pembayaran|jatuh\s*tempo|http|www\.|\d)/i', $clean)) {
+            return '';
+        }
+        if (!preg_match('/[a-zA-Z]{2,}/', $clean)) {
+            return '';
+        }
+        return $clean;
+    }
+
     public static function importBroadcastExcel(array $file, string $namaBatch, string $periodeLabel = '', ?int $userId = null, string $userName = 'Admin'): array
     {
         self::init();
@@ -696,19 +724,25 @@ class PembayaranSiswaModel
             throw new RuntimeException('File Excel kosong atau tidak ditemukan baris data.');
         }
 
-        // Muat Master ID Pembayaran Keuangan & fallback Siswa (NIS/NISN)
+        // Muat Master ID Pembayaran Keuangan & fallback Siswa (NIS/NISN & Nama)
         $masterMap = [];
-        foreach (self::db()->findAll("SELECT id_pembayaran, nama_siswa, kelas, no_wa FROM `pembayaran_siswa_master`") as $m) {
+        foreach (self::db()->findAll("SELECT id_pembayaran, nama_siswa, unit, kelas, no_wa FROM `pembayaran_siswa_master`") as $m) {
             $masterMap[strtolower(trim((string)$m['id_pembayaran']))] = $m;
         }
         $siswaFallback = [];
+        $siswaByName = [];
         try {
-            foreach (self::db()->findAll("SELECT nis, nisn, id_siswa, COALESCE(NULLIF(TRIM(nama_lengkap),''), TRIM(nama)) AS nama_siswa, kelas, no_hp, telepon FROM `siswa` WHERE is_active = 1") as $sr) {
+            foreach (self::db()->findAll("SELECT nis, nisn, id_siswa, COALESCE(NULLIF(TRIM(nama_lengkap),''), TRIM(nama)) AS nama_siswa, jenjang, kelas, no_hp, telepon FROM `siswa` WHERE is_active = 1") as $sr) {
                 $hp = PembayaranWaService::formatPhone((string)($sr['no_hp'] ?? '')) ?: PembayaranWaService::formatPhone((string)($sr['telepon'] ?? ''));
-                $info = ['nama_siswa' => $sr['nama_siswa'], 'kelas' => $sr['kelas'], 'no_wa' => $hp];
+                $uDet = self::detectUnitFromText((string)($sr['jenjang'] ?? ''), (string)($sr['kelas'] ?? ''), '', '');
+                $info = ['nama_siswa' => $sr['nama_siswa'], 'unit' => $uDet, 'kelas' => $sr['kelas'], 'no_wa' => $hp];
                 foreach (['nis', 'nisn', 'id_siswa'] as $k) {
                     $v = strtolower(trim((string)($sr[$k] ?? '')));
                     if ($v !== '') $siswaFallback[$v] = $info;
+                }
+                $nmKey = mb_strtolower(trim((string)($sr['nama_siswa'] ?? '')));
+                if ($nmKey !== '' && !isset($siswaByName[$nmKey])) {
+                    $siswaByName[$nmKey] = $info;
                 }
             }
         } catch (Throwable $e) {}
@@ -746,10 +780,11 @@ class PembayaranSiswaModel
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ");
             $stmtMasterUpsert = $pdo->prepare("
-                INSERT INTO `pembayaran_siswa_master` (id_pembayaran, nama_siswa, kelas, no_wa)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO `pembayaran_siswa_master` (id_pembayaran, nama_siswa, unit, kelas, no_wa)
+                VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     nama_siswa = COALESCE(NULLIF(VALUES(nama_siswa), ''), nama_siswa),
+                    unit = COALESCE(NULLIF(VALUES(unit), ''), unit),
                     kelas = COALESCE(NULLIF(VALUES(kelas), ''), kelas),
                     no_wa = COALESCE(NULLIF(VALUES(no_wa), ''), no_wa),
                     updated_at = NOW()
@@ -810,6 +845,13 @@ class PembayaranSiswaModel
                 $mRec = $masterMap[$keyLower] ?? null;
                 $sRec = $siswaFallback[$keyLower] ?? null;
 
+                // Jika Excel tidak memiliki kolom nama_siswa khusus, coba tarik nama dari text_1 lalu cocokkan ke master `siswa`
+                $text1Name = self::extractStudentNameFromText($t1);
+                $sByNameRec = ($text1Name !== '') ? ($siswaByName[mb_strtolower($text1Name)] ?? null) : null;
+                if (!$sRec && $sByNameRec) {
+                    $sRec = $sByNameRec;
+                }
+
                 $resolvedWa = PembayaranWaService::formatPhone($excelWa);
                 if ($resolvedWa === '' && $mRec && !empty($mRec['no_wa'])) {
                     $resolvedWa = PembayaranWaService::formatPhone((string)$mRec['no_wa']);
@@ -818,13 +860,20 @@ class PembayaranSiswaModel
                     $resolvedWa = PembayaranWaService::formatPhone((string)$sRec['no_wa']);
                 }
 
-                $resolvedNama = $excelNama ?: (($mRec['nama_siswa'] ?? '') ?: ($sRec['nama_siswa'] ?? ''));
+                $resolvedNama = $excelNama ?: (($mRec['nama_siswa'] ?? '') ?: (($sRec['nama_siswa'] ?? '') ?: $text1Name));
                 $resolvedKelas = $excelKelas ?: (($mRec['kelas'] ?? '') ?: ($sRec['kelas'] ?? ''));
+                $resolvedUnit = trim((string)($mRec['unit'] ?? '')) ?: trim((string)($sRec['unit'] ?? ''));
 
-                // Simpan otomatis ke Master ID Pembayaran Keuangan bila ada nomor WA baru dari Excel
-                if ($resolvedWa !== '' && $excelWa !== '') {
-                    $stmtMasterUpsert->execute([$idPay, $resolvedNama ?: null, $resolvedKelas ?: null, $resolvedWa]);
-                    $masterMap[$keyLower] = ['id_pembayaran' => $idPay, 'nama_siswa' => $resolvedNama, 'kelas' => $resolvedKelas, 'no_wa' => $resolvedWa];
+                // Simpan otomatis ke Master ID Pembayaran Keuangan bila ada nomor WA atau nama siswa yang berhasil dikenali
+                if (($resolvedWa !== '' && $excelWa !== '') || $resolvedNama !== '') {
+                    $stmtMasterUpsert->execute([$idPay, $resolvedNama ?: null, $resolvedUnit ?: null, $resolvedKelas ?: null, $resolvedWa ?: null]);
+                    $masterMap[$keyLower] = [
+                        'id_pembayaran' => $idPay,
+                        'nama_siswa'    => $resolvedNama ?: ($mRec['nama_siswa'] ?? ''),
+                        'unit'          => $resolvedUnit ?: ($mRec['unit'] ?? ''),
+                        'kelas'         => $resolvedKelas ?: ($mRec['kelas'] ?? ''),
+                        'no_wa'         => $resolvedWa ?: ($mRec['no_wa'] ?? ''),
+                    ];
                 }
 
                 $status = $resolvedWa !== '' ? 'pending' : 'no_phone';
@@ -1360,11 +1409,39 @@ class PembayaranSiswaModel
 
         $rows = self::db()->findAll($sql);
 
+        // Siapkan lookup nama siswa dari tabel master `siswa` untuk melengkapi baris import yang belum punya nama di Master ID
+        $siswaNameLookup = [];
+        try {
+            foreach (self::db()->findAll("SELECT COALESCE(NULLIF(TRIM(nama_lengkap),''), TRIM(nama)) AS nama_siswa, jenjang, kelas FROM `siswa` WHERE is_active = 1") as $sr) {
+                $nk = mb_strtolower(trim((string)($sr['nama_siswa'] ?? '')));
+                if ($nk !== '' && !isset($siswaNameLookup[$nk])) {
+                    $siswaNameLookup[$nk] = $sr;
+                }
+            }
+        } catch (Throwable $e) {}
+
         $searchNorm = $search !== null ? mb_strtolower(trim($search)) : '';
         $unitNorm = $unitFilter !== null ? strtoupper(trim($unitFilter)) : '';
 
         $filtered = [];
         foreach ($rows as $r) {
+            if (trim((string)($r['nama_siswa'] ?? '')) === '') {
+                $candName = self::extractStudentNameFromText((string)($r['latest_text_1'] ?? ''));
+                if ($candName !== '') {
+                    $matchedS = $siswaNameLookup[mb_strtolower($candName)] ?? null;
+                    if ($matchedS) {
+                        $r['nama_siswa'] = trim((string)$matchedS['nama_siswa']);
+                        if (trim((string)($r['kelas'] ?? '')) === '' && !empty($matchedS['kelas'])) {
+                            $r['kelas'] = trim((string)$matchedS['kelas']);
+                        }
+                        if (trim((string)($r['unit'] ?? '')) === '' && !empty($matchedS['jenjang'])) {
+                            $r['unit'] = trim((string)$matchedS['jenjang']);
+                        }
+                    } else {
+                        $r['nama_siswa'] = $candName;
+                    }
+                }
+            }
             $extraTxt = trim(($r['latest_text_1'] ?? '') . ' ' . ($r['latest_text_2'] ?? '') . ' ' . ($r['latest_text_3'] ?? ''));
             $detectedUnit = self::detectUnitFromText($r['unit'] ?? '', $r['kelas'] ?? '', $extraTxt);
             $r['unit_resolved'] = $detectedUnit;
@@ -1456,6 +1533,9 @@ class PembayaranSiswaModel
         $nama = trim((string)($master['nama_siswa'] ?? ''))
             ?: trim((string)($latestImport['nama_siswa'] ?? ''))
             ?: trim((string)($latestSurat['nama_siswa'] ?? ''));
+        if ($nama === '' && $latestImport) {
+            $nama = self::extractStudentNameFromText((string)($latestImport['text_1'] ?? ''));
+        }
         $kelas = trim((string)($master['kelas'] ?? ''))
             ?: trim((string)($latestImport['kelas'] ?? ''))
             ?: trim((string)($latestSurat['kelas'] ?? ''));
@@ -1466,7 +1546,16 @@ class PembayaranSiswaModel
         $extraTxt = $latestImport
             ? trim(($latestImport['text_1'] ?? '') . ' ' . ($latestImport['text_2'] ?? '') . ' ' . ($latestImport['text_3'] ?? ''))
             : '';
-        $unit = self::detectUnitFromText($master['unit'] ?? ($latestSurat['unit'] ?? ''), $kelas, $extraTxt);
+        $siswaMatch = self::lookupSiswaMasterForBilling($idPembayaran, $nama ?: $extraTxt);
+        if ($siswaMatch) {
+            if ($nama === '') {
+                $nama = trim((string)($siswaMatch['nama_lengkap'] ?: ($siswaMatch['nama'] ?? '')));
+            }
+            if ($kelas === '' && !empty($siswaMatch['kelas'])) {
+                $kelas = trim((string)$siswaMatch['kelas']);
+            }
+        }
+        $unit = self::detectUnitFromText($master['unit'] ?? ($latestSurat['unit'] ?? ($siswaMatch['jenjang'] ?? '')), $kelas, $extraTxt);
 
         $totalImport = count($broadcastItems);
         $totalWaSent = 0;
