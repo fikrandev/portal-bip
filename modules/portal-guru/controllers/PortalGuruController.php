@@ -3523,33 +3523,158 @@ class PortalGuruController
     }
 
     /**
-     * Pencatatan Keterlambatan Siswa
+     * Pencatatan Keterlambatan Siswa (Terhubung langsung ke Modul Kelola Keterlambatan Siswa)
      */
     public static function keterlambatanSiswa(): void
     {
         $teacher = self::getLoggedInTeacher();
         self::releaseSessionLock();
-        $classesMap = self::getTeacherClasses($teacher['pegawai_id'], $teacher['name']);
-        $classes = !empty($classesMap) ? array_keys($classesMap) : [];
+
+        require_once BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+        KeterlambatanSiswaModel::init();
+
+        $teacherUnit = KeterlambatanSiswaModel::normalizeUnit($teacher['unit'] ?? ($teacher['unit_tugas'] ?? ''));
+        if (!in_array($teacherUnit, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+            $teacherUnit = '';
+        }
+
+        $classes = KeterlambatanSiswaModel::getKelasOptions($teacherUnit);
         if (empty($classes)) {
-            try {
-                $allK = Database::getInstance()->findAll("SELECT nama_kelas FROM kelas WHERE is_active = 1 ORDER BY tingkat ASC, nama_kelas ASC LIMIT 10");
-                foreach ($allK as $k) {
-                    $classes[] = $k['nama_kelas'];
-                }
-            } catch (Throwable $e) {
+            $classes = KeterlambatanSiswaModel::getKelasOptions('');
+        }
+
+        $data = KeterlambatanSiswaModel::getMobileFeed($teacherUnit ?: null, 80);
+
+        self::render('keterlambatan_siswa', [
+            'pageTitle'    => 'Pencatatan Keterlambatan Siswa',
+            'activeTab'    => 'keterlambatan',
+            'summary'      => $data['summary'],
+            'records'      => $data['records'],
+            'classes'      => $classes,
+            'teacherUnit'  => $teacherUnit,
+            'myPegawaiId'  => (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0)),
+        ]);
+    }
+
+    /**
+     * API Mobile: Live Search Siswa untuk Pencatatan Keterlambatan
+     */
+    public static function searchSiswaKeterlambatan(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        require_once BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+
+        $q     = trim((string)($_GET['q'] ?? ''));
+        $kelas = trim((string)($_GET['kelas'] ?? ''));
+        $unit  = trim((string)($_GET['unit'] ?? ''));
+        if ($unit === '') {
+            $tu = KeterlambatanSiswaModel::normalizeUnit($teacher['unit'] ?? ($teacher['unit_tugas'] ?? ''));
+            if (in_array($tu, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+                $unit = $tu;
             }
         }
 
-        $data = PortalGuruModel::getLateStudentRecords();
+        try {
+            $items = KeterlambatanSiswaModel::searchSiswa($q, $unit, $kelas, 35);
+            echo json_encode(['success' => true, 'items' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'items' => [], 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
 
-        self::render('keterlambatan_siswa', [
-            'pageTitle' => 'Pencatatan Keterlambatan Siswa',
-            'activeTab' => 'keterlambatan',
-            'summary' => $data['summary'],
-            'records' => $data['records'],
-            'classes' => $classes
-        ]);
+    /**
+     * API Mobile: Simpan Catatan Keterlambatan Siswa langsung ke tabel `keterlambatan_siswa`
+     */
+    public static function submitKeterlambatanSiswa(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['user_id'] ?? Auth::id() ?? 1));
+        $guruNama = trim((string)($teacher['name'] ?? Auth::name() ?? 'Guru'));
+        $teacherUnit = trim((string)($teacher['unit'] ?? ($teacher['unit_tugas'] ?? '')));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+
+        try {
+            $payload = $_POST;
+            if (empty($payload['unit']) && $teacherUnit !== '') {
+                $payload['unit'] = $teacherUnit;
+            }
+            $created = KeterlambatanSiswaModel::create($payload, $pegawaiId, $guruNama, 'portal_guru');
+            $tuNorm = KeterlambatanSiswaModel::normalizeUnit($teacherUnit);
+            $feed = KeterlambatanSiswaModel::getMobileFeed(in_array($tuNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true) ? $tuNorm : null, 1);
+
+            echo json_encode([
+                'success' => true,
+                'message' => 'Keterlambatan siswa berhasil disimpan & langsung terhubung ke Modul Kelola Keterlambatan Siswa!',
+                'record'  => [
+                    'id'           => (int)$created['id'],
+                    'kode'         => (string)$created['kode_keterlambatan'],
+                    'studentName'  => (string)$created['nama_siswa'],
+                    'nisn'         => (string)($created['nisn'] ?: '-'),
+                    'class'        => (string)$created['kelas'],
+                    'unit'         => (string)($created['unit'] ?: ''),
+                    'date'         => KeterlambatanSiswaModel::formatTanggalIndo($created['tanggal']),
+                    'time'         => substr((string)$created['jam_kedatangan'], 0, 5) . ' WITA',
+                    'minutesLate'  => (int)$created['menit_terlambat'],
+                    'reason'       => (string)$created['alasan'],
+                    'action'       => (string)$created['tindakan_pembinaan'],
+                    'notes'        => (string)($created['catatan'] ?? ''),
+                    'recordedBy'   => (string)($created['pencatat_label'] ?? $guruNama),
+                    'recordedById' => (int)($created['guru_pencatat_id'] ?? $pegawaiId),
+                    'status'       => (string)($created['status'] ?: 'Selesai Dibina'),
+                    'sumber'       => 'portal_guru',
+                ],
+                'summary' => $feed['summary'],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
+     * API Mobile: Hapus catatan keterlambatan milik sendiri (atau admin)
+     */
+    public static function deleteKeterlambatanSiswa(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['user_id'] ?? Auth::id() ?? 0));
+        $isAdmin = class_exists('Auth') && (Auth::isSuperAdmin() || (class_exists('RBAC') && RBAC::hasPermission('keterlambatan_siswa.delete')));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'ID catatan tidak valid.']);
+            exit;
+        }
+        $row = KeterlambatanSiswaModel::findById($id);
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Catatan tidak ditemukan.']);
+            exit;
+        }
+        if (!$isAdmin && (int)$row['guru_pencatat_id'] !== $pegawaiId) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Anda hanya dapat menghapus catatan yang Anda buat sendiri.']);
+            exit;
+        }
+
+        KeterlambatanSiswaModel::delete($id);
+        echo json_encode(['success' => true, 'message' => 'Catatan keterlambatan berhasil dihapus.'], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /**

@@ -137,6 +137,14 @@ if (!function_exists('getPersonalModuleSubItems')) {
                 ];
                 break;
 
+            case 'kelola-keterlambatan-siswa':
+                $raw = [
+                    ['label' => 'Dashboard Keterlambatan', 'url' => url('kelola-keterlambatan-siswa?tab=dashboard'), 'match' => '/kelola-keterlambatan-siswa', 'tab' => 'dashboard', 'default_tab' => true, 'perm' => 'keterlambatan_siswa.dashboard'],
+                    ['label' => 'Data Keterlambatan',      'url' => url('kelola-keterlambatan-siswa?tab=data'),      'match' => '/kelola-keterlambatan-siswa', 'tab' => 'data',      'perm' => 'keterlambatan_siswa.view'],
+                    ['label' => 'Rekap & Ranking Siswa',   'url' => url('kelola-keterlambatan-siswa?tab=rekap'),     'match' => '/kelola-keterlambatan-siswa', 'tab' => 'rekap',     'perm' => 'keterlambatan_siswa.view'],
+                ];
+                break;
+
             case 'kelola-quran-siswa':
                 $raw = [
                     ['label' => 'Dashboard Qur\'an',     'url' => url('kelola-quran-siswa'),                'match' => '/kelola-quran-siswa',                'exact' => true,  'perm' => 'quran_siswa.dashboard'],

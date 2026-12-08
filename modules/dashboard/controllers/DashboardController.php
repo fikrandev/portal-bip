@@ -62,6 +62,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Kelola Keterlambatan Siswa (Group Kesiswaan) otomatis terdaftar & permission aktif
+        if (empty($_SESSION['_keterlambatan_siswa_bootstrapped_v1'])) {
+            $ksModelFile = MODULES_PATH . '/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
+            if (is_file($ksModelFile)) {
+                require_once $ksModelFile;
+                KeterlambatanSiswaModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_keterlambatan_siswa_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');
