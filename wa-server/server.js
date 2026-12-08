@@ -20,13 +20,143 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
-    makeCacheableSignalKeyStore
+    makeCacheableSignalKeyStore,
+    jidNormalizedUser
 } = require('@whiskeysockets/baileys');
 
 const app = express();
 const PORT = process.env.PORT || 8001;
 const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
+const SENT_CACHE_PATH = path.join(__dirname, 'sent_messages_cache.json');
 const SCHEDULER_CONFIG_PATH = path.join(__dirname, 'scheduler-config.json');
+
+// Zero-dependency TTL cache kompatibel dengan CacheStore Baileys (msgRetryCounterCache)
+function createTtlCache(defaultTtlMs = 15 * 60 * 1000, maxEntries = 3000) {
+    const store = new Map();
+    return {
+        get(key) {
+            const k = String(key);
+            const item = store.get(k);
+            if (!item) return undefined;
+            if (item.exp && Date.now() > item.exp) {
+                store.delete(k);
+                return undefined;
+            }
+            return item.val;
+        },
+        set(key, val, ttlSec) {
+            const k = String(key);
+            const ttlMs = typeof ttlSec === 'number' && ttlSec > 0 ? ttlSec * 1000 : defaultTtlMs;
+            store.set(k, { val, exp: Date.now() + ttlMs });
+            if (store.size > maxEntries) {
+                const oldestKey = store.keys().next().value;
+                if (oldestKey !== undefined) store.delete(oldestKey);
+            }
+        },
+        del(key) {
+            store.delete(String(key));
+        },
+        flushAll() {
+            store.clear();
+        }
+    };
+}
+
+const msgRetryCounterCache = createTtlCache(30 * 60 * 1000, 4000);
+const jidLookupCache = createTtlCache(12 * 60 * 60 * 1000, 5000);
+
+// Penyimpanan pesan terkirim (in-memory + file JSON) agar callback getMessage(key) Baileys
+// selalu bisa menjawab Signal Retry Receipt dan mencegah "Menunggu pesan ini" di perangkat penerima
+const SENT_STORE_MAX = 2000;
+const SENT_STORE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
+const sentMessageStore = new Map();
+let sentStoreSaveTimer = null;
+
+function normalizeJidSafe(jid) {
+    if (!jid) return '';
+    if (typeof jidNormalizedUser === 'function') {
+        try {
+            return jidNormalizedUser(jid);
+        } catch (e) {}
+    }
+    return String(jid).replace(/:\d+@/, '@');
+}
+
+function loadSentMessageStore() {
+    try {
+        if (!fs.existsSync(SENT_CACHE_PATH)) return;
+        const raw = fs.readFileSync(SENT_CACHE_PATH, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return;
+        const cutoff = Date.now() - SENT_STORE_TTL_MS;
+        for (const entry of parsed) {
+            if (entry && entry.id && entry.message && (!entry.ts || entry.ts >= cutoff)) {
+                sentMessageStore.set(String(entry.id), {
+                    message: entry.message,
+                    ts: entry.ts || Date.now()
+                });
+            }
+        }
+        while (sentMessageStore.size > SENT_STORE_MAX) {
+            const firstKey = sentMessageStore.keys().next().value;
+            if (firstKey !== undefined) sentMessageStore.delete(firstKey);
+        }
+    } catch (e) {
+        console.warn('[WA Gateway eportal] Gagal memuat sent_messages_cache:', e.message);
+    }
+}
+
+function scheduleSaveSentMessageStore() {
+    if (sentStoreSaveTimer) return;
+    sentStoreSaveTimer = setTimeout(() => {
+        sentStoreSaveTimer = null;
+        try {
+            const cutoff = Date.now() - SENT_STORE_TTL_MS;
+            const out = [];
+            for (const [id, entry] of sentMessageStore.entries()) {
+                if (entry && entry.message && (!entry.ts || entry.ts >= cutoff)) {
+                    out.push({ id, message: entry.message, ts: entry.ts || Date.now() });
+                }
+            }
+            const tmpPath = `${SENT_CACHE_PATH}.tmp`;
+            fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
+            fs.renameSync(tmpPath, SENT_CACHE_PATH);
+        } catch (e) {
+            console.warn('[WA Gateway eportal] Gagal menyimpan sent_messages_cache:', e.message);
+        }
+    }, 1500);
+}
+
+function rememberSentMessage(key, message) {
+    if (!key || !key.id || !message) return;
+    const msgId = String(key.id);
+    sentMessageStore.set(msgId, { message, ts: Date.now() });
+    while (sentMessageStore.size > SENT_STORE_MAX) {
+        const firstKey = sentMessageStore.keys().next().value;
+        if (firstKey !== undefined) sentMessageStore.delete(firstKey);
+    }
+    scheduleSaveSentMessageStore();
+}
+
+function getStoredMessage(key) {
+    if (!key || !key.id) return undefined;
+    const entry = sentMessageStore.get(String(key.id));
+    if (!entry || !entry.message) return undefined;
+    return entry.message;
+}
+
+function clearSentMessageStore() {
+    sentMessageStore.clear();
+    msgRetryCounterCache.flushAll();
+    jidLookupCache.flushAll();
+    try {
+        if (fs.existsSync(SENT_CACHE_PATH)) {
+            fs.unlinkSync(SENT_CACHE_PATH);
+        }
+    } catch (e) {}
+}
+
+loadSentMessageStore();
 
 // Built-in Reminder Scheduler State
 const lastTriggeredSlots = new Set();
@@ -262,14 +392,16 @@ async function connectToWhatsApp() {
                 keys: cachedKeys
             },
             browser: ['WA Gateway eportal', 'Chrome', '1.0.0'], // Nama perangkat tertaut di WhatsApp HP
+            msgRetryCounterCache,
+            getMessage: async (key) => getStoredMessage(key),
             syncFullHistory: false,
             markOnlineOnConnect: false,
             generateHighQualityLinkPreview: false,
             keepAliveIntervalMs: 25000, // Ping rutin setiap 25 detik agar koneksi tidak diam-diam diputus NAT/VPS
             connectTimeoutMs: 45000,
             defaultQueryTimeoutMs: 45000,
-            retryRequestDelayMs: 2000,
-            maxMsgRetryCount: 3
+            retryRequestDelayMs: 1500,
+            maxMsgRetryCount: 5
         });
         sock = currentSock;
 
@@ -294,10 +426,16 @@ async function connectToWhatsApp() {
             }
         });
 
-        // Event: Aktivitas masuk (tandai socket sehat/hidup)
-        currentSock.ev.on('messages.upsert', () => {
+        // Event: Aktivitas masuk (tandai socket sehat/hidup & simpan pesan keluar untuk Signal retry)
+        currentSock.ev.on('messages.upsert', (upsert) => {
             if (sock !== currentSock) return;
             lastActivityAt = Date.now();
+            const msgs = Array.isArray(upsert?.messages) ? upsert.messages : [];
+            for (const m of msgs) {
+                if (m && m.key && m.key.id && m.message && m.key.fromMe) {
+                    rememberSentMessage(m.key, m.message);
+                }
+            }
         });
 
         // Event: Update Status Koneksi & QR Code
@@ -519,10 +657,32 @@ function clearAuthDir() {
             fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         }
         fs.mkdirSync(AUTH_DIR, { recursive: true });
+        clearSentMessageStore();
         console.log('[WA Gateway eportal] Folder auth session berhasil dibersihkan.');
     } catch (err) {
         console.error('[WA Gateway eportal] Gagal membersihkan auth dir:', err.message);
     }
+}
+
+async function resolveCanonicalJid(activeSock, rawJid) {
+    const cleanNum = String(rawJid || '').replace('@s.whatsapp.net', '');
+    if (!cleanNum) return rawJid;
+    const cached = jidLookupCache.get(cleanNum);
+    if (cached) return cached;
+    try {
+        if (activeSock && typeof activeSock.onWhatsApp === 'function') {
+            const res = await Promise.race([
+                activeSock.onWhatsApp(cleanNum),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 5000))
+            ]);
+            if (Array.isArray(res) && res[0] && res[0].exists && res[0].jid) {
+                const normalized = normalizeJidSafe(res[0].jid) || res[0].jid;
+                jidLookupCache.set(cleanNum, normalized);
+                return normalized;
+            }
+        }
+    } catch (e) {}
+    return rawJid;
 }
 
 // =============================================================================
@@ -644,14 +804,21 @@ app.post('/api/send', async (req, res) => {
 
         let targetJid = jid;
         if (isSelf && sock.user && sock.user.id) {
-            targetJid = sock.user.id;
+            // Wajib normalisasi (hapus suffix device :XX) agar pesan terenkripsi benar untuk semua perangkat (HP & WA Web)
+            targetJid = normalizeJidSafe(sock.user.id) || jid;
+        } else {
+            targetJid = await resolveCanonicalJid(sock, jid);
         }
 
         // Kirim pesan dengan timeout 25 detik agar tidak menggantung selamanya saat socket mati diam-diam
+        const textBody = String(message);
         const sent = await Promise.race([
-            sock.sendMessage(targetJid, { text: message }),
+            sock.sendMessage(targetJid, { text: textBody }),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (25s)')), 25000))
         ]);
+        if (sent && sent.key && sent.key.id) {
+            rememberSentMessage(sent.key, sent.message || { conversation: textBody });
+        }
         lastActivityAt = Date.now();
         consecutiveSendTimeouts = 0;
         console.log(`[WA Gateway eportal] Pesan berhasil dikirim. Target: ${targetJid}, ID: ${sent?.key?.id}`);

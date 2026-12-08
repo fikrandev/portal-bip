@@ -22,13 +22,119 @@ const {
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
-    makeCacheableSignalKeyStore
+    makeCacheableSignalKeyStore,
+    jidNormalizedUser
 } = require('@whiskeysockets/baileys');
 
 const app = express();
 const PORT = Number(process.env.PORT || 8002);
 const SERVER_NAME = process.env.WA_SERVER_NAME || 'WA Gateway Keuangan BIP';
 const AUTH_DIR = path.join(__dirname, 'auth_info_keuangan');
+const SENT_CACHE_PATH = path.join(__dirname, 'sent_messages_cache.json');
+
+function createTtlCache(defaultTtlMs = 15 * 60 * 1000, maxEntries = 3000) {
+    const store = new Map();
+    return {
+        get(key) {
+            const k = String(key);
+            const item = store.get(k);
+            if (!item) return undefined;
+            if (item.exp && Date.now() > item.exp) {
+                store.delete(k);
+                return undefined;
+            }
+            return item.val;
+        },
+        set(key, val, ttlSec) {
+            const k = String(key);
+            const ttlMs = typeof ttlSec === 'number' && ttlSec > 0 ? ttlSec * 1000 : defaultTtlMs;
+            store.set(k, { val, exp: Date.now() + ttlMs });
+            if (store.size > maxEntries) {
+                const oldestKey = store.keys().next().value;
+                if (oldestKey !== undefined) store.delete(oldestKey);
+            }
+        },
+        del(key) { store.delete(String(key)); },
+        flushAll() { store.clear(); }
+    };
+}
+
+const msgRetryCounterCache = createTtlCache(30 * 60 * 1000, 4000);
+const jidLookupCache = createTtlCache(12 * 60 * 60 * 1000, 5000);
+const SENT_STORE_MAX = 2000;
+const SENT_STORE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const sentMessageStore = new Map();
+let sentStoreSaveTimer = null;
+
+function normalizeJidSafe(jid) {
+    if (!jid) return '';
+    if (typeof jidNormalizedUser === 'function') {
+        try { return jidNormalizedUser(jid); } catch (e) {}
+    }
+    return String(jid).replace(/:\d+@/, '@');
+}
+
+function loadSentMessageStore() {
+    try {
+        if (!fs.existsSync(SENT_CACHE_PATH)) return;
+        const parsed = JSON.parse(fs.readFileSync(SENT_CACHE_PATH, 'utf8'));
+        if (!Array.isArray(parsed)) return;
+        const cutoff = Date.now() - SENT_STORE_TTL_MS;
+        for (const entry of parsed) {
+            if (entry && entry.id && entry.message && (!entry.ts || entry.ts >= cutoff)) {
+                sentMessageStore.set(String(entry.id), { message: entry.message, ts: entry.ts || Date.now() });
+            }
+        }
+        while (sentMessageStore.size > SENT_STORE_MAX) {
+            const firstKey = sentMessageStore.keys().next().value;
+            if (firstKey !== undefined) sentMessageStore.delete(firstKey);
+        }
+    } catch (e) {}
+}
+
+function scheduleSaveSentMessageStore() {
+    if (sentStoreSaveTimer) return;
+    sentStoreSaveTimer = setTimeout(() => {
+        sentStoreSaveTimer = null;
+        try {
+            const cutoff = Date.now() - SENT_STORE_TTL_MS;
+            const out = [];
+            for (const [id, entry] of sentMessageStore.entries()) {
+                if (entry && entry.message && (!entry.ts || entry.ts >= cutoff)) {
+                    out.push({ id, message: entry.message, ts: entry.ts || Date.now() });
+                }
+            }
+            const tmpPath = `${SENT_CACHE_PATH}.tmp`;
+            fs.writeFileSync(tmpPath, JSON.stringify(out), 'utf8');
+            fs.renameSync(tmpPath, SENT_CACHE_PATH);
+        } catch (e) {}
+    }, 1500);
+}
+
+function rememberSentMessage(key, message) {
+    if (!key || !key.id || !message) return;
+    sentMessageStore.set(String(key.id), { message, ts: Date.now() });
+    while (sentMessageStore.size > SENT_STORE_MAX) {
+        const firstKey = sentMessageStore.keys().next().value;
+        if (firstKey !== undefined) sentMessageStore.delete(firstKey);
+    }
+    scheduleSaveSentMessageStore();
+}
+
+function getStoredMessage(key) {
+    if (!key || !key.id) return undefined;
+    const entry = sentMessageStore.get(String(key.id));
+    return entry && entry.message ? entry.message : undefined;
+}
+
+function clearSentMessageStore() {
+    sentMessageStore.clear();
+    msgRetryCounterCache.flushAll();
+    jidLookupCache.flushAll();
+    try { if (fs.existsSync(SENT_CACHE_PATH)) fs.unlinkSync(SENT_CACHE_PATH); } catch (e) {}
+}
+
+loadSentMessageStore();
 
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
@@ -189,9 +295,31 @@ function clearAuthDir() {
             fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         }
         fs.mkdirSync(AUTH_DIR, { recursive: true });
+        clearSentMessageStore();
     } catch (err) {
         console.error(`[${SERVER_NAME}] Gagal bersihkan auth:`, err.message);
     }
+}
+
+async function resolveCanonicalJid(activeSock, rawJid) {
+    const cleanNum = String(rawJid || '').replace('@s.whatsapp.net', '');
+    if (!cleanNum) return rawJid;
+    const cached = jidLookupCache.get(cleanNum);
+    if (cached) return cached;
+    try {
+        if (activeSock && typeof activeSock.onWhatsApp === 'function') {
+            const res = await Promise.race([
+                activeSock.onWhatsApp(cleanNum),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('onWhatsApp_timeout')), 5000))
+            ]);
+            if (Array.isArray(res) && res[0] && res[0].exists && res[0].jid) {
+                const normalized = normalizeJidSafe(res[0].jid) || res[0].jid;
+                jidLookupCache.set(cleanNum, normalized);
+                return normalized;
+            }
+        }
+    } catch (e) {}
+    return rawJid;
 }
 
 async function connectToWhatsApp() {
@@ -238,14 +366,16 @@ async function connectToWhatsApp() {
             printQRInTerminal: true,
             auth: { creds: state.creds, keys: cachedKeys },
             browser: [SERVER_NAME, 'Chrome', '1.0.0'],
+            msgRetryCounterCache,
+            getMessage: async (key) => getStoredMessage(key),
             syncFullHistory: false,
             markOnlineOnConnect: false,
             generateHighQualityLinkPreview: false,
             keepAliveIntervalMs: 25000,
             connectTimeoutMs: 45000,
             defaultQueryTimeoutMs: 45000,
-            retryRequestDelayMs: 2000,
-            maxMsgRetryCount: 3
+            retryRequestDelayMs: 1500,
+            maxMsgRetryCount: 5
         });
         sock = currentSock;
 
@@ -263,9 +393,15 @@ async function connectToWhatsApp() {
             try { await saveCreds(); } catch (e) {}
         });
 
-        currentSock.ev.on('messages.upsert', () => {
+        currentSock.ev.on('messages.upsert', (upsert) => {
             if (sock !== currentSock) return;
             lastActivityAt = Date.now();
+            const msgs = Array.isArray(upsert?.messages) ? upsert.messages : [];
+            for (const m of msgs) {
+                if (m && m.key && m.key.id && m.message && m.key.fromMe) {
+                    rememberSentMessage(m.key, m.message);
+                }
+            }
         });
 
         currentSock.ev.on('connection.update', async (update) => {
@@ -472,12 +608,18 @@ app.post('/api/send', async (req, res) => {
 
         const targetClean = jid.replace('@s.whatsapp.net', '');
         const isSelf = Boolean(connectedPhone && targetClean === connectedPhone);
-        const targetJid = (isSelf && sock.user && sock.user.id) ? sock.user.id : jid;
+        const targetJid = (isSelf && sock.user && sock.user.id)
+            ? (normalizeJidSafe(sock.user.id) || jid)
+            : (await resolveCanonicalJid(sock, jid));
 
+        const textBody = String(message);
         const sendRes = await Promise.race([
-            sock.sendMessage(targetJid, { text: String(message) }),
+            sock.sendMessage(targetJid, { text: textBody }),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Send message timed out (25s)')), 25000))
         ]);
+        if (sendRes && sendRes.key && sendRes.key.id) {
+            rememberSentMessage(sendRes.key, sendRes.message || { conversation: textBody });
+        }
 
         consecutiveSendTimeouts = 0;
         lastActivityAt = Date.now();

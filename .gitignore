@@ -12,4 +12,8 @@ storage/logs/*.log
 storage/logs/.*.stamp
 storage/logs/*.stamp
 wa-server/scheduler-config.json
+wa-server/sent_messages_cache.json
+wa-server-keuangan/node_modules/
+wa-server-keuangan/auth_info_keuangan/
+wa-server-keuangan/sent_messages_cache.json
 public/uploads/settings/notif_badge_*.png
