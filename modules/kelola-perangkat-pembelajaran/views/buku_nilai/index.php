@@ -78,7 +78,7 @@ if ($active_tab && $active_mapel) {
                 <select name="ta" onchange="this.form.submit()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-primary-500">
                     <?php foreach ($ta_list as $ta): ?>
                         <option value="<?= (int)$ta['id'] ?>" <?= (int)$ta['id'] === (int)$filter_ta ? 'selected' : '' ?>>
-                            <?= e($ta['nama'] ?? ($ta['tahun_ajaran'] ?? ('TA #' . $ta['id']))) ?> <?= !empty($ta['is_active']) ? '(Aktif)' : '' ?>
+                            <?= e($ta['nama_tahun'] ?? ($ta['nama'] ?? ($ta['tahun_ajaran'] ?? ('TA #' . $ta['id'])))) ?> <?= !empty($ta['is_active']) ? '(Aktif)' : '' ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -94,8 +94,11 @@ if ($active_tab && $active_mapel) {
                 <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Unit / Jenjang</label>
                 <select name="unit" onchange="this.form.submit()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-primary-500">
                     <option value="">Semua Unit</option>
-                    <?php foreach ($unit_list as $uOpt): ?>
-                        <option value="<?= e($uOpt) ?>" <?= strtoupper($filter_unit) === strtoupper($uOpt) ? 'selected' : '' ?>><?= e($uOpt) ?></option>
+                    <?php foreach ($unit_list as $uKey => $uOpt):
+                        $uCode = is_array($uOpt) ? (string)($uOpt['alias'] ?? $uKey) : (string)$uOpt;
+                        $uLabel = is_array($uOpt) ? (string)($uOpt['name'] ?? $uCode) : (string)$uOpt;
+                    ?>
+                        <option value="<?= e($uCode) ?>" <?= strtoupper($filter_unit) === strtoupper($uCode) ? 'selected' : '' ?>><?= e($uLabel) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>

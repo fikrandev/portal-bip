@@ -5,7 +5,7 @@
  */
 $logoUrl = defined('SYS_APP_LOGO') && SYS_APP_LOGO ? url(ltrim(SYS_APP_LOGO, '/')) : '';
 $appName = defined('SYS_APP_NAME') ? SYS_APP_NAME : 'Yayasan Bina Insan Palu';
-$taLabel = $selected_ta['nama'] ?? ($selected_ta['tahun_ajaran'] ?? date('Y') . '/' . (date('Y') + 1));
+$taLabel = $selected_ta['nama_tahun'] ?? ($selected_ta['nama'] ?? ($selected_ta['tahun_ajaran'] ?? date('Y') . '/' . (date('Y') + 1)));
 $kelasNama = $active_tab['nama_kelas'] ?? '-';
 $unitNama = $active_tab['unit'] ?? '-';
 $mapelNama = $active_mapel['mata_pelajaran'] ?? '-';
