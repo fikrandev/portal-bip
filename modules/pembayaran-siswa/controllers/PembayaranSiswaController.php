@@ -90,8 +90,10 @@ class PembayaranSiswaController
             ? PembayaranSiswaModel::getImportedStudentOptions(300)
             : [];
         $nextNomorTagihan = PembayaranSiswaModel::generateNextNomorSurat('tagihan', 'SD');
+        $nextNomorTagihanByUnit = [];
         $nextNomorPanggilanByUnit = [];
         foreach (['PAUD', 'SD', 'SMP', 'SMA'] as $uCode) {
+            $nextNomorTagihanByUnit[$uCode] = PembayaranSiswaModel::generateNextNomorSurat('tagihan', $uCode);
             $nextNomorPanggilanByUnit[$uCode] = PembayaranSiswaModel::generateNextNomorSurat('panggilan_kepsek', $uCode);
         }
 
@@ -504,7 +506,10 @@ class PembayaranSiswaController
         }
 
         $schoolConfigs = PembayaranSiswaModel::getSystemSchoolConfigs();
-        $unitKey = PembayaranSiswaModel::detectUnitFromText($surat['unit'] ?? 'SD', $surat['kelas'] ?? '');
+        $rawUnit = strtoupper(trim((string)($surat['unit'] ?? '')));
+        $unitKey = in_array($rawUnit, ['PAUD', 'SD', 'SMP', 'SMA'], true)
+            ? $rawUnit
+            : PembayaranSiswaModel::detectUnitFromText($rawUnit, $surat['kelas'] ?? '');
         $schoolCfg = $schoolConfigs[$unitKey] ?? $schoolConfigs['SD'];
         $bendaharaInfo = PembayaranSiswaModel::getBendaharaInfo();
 

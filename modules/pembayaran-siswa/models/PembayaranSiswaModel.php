@@ -615,10 +615,45 @@ class PembayaranSiswaModel
      * Import Excel Broadcast Tagihan
      * Format kolom: no, id_pembayaran, text_1, text_2, text_3, text_4, text_5 (plus opsional no_wa, nama_siswa, kelas)
      */
+    /**
+     * Format nominal angka di kolom text_1..text_5 hasil import Excel agar 600000 tampil 600.000
+     * (tidak mengubah tahun 1900-2100, nomor HP, atau nomor rekening/VA panjang >=10 digit).
+     */
+    public static function formatBroadcastTextCell(string $val): string
+    {
+        $trimmed = trim($val);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        // 1. Jika isi sel berupa angka murni tanpa pemisah (misal 600000 atau 600000.00 hasil format General Excel)
+        if (preg_match('/^([1-9]\d{3,8})(?:\.(\d+))?$/', $trimmed, $m)) {
+            $intPart = (int)$m[1];
+            $decPart = isset($m[2]) ? rtrim($m[2], '0') : '';
+            // Jangan format angka tahun (1900..2100)
+            if ($decPart === '' && $intPart >= 1900 && $intPart <= 2100) {
+                return $trimmed;
+            }
+            $formatted = number_format($intPart, 0, ',', '.');
+            return $decPart !== '' ? ($formatted . ',' . substr($decPart, 0, 2)) : $formatted;
+        }
+
+        // 2. Jika terdapat teks "Rp 600000" / "Rp.600000" tanpa titik ribuan, rapikan menjadi "Rp 600.000"
+        $trimmed = (string)preg_replace_callback(
+            '/\b(Rp\.?\s*)([1-9]\d{3,8})(?![.,\d])/i',
+            static function (array $m): string {
+                return rtrim($m[1]) . ' ' . number_format((int)$m[2], 0, ',', '.');
+            },
+            $trimmed
+        );
+
+        return $trimmed;
+    }
+
     public static function importBroadcastExcel(array $file, string $namaBatch, string $periodeLabel = '', ?int $userId = null, string $userName = 'Admin'): array
     {
         self::init();
-        $parsed = ExcelHelper::parseUpload($file);
+        $parsed = ExcelHelper::parseUpload($file, ['format_numbers' => true]);
         $rows = $parsed['rows'] ?? [];
         if (empty($rows)) {
             throw new RuntimeException('File Excel kosong atau tidak ditemukan baris data.');
@@ -716,6 +751,18 @@ class PembayaranSiswaModel
                     $t3 = trim((string)($rawArr[4] ?? ''));
                     $t4 = trim((string)($rawArr[5] ?? ''));
                     $t5 = trim((string)($rawArr[6] ?? ''));
+                }
+
+                // Pastikan nominal angka pada text_1..text_5 tetap berformat ribuan (misal 600000 -> 600.000)
+                $t1 = self::formatBroadcastTextCell($t1);
+                $t2 = self::formatBroadcastTextCell($t2);
+                $t3 = self::formatBroadcastTextCell($t3);
+                $t4 = self::formatBroadcastTextCell($t4);
+                $t5 = self::formatBroadcastTextCell($t5);
+
+                // Bersihkan id_pembayaran jika kebetulan diformat ribuan di Excel (misal 20.260.001 -> 20260001)
+                if (preg_match('/^\d{1,3}(?:\.\d{3})+$/', $idPay)) {
+                    $idPay = str_replace('.', '', $idPay);
                 }
 
                 foreach (['text_1' => $t1, 'text_2' => $t2, 'text_3' => $t3, 'text_4' => $t4, 'text_5' => $t5] as $fk => $fv) {
@@ -925,14 +972,17 @@ class PembayaranSiswaModel
             $rows = self::db()->findAll("
                 SELECT setting_key, setting_value
                 FROM `settings`
-                WHERE setting_key LIKE 'nama_sekolah_%'
-                   OR setting_key LIKE 'kepala_sekolah_%'
-                   OR setting_key LIKE 'nip_kepala_sekolah_%'
-                   OR setting_key LIKE 'logo_unit_%'
-                   OR setting_key IN ('app_logo', 'app_name')
+                WHERE LOWER(setting_key) LIKE 'nama_sekolah_%'
+                   OR LOWER(setting_key) LIKE 'kepala_sekolah_%'
+                   OR LOWER(setting_key) LIKE 'nip_kepala_sekolah_%'
+                   OR LOWER(setting_key) LIKE 'logo_unit_%'
+                   OR LOWER(setting_key) IN ('app_logo', 'app_name')
             ");
             foreach ($rows as $r) {
-                $settingsMap[(string)$r['setting_key']] = trim((string)($r['setting_value'] ?? ''));
+                $k = trim((string)$r['setting_key']);
+                $v = trim((string)($r['setting_value'] ?? ''));
+                $settingsMap[$k] = $v;
+                $settingsMap[strtolower($k)] = $v;
             }
         } catch (Throwable $e) {
         }
@@ -948,6 +998,32 @@ class PembayaranSiswaModel
             }
         } catch (Throwable $e) {
         }
+
+        // Fallback Kepala Sekolah dari data pegawai aktif / penugasan jika di settings belum terisi
+        $pegawaiKepsekByUnit = [];
+        try {
+            $pegRows = self::db()->findAll("
+                SELECT nama, gelar, jabatan, unit_tugas, niy
+                FROM `pegawai`
+                WHERE is_active = 1
+                  AND (LOWER(COALESCE(jabatan, '')) LIKE '%kepala sekolah%' OR LOWER(COALESCE(jabatan, '')) LIKE '%kepala paud%' OR LOWER(COALESCE(jabatan, '')) LIKE '%kepsek%')
+                  AND LOWER(COALESCE(jabatan, '')) NOT LIKE '%wakil%'
+            ");
+            foreach ($pegRows as $pr) {
+                $uDet = self::detectUnitFromText((string)($pr['unit_tugas'] ?? ''), (string)($pr['jabatan'] ?? ''), '', '');
+                if ($uDet !== '' && !isset($pegawaiKepsekByUnit[$uDet])) {
+                    $nm = trim((string)($pr['nama'] ?? ''));
+                    $gl = trim((string)($pr['gelar'] ?? ''));
+                    if ($nm !== '' && $gl !== '' && stripos($nm, $gl) === false) {
+                        $nm .= ', ' . ltrim($gl, ', ');
+                    }
+                    $pegawaiKepsekByUnit[$uDet] = [
+                        'nama' => $nm,
+                        'nip'  => trim((string)($pr['niy'] ?? '')),
+                    ];
+                }
+            }
+        } catch (Throwable $e) {}
 
         $appLogo = $settingsMap['app_logo'] ?? '';
         $defaults = [
@@ -983,11 +1059,15 @@ class PembayaranSiswaModel
 
         $configs = [];
         foreach ($defaults as $u => $def) {
+            $uLow = strtolower($u);
             $kop = $kopMap[$u] ?? [];
-            $namaSekolah = ($settingsMap['nama_sekolah_' . $u] ?? '') ?: (trim((string)($kop['baris_2'] ?? '')) ?: $def['nama_sekolah']);
-            $kepsekNama  = $settingsMap['kepala_sekolah_' . $u] ?? '';
-            $kepsekNip   = $settingsMap['nip_kepala_sekolah_' . $u] ?? '';
-            $logoUnit    = ($settingsMap['logo_unit_' . $u] ?? '') ?: $appLogo;
+            $namaSekolah = ($settingsMap['nama_sekolah_' . $u] ?? ($settingsMap['nama_sekolah_' . $uLow] ?? ''))
+                ?: (trim((string)($kop['baris_2'] ?? '')) ?: $def['nama_sekolah']);
+            $kepsekNama = ($settingsMap['kepala_sekolah_' . $u] ?? ($settingsMap['kepala_sekolah_' . $uLow] ?? ''))
+                ?: (trim((string)($kop['penandatangan_nama'] ?? '')) ?: ($pegawaiKepsekByUnit[$u]['nama'] ?? ''));
+            $kepsekNip = ($settingsMap['nip_kepala_sekolah_' . $u] ?? ($settingsMap['nip_kepala_sekolah_' . $uLow] ?? ''))
+                ?: (trim((string)($kop['penandatangan_niy'] ?? '')) ?: ($pegawaiKepsekByUnit[$u]['nip'] ?? ''));
+            $logoUnit = ($settingsMap['logo_unit_' . $u] ?? ($settingsMap['logo_unit_' . $uLow] ?? '')) ?: $appLogo;
 
             $configs[$u] = [
                 'unit'            => $u,
@@ -1078,18 +1158,33 @@ class PembayaranSiswaModel
         return $fallback;
     }
 
-    public static function detectUnitFromText(?string $unit, ?string $kelas = '', string $extraText = ''): string
+    public static function detectUnitFromText(?string $unit, ?string $kelas = '', string $extraText = '', string $default = 'SD'): string
     {
         $u = strtoupper(trim((string)$unit));
         if (in_array($u, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
             return $u;
         }
-        $hay = strtoupper(trim($u . ' ' . (string)$kelas . ' ' . $extraText));
-        if (preg_match('/\b(PAUD|TK|KB|PLAYGROUP|TKA|TKB)\b/i', $hay)) return 'PAUD';
-        if (preg_match('/\b(SMA|SMAIT|KELAS\s*1[0-2]|X[\s\-]|XI[\s\-]|XII[\s\-])\b/i', $hay)) return 'SMA';
+        if ($u !== '') {
+            if (preg_match('/^(PAUD|TK|KB)\b/i', $u)) return 'PAUD';
+            if (preg_match('/^SMA(?:IT|\s*IT)?\b/i', $u)) return 'SMA';
+            if (preg_match('/^SMP(?:IT|\s*IT)?\b/i', $u)) return 'SMP';
+            if (preg_match('/^SD(?:IT|\s*IT)?\b/i', $u)) return 'SD';
+        }
+
+        $kls = strtoupper(trim((string)$kelas));
+        if ($kls !== '') {
+            if (preg_match('/\b(PAUD|TK|KB|PLAYGROUP|TKA|TKB|KELOMPOK\s*[AB])\b/i', $kls)) return 'PAUD';
+            if (preg_match('/\b(SMA|SMAIT|XII|XI)\b/i', $kls) || preg_match('/^(?:KELAS\s*)?(?:1[0-2]|X)(?:\b|[A-Z\-])/i', $kls)) return 'SMA';
+            if (preg_match('/\b(SMP|SMPIT|VII|VIII|IX)\b/i', $kls) || preg_match('/^(?:KELAS\s*)?[7-9](?:\b|[A-Z\-])/i', $kls)) return 'SMP';
+            if (preg_match('/\b(SD|SDIT)\b/i', $kls) || preg_match('/^(?:KELAS\s*)?[1-6](?:\b|[A-Z\-])/i', $kls)) return 'SD';
+        }
+
+        $hay = strtoupper(trim($u . ' ' . $kls . ' ' . $extraText));
+        if (preg_match('/\b(PAUD|PAUDIT|TK|TKIT|KB|PLAYGROUP|TKA|TKB)\b/i', $hay)) return 'PAUD';
+        if (preg_match('/\b(SMA|SMAIT|KELAS\s*1[0-2]|X[\s\-]|XI[\s\-]|XII[\s\-]|XI|XII)\b/i', $hay)) return 'SMA';
         if (preg_match('/\b(SMP|SMPIT|KELAS\s*[7-9]|VII|VIII|IX)\b/i', $hay)) return 'SMP';
         if (preg_match('/\b(SD|SDIT|KELAS\s*[1-6])\b/i', $hay)) return 'SD';
-        return 'SD';
+        return $default;
     }
 
     public static function toRoman(int $number): string
@@ -1760,6 +1855,7 @@ class PembayaranSiswaModel
                         'nama_ibu'              => $pref['nama_ibu'] ?? '',
                         'nama_wali'             => $pref['nama_wali'] ?: 'Bapak/Ibu Orang Tua / Wali Murid',
                         'unit'                  => $pref['unit'],
+                        'unit_detected'         => !empty($pref['unit_detected']),
                         'kelas'                 => $pref['kelas'],
                         'nis'                   => '',
                         'nisn'                  => '',
@@ -1859,11 +1955,13 @@ class PembayaranSiswaModel
             $namaWali = self::formatNamaOrangTua($namaAyah, $namaIbu);
         }
 
-        $unit = self::detectUnitFromText(
+        $unitDetected = self::detectUnitFromText(
             trim((string)($master['unit'] ?? '')) ?: trim((string)($siswaRow['jenjang'] ?? '')),
             $kelas,
-            $extraTxt
+            $extraTxt,
+            ''
         );
+        $unit = $unitDetected !== '' ? $unitDetected : 'SD';
 
         $totalPanggilan = (int)($counts['total_surat_panggilan'] ?? 0);
 
@@ -1877,6 +1975,7 @@ class PembayaranSiswaModel
             'nama_ibu'             => $namaIbu,
             'nama_wali'            => $namaWali,
             'unit'                 => $unit,
+            'unit_detected'        => $unitDetected !== '',
             'kelas'                => $kelas,
             'no_wa'                => $noWa,
             'text_1'               => (string)($item['text_1'] ?? ''),
@@ -1922,11 +2021,16 @@ class PembayaranSiswaModel
         $kelas     = trim((string)($data['kelas'] ?? '')) ?: ($prefill['kelas'] ?: null);
         $noWa      = trim((string)($data['no_wa'] ?? '')) ?: ($prefill['no_wa'] ?: null);
 
-        $unit = self::detectUnitFromText(
-            trim((string)($data['unit'] ?? '')) ?: $prefill['unit'],
-            $kelas,
-            (string)($data['text_1'] ?? $prefill['text_1'])
-        );
+        $explicitUnit = strtoupper(trim((string)($data['unit'] ?? '')));
+        if (in_array($explicitUnit, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+            $unit = $explicitUnit;
+        } else {
+            $unit = self::detectUnitFromText(
+                $explicitUnit ?: $prefill['unit'],
+                $kelas,
+                (string)($data['text_1'] ?? $prefill['text_1'])
+            );
+        }
 
         $tanggalSurat = trim((string)($data['tanggal_surat'] ?? ''));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalSurat)) {

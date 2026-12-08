@@ -476,7 +476,7 @@ class ExcelHelper
     /**
      * Parse uploaded spreadsheet file (Supports XLSX, XLS XML, HTML Table, and CSV)
      */
-    public static function parseUpload(array $file): array
+    public static function parseUpload(array $file, array $options = []): array
     {
         if (!isset($file['tmp_name']) || !file_exists($file['tmp_name'])) {
             throw new Exception("File upload tidak ditemukan.");
@@ -498,7 +498,7 @@ class ExcelHelper
         // 1. Check if XLSX (Zip format starting with 'PK\x03\x04')
         if (str_starts_with($magic, "PK\x03\x04") || $ext === 'xlsx') {
             try {
-                return self::parseXLSX($filePath);
+                return self::parseXLSX($filePath, $options);
             } catch (Throwable $e) {
                 // Fallback to text parsing if zip fails
             }
@@ -521,9 +521,46 @@ class ExcelHelper
     }
 
     /**
+     * Format angka Excel sesuai numFmtId / formatCode dari xl/styles.xml (misal #,##0 -> 600.000, Rp #,##0 -> Rp 600.000)
+     */
+    private static function formatXlsxNumericValue(string $rawVal, int $numFmtId, string $formatCode): string
+    {
+        if (!is_numeric($rawVal)) {
+            return $rawVal;
+        }
+
+        $num = (float)$rawVal;
+        $codeClean = trim($formatCode);
+        // Ambil bagian format angka positif (sebelum ';' pertama)
+        $posSection = explode(';', $codeClean)[0] ?? '';
+        // Deteksi mata uang Rupiah sebelum menghapus bracket/quote
+        $hasRp = (bool)preg_match('/(?:^|[\[\s"\'])Rp\.?(?:[\s"\'\-\]]|$)/i', $posSection);
+        // Bersihkan tag warna/locale [Red], [$Rp-421] dan literal string "..."
+        $stripped = preg_replace('/\[[^\]]*\]/', '', $posSection);
+        $stripped = preg_replace('/"[^"]*"/', '', (string)$stripped);
+        $stripped = str_replace('\\', '', (string)$stripped);
+
+        // Built-in Excel thousands/currency format IDs: 3,4,5,6,7,8,37,38,39,40,41,42,43,44
+        $builtinThousandsIds = [3, 4, 5, 6, 7, 8, 37, 38, 39, 40, 41, 42, 43, 44];
+        $hasThousandsGrouping = in_array($numFmtId, $builtinThousandsIds, true)
+            || (bool)preg_match('/[#0],[#0]{2,}/', $stripped);
+
+        if ($hasThousandsGrouping) {
+            $roundedInt = round($num);
+            $hasFraction = abs($num - $roundedInt) > 0.00001;
+            $formatted = $hasFraction
+                ? rtrim(rtrim(number_format($num, 2, ',', '.'), '0'), ',')
+                : number_format($roundedInt, 0, ',', '.');
+            return $hasRp ? ('Rp ' . $formatted) : $formatted;
+        }
+
+        return $rawVal;
+    }
+
+    /**
      * Parse modern Microsoft Excel OpenXML (.xlsx) files
      */
-    public static function parseXLSX(string $filePath): array
+    public static function parseXLSX(string $filePath, array $options = []): array
     {
         if (!class_exists('ZipArchive')) {
             throw new Exception("Ekstensi ZipArchive PHP tidak aktif.");
@@ -532,6 +569,37 @@ class ExcelHelper
         $zip = new ZipArchive();
         if ($zip->open($filePath) !== true) {
             throw new Exception("Gagal membuka file Excel (.xlsx). Pastikan file tidak terkunci atau rusak.");
+        }
+
+        $formatNumbers = !empty($options['format_numbers']);
+        $customNumFmts = [];
+        $xfNumFmtIds = [];
+
+        // 0. Optional: Read styles.xml untuk membaca format ribuan / mata uang (misal 600.000 / Rp 600.000)
+        if ($formatNumbers) {
+            $stylesXmlContent = $zip->getFromName('xl/styles.xml');
+            if ($stylesXmlContent !== false) {
+                $prev = libxml_use_internal_errors(true);
+                $xmlSt = simplexml_load_string($stylesXmlContent);
+                libxml_clear_errors();
+                libxml_use_internal_errors($prev);
+
+                if ($xmlSt !== false) {
+                    if (isset($xmlSt->numFmts->numFmt)) {
+                        foreach ($xmlSt->numFmts->numFmt as $nf) {
+                            $nfId = (int)$nf['numFmtId'];
+                            $customNumFmts[$nfId] = (string)$nf['formatCode'];
+                        }
+                    }
+                    if (isset($xmlSt->cellXfs->xf)) {
+                        $xfIdx = 0;
+                        foreach ($xmlSt->cellXfs->xf as $xf) {
+                            $xfNumFmtIds[$xfIdx] = (int)$xf['numFmtId'];
+                            $xfIdx++;
+                        }
+                    }
+                }
+            }
         }
 
         // 1. Read Shared Strings
@@ -604,6 +672,14 @@ class ExcelHelper
                     $val = (string)$c->is->t;
                 } elseif (isset($c->v)) {
                     $val = (string)$c->v;
+                    if ($formatNumbers && ($type === '' || $type === 'n') && isset($c['s']) && is_numeric($val)) {
+                        $xfIdx = (int)$c['s'];
+                        $nfId = $xfNumFmtIds[$xfIdx] ?? 0;
+                        $nfCode = $customNumFmts[$nfId] ?? '';
+                        if ($nfId > 0) {
+                            $val = self::formatXlsxNumericValue($val, $nfId, $nfCode);
+                        }
+                    }
                 }
 
                 $rowData[$colIdx] = trim($val);

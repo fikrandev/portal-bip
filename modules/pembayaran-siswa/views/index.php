@@ -1353,7 +1353,7 @@ $nextNomorPanggilanByUnit = $nextNomorPanggilanByUnit ?? [];
                             <label for="gs_siswa_search_input" class="block text-[11.5px] font-extrabold text-indigo-950">🔍 Cari &amp; Pilih Siswa (Auto-Fill Nama Siswa &amp; Nama Orang Tua)</label>
                             <p class="text-[10.5px] text-indigo-700/90">Berlaku untuk Surat Tagihan &amp; Surat Panggilan Kepsek — ketik nama siswa, kelas, NIS/NISN, atau nama orang tua.</p>
                         </div>
-                        <select id="gs_siswa_search_unit" onchange="triggerGsSiswaSearch(true)"
+                        <select id="gs_siswa_search_unit" onchange="onGsSearchUnitChange()"
                                 class="px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-white text-[11px] font-bold text-indigo-900 shrink-0">
                             <option value="">Semua Unit</option>
                             <option value="PAUD">Unit PAUD</option>
@@ -1614,6 +1614,7 @@ var PS_WA_DELAY_MS = <?= (int)($waDelaySec * 1000) ?>;
 var PS_CURRENT_PREVIEW_ITEM = <?= json_encode($samplePreviewItem ?? null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 var PS_SCHOOL_CONFIGS = <?= json_encode($schoolConfigs, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 var PS_NEXT_NOMOR_TAGIHAN = <?= json_encode($nextNomorTagihan) ?>;
+var PS_NEXT_NOMOR_TAGIHAN_BY_UNIT = <?= json_encode($nextNomorTagihanByUnit ?? ['PAUD' => $nextNomorTagihan, 'SD' => $nextNomorTagihan, 'SMP' => $nextNomorTagihan, 'SMA' => $nextNomorTagihan], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 var PS_NEXT_NOMOR_PANGGILAN = <?= json_encode($nextNomorPanggilanByUnit, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 var PS_CETAK_SURAT_BASE = <?= json_encode(url('pembayaran-siswa/surat/cetak?id=')) ?>;
 var PS_CETAK_HISTORY_BASE = <?= json_encode(url('pembayaran-siswa/history/cetak?id_pembayaran=')) ?>;
@@ -2033,7 +2034,7 @@ function getSelectedSuratJenis() {
 
 function updateKepsekPreviewAndNomor(forceNomor) {
     var unitEl = document.getElementById('gs_unit');
-    var unit = unitEl ? unitEl.value : 'SD';
+    var unit = String(unitEl ? unitEl.value : 'SD').toUpperCase().trim() || 'SD';
     var cfg = (PS_SCHOOL_CONFIGS && PS_SCHOOL_CONFIGS[unit]) ? PS_SCHOOL_CONFIGS[unit] : {};
     var nameEl = document.getElementById('gs_kepsek_preview_name');
     var schoolEl = document.getElementById('gs_kepsek_preview_school');
@@ -2056,8 +2057,19 @@ function updateKepsekPreviewAndNomor(forceNomor) {
         var jenis = getSelectedSuratJenis();
         nomorEl.value = (jenis === 'panggilan_kepsek')
             ? ((PS_NEXT_NOMOR_PANGGILAN && PS_NEXT_NOMOR_PANGGILAN[unit]) ? PS_NEXT_NOMOR_PANGGILAN[unit] : '')
-            : (PS_NEXT_NOMOR_TAGIHAN || '');
+            : ((PS_NEXT_NOMOR_TAGIHAN_BY_UNIT && PS_NEXT_NOMOR_TAGIHAN_BY_UNIT[unit]) ? PS_NEXT_NOMOR_TAGIHAN_BY_UNIT[unit] : (PS_NEXT_NOMOR_TAGIHAN || ''));
     }
+}
+
+function onGsSearchUnitChange() {
+    var searchUnitEl = document.getElementById('gs_siswa_search_unit');
+    var unitEl = document.getElementById('gs_unit');
+    var picked = String(searchUnitEl ? searchUnitEl.value : '').toUpperCase().trim();
+    if (unitEl && (picked === 'PAUD' || picked === 'SD' || picked === 'SMP' || picked === 'SMA')) {
+        unitEl.value = picked;
+        updateKepsekPreviewAndNomor(true);
+    }
+    triggerGsSiswaSearch(true);
 }
 
 function onSuratUnitChange() {
@@ -2231,7 +2243,12 @@ function selectGsSiswaItem(idx) {
     }
 
     var unitEl = document.getElementById('gs_unit');
-    if (unitEl && d.unit) unitEl.value = d.unit;
+    var detUnit = String(d.unit || '').toUpperCase().trim();
+    if (unitEl && (detUnit === 'PAUD' || detUnit === 'SD' || detUnit === 'SMP' || detUnit === 'SMA')) {
+        if (d.source === 'siswa' || d.unit_detected !== false) {
+            unitEl.value = detUnit;
+        }
+    }
 
     for (var i = 1; i <= 5; i++) {
         var ti = document.getElementById('gs_text_' + i);
@@ -2311,7 +2328,12 @@ async function fetchPrefillForSurat(itemId, idPembayaran) {
         }
 
         var unitEl = document.getElementById('gs_unit');
-        if (unitEl && d.unit) unitEl.value = d.unit;
+        var detUnit = String(d.unit || '').toUpperCase().trim();
+        if (unitEl && (detUnit === 'PAUD' || detUnit === 'SD' || detUnit === 'SMP' || detUnit === 'SMA')) {
+            if (d.unit_detected !== false) {
+                unitEl.value = detUnit;
+            }
+        }
 
         for (var i = 1; i <= 5; i++) {
             var ti = document.getElementById('gs_text_' + i);
