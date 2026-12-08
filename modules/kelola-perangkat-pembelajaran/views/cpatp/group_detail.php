@@ -2,6 +2,16 @@
 /**
  * Detail Grup CP & ATP
  */
+$dl = $deadline_state ?? PerangkatModel::getFolderDeadlineState($group);
+$canSubmitInFolder = (bool)($dl['can_submit'] ?? true);
+$cpatpDeadlineModalCfg = json_encode([
+    'id'           => (int)$group['id'],
+    'moduleType'   => 'cpatp',
+    'judul'        => $group['judul'] ?: 'Folder CP & ATP',
+    'tanggalBuka'  => $dl['tanggal_buka_input'] ?? '',
+    'tanggalTutup' => $dl['tanggal_tutup_input'] ?? '',
+    'bukaPaksa'    => !empty($dl['buka_paksa']),
+], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 ?>
 <div class="space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -13,16 +23,69 @@
                 Kumpulan elemen CP dan ATP untuk Unit <strong><?= e($group['unit']) ?></strong>
             </p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
             <a href="<?= url('kelola-perangkat-pembelajaran/cpatp') ?>" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm transition-colors">
                 Kembali
             </a>
-            <?php if ($can_approve || $group['created_by'] == Auth::id() || !empty($currentGuruId)): ?>
-                <a href="<?= url('kelola-perangkat-pembelajaran/cpatp/create/' . $group['id']) ?>" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shadow-md transition-colors flex items-center gap-2">
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
-                    Tambah Dokumen CP ATP
-                </a>
+            <?php if (!empty($can_manage_deadline)): ?>
+                <button type="button" onclick='openFolderDeadlineModal(<?= $cpatpDeadlineModalCfg ?>)'
+                        class="px-4 py-2 <?= !$dl['is_open'] ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-md' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200' ?> font-bold rounded-xl text-sm transition-colors flex items-center gap-1.5">
+                    <span><?= !$dl['is_open'] ? '🔓 Buka Tanggal Folder' : '⏰ Atur Batas Waktu' ?></span>
+                </button>
             <?php endif; ?>
+            <?php if ($can_approve || $group['created_by'] == Auth::id() || !empty($currentGuruId)): ?>
+                <?php if ($canSubmitInFolder): ?>
+                    <a href="<?= url('kelola-perangkat-pembelajaran/cpatp/create/' . $group['id']) ?>" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shadow-md transition-colors flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                        Tambah Dokumen CP ATP
+                    </a>
+                <?php else: ?>
+                    <span class="px-4 py-2 bg-rose-50 text-rose-600 border border-rose-200 font-bold rounded-xl text-sm cursor-not-allowed flex items-center gap-1.5" title="<?= e($dl['block_message']) ?>">
+                        🔒 Pengumpulan Ditutup
+                    </span>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- Banner Status Batas Waktu Pengumpulan -->
+    <?php
+        $bannerTone = !$dl['is_open']
+            ? 'bg-rose-50 border-rose-200 text-rose-900'
+            : ($dl['state'] === 'closing_soon'
+                ? 'bg-amber-50 border-amber-200 text-amber-950'
+                : ($dl['state'] === 'force_open'
+                    ? 'bg-teal-50 border-teal-200 text-teal-950'
+                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'));
+    ?>
+    <div class="rounded-3xl border p-4 sm:p-5 <?= $bannerTone ?> flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border <?= $dl['badge_class'] ?>">
+                    <?= e($dl['badge_text']) ?>
+                </span>
+                <?php if (!empty($dl['is_bypassed'])): ?>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-600 text-white">
+                        🛡️ Bypass RBAC Aktif
+                    </span>
+                <?php endif; ?>
+                <?php if (!empty($dl['countdown_text'])): ?>
+                    <span class="text-xs font-bold opacity-85">&bull; <?= e($dl['countdown_text']) ?></span>
+                <?php endif; ?>
+            </div>
+            <p class="text-xs font-medium opacity-90">
+                <?= e(!$dl['is_open'] ? $dl['block_message'] : $dl['summary_text']) ?>
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-xs shrink-0">
+            <div class="px-3 py-1.5 rounded-xl bg-white/80 border border-black/10">
+                <span class="text-[10px] uppercase font-bold opacity-60 block">Tanggal Buka</span>
+                <strong class="text-slate-800"><?= e($dl['tanggal_buka_label']) ?></strong>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-white/80 border border-black/10">
+                <span class="text-[10px] uppercase font-bold opacity-60 block">Batas Waktu (Tutup)</span>
+                <strong class="<?= $dl['state'] === 'closed' ? 'text-rose-700' : 'text-slate-800' ?>"><?= e($dl['tanggal_tutup_label']) ?></strong>
+            </div>
         </div>
     </div>
 
@@ -122,9 +185,13 @@
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/detail/{$row['id']}") ?>" title="Lihat Detail" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
                                         </a>
-                                        <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$row['id']}") ?>" title="Edit Data" class="p-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
-                                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
-                                        </a>
+                                        <?php if ($canSubmitInFolder): ?>
+                                            <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$row['id']}") ?>" title="Edit Data" class="p-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-700 transition-colors">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="p-1.5 rounded-xl bg-slate-100 text-slate-400 cursor-not-allowed" title="Folder ditutup — edit terkunci">🔒</span>
+                                        <?php endif; ?>
                                         <?php if (($row['status'] ?? '') === 'disetujui'): ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/cetak/{$row['id']}") ?>" target="_blank" title="Cetak Dokumen" class="p-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-700 transition-colors">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6.72 13.829c-.24.03-.48.062-.72.096m.72-.096a42.415 42.415 0 0 1 10.56 0m-10.56 0L6.34 18m10.94-4.171c.24.03.48.062.72.096m-.72-.096L17.66 18m0 0 .229 2.523a1.125 1.125 0 0 1-1.12 1.227H7.231c-.662 0-1.18-.568-1.12-1.227L6.34 18m11.318 0h1.091A2.25 2.25 0 0 0 21 15.75V9.456c0-1.081-.768-2.015-1.837-2.175a48.055 48.055 0 0 0-1.913-.247M6.34 18H5.25A2.25 2.25 0 0 1 3 15.75V9.456c0-1.081.768-2.015 1.837-2.175a48.041 48.041 0 0 1 1.913-.247m10.5 0a48.536 48.536 0 0 0-10.5 0m10.5 0V3.75A2.25 2.25 0 0 0 16.5 1.5h-9A2.25 2.25 0 0 0 5.25 3.75v3.536m10.5 0A22.5 22.5 0 0 0 12 7.5a22.5 22.5 0 0 0-3.75-.214" /></svg>
@@ -132,12 +199,14 @@
                                         <?php else: ?>
                                         <span class="p-1.5 rounded-xl bg-slate-100 text-slate-400 cursor-not-allowed" title="Menunggu persetujuan sebelum dapat dicetak">🔒</span>
                                         <?php endif; ?>
-                                        <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/cpatp/delete/{$row['id']}") ?>" onsubmit="return confirm('Hapus dokumen ini?');" class="inline">
-                                            <?= CSRF::field() ?>
-                                            <button type="submit" title="Hapus Data" class="p-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 transition-colors">
-                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>
-                                            </button>
-                                        </form>
+                                        <?php if ($canSubmitInFolder): ?>
+                                            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/cpatp/delete/{$row['id']}") ?>" onsubmit="return confirm('Hapus dokumen ini?');" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <button type="submit" title="Hapus Data" class="p-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 transition-colors">
+                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
@@ -148,3 +217,7 @@
         </div>
     </div>
 </div>
+
+<?php if (!empty($can_manage_deadline)): ?>
+    <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/folder_deadline_modal.php'; ?>
+<?php endif; ?>

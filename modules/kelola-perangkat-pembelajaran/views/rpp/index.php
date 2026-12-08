@@ -95,7 +95,7 @@
                         <th class="py-3.5 px-4">Judul Folder Grup RPP</th>
                         <th class="py-3.5 px-4">Tahun Ajaran & Smt</th>
                         <th class="py-3.5 px-4 text-center">Jumlah Dokumen</th>
-                        <th class="py-3.5 px-4 text-center">Status</th>
+                        <th class="py-3.5 px-4">Batas Waktu Pengumpulan</th>
                         <th class="py-3.5 px-4 text-right">Aksi</th>
                     </tr>
                 </thead>
@@ -137,28 +137,46 @@
                                         📄 <?= (int)($item['doc_count'] ?? 0) ?> Dokumen RPP
                                     </span>
                                 </td>
-                                <td class="py-3.5 px-4 text-center">
-                                    <?php
-                                    $statusBadges = [
-                                        'draft' => 'bg-slate-100 text-slate-600 border-slate-200',
-                                        'diajukan' => 'bg-amber-50 text-amber-700 border-amber-200 animate-pulse',
-                                        'disetujui' => 'bg-primary-50 text-primary-700 border-primary-200',
-                                        'ditolak' => 'bg-rose-50 text-rose-700 border-rose-200'
-                                    ];
-                                    $statusLabels = [
-                                        'draft' => 'Draft',
-                                        'diajukan' => 'Menunggu Verifikasi',
-                                        'disetujui' => 'Disetujui',
-                                        'ditolak' => 'Perlu Revisi'
-                                    ];
-                                    $st = $item['status'] ?? 'draft';
-                                    ?>
-                                    <span class="inline-block px-2.5 py-1 rounded-xl text-[10px] font-bold border <?= $statusBadges[$st] ?? $statusBadges['draft'] ?>">
-                                        <?= $statusLabels[$st] ?? ucfirst($st) ?>
+                                <?php $itemDl = PerangkatModel::getFolderDeadlineState($item); ?>
+                                <td class="py-3.5 px-4">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border <?= $itemDl['badge_class'] ?>">
+                                        <?= e($itemDl['badge_text']) ?>
                                     </span>
+                                    <?php if ($itemDl['has_schedule']): ?>
+                                        <div class="text-[10px] text-slate-500 mt-1 space-y-0.5 leading-tight">
+                                            <?php if (!empty($itemDl['tanggal_buka'])): ?>
+                                                <div>Buka: <strong class="text-slate-700"><?= e($itemDl['tanggal_buka_label']) ?></strong></div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($itemDl['tanggal_tutup'])): ?>
+                                                <div>Batas: <strong class="<?= $itemDl['state'] === 'closed' ? 'text-rose-600' : 'text-slate-700' ?>"><?= e($itemDl['tanggal_tutup_label']) ?></strong></div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($itemDl['countdown_text'])): ?>
+                                                <div class="font-semibold <?= $itemDl['state'] === 'closed' ? 'text-rose-600' : ($itemDl['state'] === 'closing_soon' ? 'text-amber-700' : 'text-slate-500') ?>">
+                                                    <?= e($itemDl['countdown_text']) ?>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="text-[10px] text-slate-400 mt-1">Belum dibatasi tanggal</div>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
-                                    <div class="flex items-center justify-end gap-1.5">
+                                    <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <?php if (!empty($can_manage_deadline)): ?>
+                                            <button type="button"
+                                                    onclick='openFolderDeadlineModal(<?= json_encode([
+                                                        "id"           => (int)$item["id"],
+                                                        "moduleType"   => "rpp",
+                                                        "judul"        => $item["judul"] ?: "Folder RPP",
+                                                        "tanggalBuka"  => $itemDl["tanggal_buka_input"],
+                                                        "tanggalTutup" => $itemDl["tanggal_tutup_input"],
+                                                        "bukaPaksa"    => $itemDl["buka_paksa"],
+                                                    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                    title="Atur / Buka Batas Tanggal Folder RPP"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl <?= !$itemDl['is_open'] ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-sm' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200' ?> font-bold text-[11px] transition-colors">
+                                                <?= !$itemDl['is_open'] ? '🔓 Buka' : '⏰ Jadwal' ?>
+                                            </button>
+                                        <?php endif; ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/rpp/group/{$item['id']}") ?>" class="px-3 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold text-xs transition-colors" title="Buka Folder Grup">
                                             Buka Folder &rarr;
                                         </a>
@@ -197,3 +215,7 @@
         <?php endif; ?>
     </div>
 </div>
+
+<?php if (!empty($can_manage_deadline)): ?>
+    <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/folder_deadline_modal.php'; ?>
+<?php endif; ?>

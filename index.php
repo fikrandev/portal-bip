@@ -536,6 +536,7 @@ $router->get('/kelola-perangkat-pembelajaran/cpatp/ajax-jadwal/{guruId}', [Peran
 $router->get('/kelola-perangkat-pembelajaran/cpatp/group/create', [PerangkatController::class, 'createCpatpGroup'], [Middleware::permissionRequired('perangkat.cpatp.create')]);
 $router->post('/kelola-perangkat-pembelajaran/cpatp/group/store', [PerangkatController::class, 'storeCpatpGroup'], [Middleware::permissionRequired('perangkat.cpatp.create')]);
 $router->post('/kelola-perangkat-pembelajaran/cpatp/group/delete/{id}', [PerangkatController::class, 'deleteCpatpGroup'], [Middleware::permissionRequired('perangkat.cpatp.delete')]);
+$router->post('/kelola-perangkat-pembelajaran/cpatp/group/{id}/deadline', [PerangkatController::class, 'updateCpatpGroupDeadline'], [Middleware::permissionRequired('perangkat.cpatp.deadline')]);
 $router->get('/kelola-perangkat-pembelajaran/cpatp/group/{id}', [PerangkatController::class, 'cpatpDetailGroup'], [Middleware::permissionRequired('perangkat.cpatp.view')]);
 $router->get('/kelola-perangkat-pembelajaran/cpatp/create/{groupId}', [PerangkatController::class, 'createCpatp'], [Middleware::permissionRequired('perangkat.cpatp.create')]);
 $router->post('/kelola-perangkat-pembelajaran/cpatp/store/{groupId}', [PerangkatController::class, 'storeCpatp'], [Middleware::permissionRequired('perangkat.cpatp.create')]);
@@ -586,6 +587,7 @@ $router->get('/kelola-perangkat-pembelajaran/rpp', [PerangkatController::class, 
 $router->get('/kelola-perangkat-pembelajaran/rpp/group/create', [PerangkatController::class, 'createRppGroup'], [Middleware::permissionRequired('perangkat.rpp.create')]);
 $router->post('/kelola-perangkat-pembelajaran/rpp/group/store', [PerangkatController::class, 'storeRppGroup'], [Middleware::permissionRequired('perangkat.rpp.create')]);
 $router->post('/kelola-perangkat-pembelajaran/rpp/group/delete/{id}', [PerangkatController::class, 'deleteRppGroup'], [Middleware::permissionRequired('perangkat.rpp.delete')]);
+$router->post('/kelola-perangkat-pembelajaran/rpp/group/{id}/deadline', [PerangkatController::class, 'updateRppGroupDeadline'], [Middleware::permissionRequired('perangkat.rpp.deadline')]);
 $router->get('/kelola-perangkat-pembelajaran/rpp/group/{id}', [PerangkatController::class, 'rppDetailGroup'], [Middleware::permissionRequired('perangkat.rpp.view')]);
 $router->post('/kelola-perangkat-pembelajaran/rpp/group/{id}/sync', [PerangkatController::class, 'syncRppFromCpatp'], [Middleware::permissionRequired('perangkat.rpp.update')]);
 $router->get('/kelola-perangkat-pembelajaran/rpp/group/{id}/cetak-semua', [PerangkatController::class, 'cetakSemuaRppGroup'], [Middleware::permissionRequired('perangkat.rpp.view')]);

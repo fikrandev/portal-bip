@@ -69,6 +69,37 @@ $selectedUnit = old('unit', $_GET['unit'] ?? 'SD');
                     </select>
                 </div>
 
+                <?php if (!empty($can_manage_deadline)): ?>
+                    <div class="sm:col-span-2 pt-3 border-t border-slate-100">
+                        <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-3">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <div>
+                                    <h3 class="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                                        <span>⏰</span>
+                                        <span>Batas Waktu Pengumpulan / Pembuatan Folder RPP (Opsional)</span>
+                                    </h3>
+                                    <p class="text-[11px] text-amber-800/80 mt-0.5">
+                                        Guru hanya dapat membuat, mengubah, menyinkronkan, atau mengajukan RPP dalam rentang tanggal ini. Kosongkan jika tanpa batas waktu.
+                                    </p>
+                                </div>
+                                <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">Kontrol RBAC</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-700 mb-1">Tanggal &amp; Jam Buka</label>
+                                    <input type="datetime-local" name="tanggal_buka" value="<?= e(old('tanggal_buka', '')) ?>" class="w-full px-3.5 py-2 rounded-xl border border-amber-200 text-xs font-semibold bg-white focus:ring-2 focus:ring-primary-500 focus:outline-none">
+                                    <p class="text-[10px] text-slate-500 mt-1">Kosongkan agar folder langsung terbuka.</p>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-slate-700 mb-1">Batas Waktu (Tanggal &amp; Jam Tutup)</label>
+                                    <input type="datetime-local" name="tanggal_tutup" value="<?= e(old('tanggal_tutup', '')) ?>" class="w-full px-3.5 py-2 rounded-xl border border-amber-200 text-xs font-semibold bg-white focus:ring-2 focus:ring-rose-500 focus:outline-none">
+                                    <p class="text-[10px] text-slate-500 mt-1">Setelah lewat waktu ini, folder otomatis dikunci.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
                 <!-- PILIH SUMBER GRUP CP & ATP YANG AKTIF -->
                 <div class="sm:col-span-2 pt-2 border-t border-slate-100 space-y-3">
                     <div class="p-3.5 rounded-2xl bg-primary-50 border border-primary-200 flex items-center justify-between gap-3 text-xs text-primary-950">

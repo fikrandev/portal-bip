@@ -44,6 +44,7 @@ $featureMeta = [
     'prota'            => ['label' => 'Program Tahunan (Prota)', 'icon' => '📘', 'desc' => 'Dokumen & sinkronisasi program tahunan'],
     'prosem'           => ['label' => 'Program Semester (Prosem)', 'icon' => '📗', 'desc' => 'Dokumen & sinkronisasi program semester'],
     'rpp'              => ['label' => 'RPP / Modul Ajar', 'icon' => '✍️', 'desc' => 'Penyusunan modul ajar & pengajuan review'],
+    'deadline'         => ['label' => 'Batas Waktu Folder (RPP & CP/ATP)', 'icon' => '⏳', 'desc' => 'Pengaturan tanggal buka/tutup pengumpulan & bypass batas waktu'],
     'group'            => ['label' => 'Wadah / Group Periode', 'icon' => '🗃️', 'desc' => 'Pengaturan wadah/periode penilaian atau absensi'],
     'input'            => ['label' => 'Lembar Input Data', 'icon' => '⌨️', 'desc' => 'Pengisian nilai atau presensi siswa'],
     'mapel'            => ['label' => 'Absensi Per Mata Pelajaran', 'icon' => '📖', 'desc' => 'Presensi kehadiran siswa per jam mata pelajaran'],

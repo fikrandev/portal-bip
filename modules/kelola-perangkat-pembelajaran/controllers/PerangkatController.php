@@ -1051,7 +1051,8 @@ class PerangkatController
             'page' => $page,
             'totalPages' => $totalPages,
             'filter_is_active' => $filterIsActive,
-            'can_approve' => PerangkatModel::canApprove()
+            'can_approve' => PerangkatModel::canApprove(),
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('cpatp')
         ]), 'Grup CP & ATP', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'CP & ATP']
@@ -1065,7 +1066,9 @@ class PerangkatController
             return;
         }
         $filters = self::getCommonFilters();
-        self::view('cpatp/group_create', $filters, 'Buat Grup CP & ATP Baru', [
+        self::view('cpatp/group_create', array_merge($filters, [
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('cpatp')
+        ]), 'Buat Grup CP & ATP Baru', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'CP & ATP', 'url' => url('kelola-perangkat-pembelajaran/cpatp')],
             ['label' => 'Buat Grup']
@@ -1152,6 +1155,17 @@ class PerangkatController
             
         if ($validator->fails()) { Response::backWithErrors($validator->errors(), $_POST); return; }
 
+        $tanggalBuka = null;
+        $tanggalTutup = null;
+        if (PerangkatModel::canManageDeadline('cpatp')) {
+            $tanggalBuka  = PerangkatModel::parseDeadlineInput($_POST['tanggal_buka'] ?? null, false);
+            $tanggalTutup = PerangkatModel::parseDeadlineInput($_POST['tanggal_tutup'] ?? null, true);
+            if ($tanggalBuka && $tanggalTutup && strtotime($tanggalTutup) < strtotime($tanggalBuka)) {
+                Response::backWithErrors(['tanggal_tutup' => 'Batas waktu tutup tidak boleh lebih awal dari tanggal buka.'], $_POST);
+                return;
+            }
+        }
+
         $data = [
             'tipe' => 'cpatp_group',
             'judul' => $_POST['judul'],
@@ -1165,6 +1179,11 @@ class PerangkatController
             'tingkat_kelas' => '',
             'fase' => null,
             'is_active' => isset($_POST['is_active']) ? 1 : 0,
+            'tanggal_buka' => $tanggalBuka,
+            'tanggal_tutup' => $tanggalTutup,
+            'buka_paksa' => 0,
+            'deadline_updated_by' => ($tanggalBuka || $tanggalTutup) ? Auth::id() : null,
+            'deadline_updated_at' => ($tanggalBuka || $tanggalTutup) ? date('Y-m-d H:i:s') : null,
             'created_by' => Auth::id(),
             'status' => 'disetujui' // group is automatically active/approved
         ];
@@ -1244,6 +1263,8 @@ class PerangkatController
             'page' => $page,
             'totalPages' => $totalPages,
             'can_approve' => PerangkatModel::canApprove(),
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('cpatp'),
+            'deadline_state' => PerangkatModel::getFolderDeadlineState($group),
             'guruPenugasanMap' => $guruPenugasanMap,
             'currentGuruId' => $currentGuruId
         ]), 'Detail Grup CP & ATP: ' . $group['judul'], [
@@ -1258,6 +1279,9 @@ class PerangkatController
         $group = PerangkatModel::getById($groupId);
         if (!$group || $group['tipe'] !== 'cpatp_group') {
             Response::withError(url('kelola-perangkat-pembelajaran/cpatp'), 'Grup CP ATP tidak ditemukan.');
+            return;
+        }
+        if (!self::ensureFolderOpenForSubmission($group, url('kelola-perangkat-pembelajaran/cpatp/group/' . $groupId))) {
             return;
         }
 
@@ -1293,6 +1317,9 @@ class PerangkatController
         $group = PerangkatModel::getById($groupId);
         if (!$group || $group['tipe'] !== 'cpatp_group') {
             Response::withError(url('kelola-perangkat-pembelajaran/cpatp'), 'Grup CP ATP tidak ditemukan.');
+            return;
+        }
+        if (!self::ensureFolderOpenForSubmission($group, url('kelola-perangkat-pembelajaran/cpatp/group/' . $groupId))) {
             return;
         }
 
@@ -1361,6 +1388,7 @@ class PerangkatController
             'guru_nama' => trim($_POST['guru_nama'] ?? Auth::name() ?? 'Administrator'),
             'guru_nip' => trim($_POST['guru_nip'] ?? ''),
             'konten_json' => [
+                'cpatp_group_id' => $groupId,
                 'cpatp_rows' => $cpatpRows,
                 'sumber_belajar' => trim($_POST['sumber_belajar'] ?? ''),
                 'glosarium' => trim($_POST['glosarium'] ?? '')
@@ -1386,14 +1414,15 @@ class PerangkatController
             return;
         }
 
+        $group = PerangkatModel::findParentGroupForDocument($item);
+        $redirectBack = !empty($group['id']) ? url('kelola-perangkat-pembelajaran/cpatp/group/' . $group['id']) : url('kelola-perangkat-pembelajaran/cpatp');
+        if (!self::ensureFolderOpenForSubmission($group, $redirectBack)) {
+            return;
+        }
+
         $filters = self::getCommonFilters();
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $logs = PerangkatModel::getLogs($id);
-
-        $db = Database::getInstance();
-        $group = $db->find("SELECT id FROM perangkat_pembelajaran WHERE tipe = 'cpatp_group' AND unit = ? AND tahun_akademik_id = ? AND semester = ? LIMIT 1", 
-            [$item['unit'], $item['tahun_akademik_id'], $item['semester']]
-        );
 
         self::view('cpatp/edit', array_merge($filters, [
             'item' => $item,
@@ -1415,6 +1444,12 @@ class PerangkatController
         $item = PerangkatModel::getById($id);
         if (!$item || $item['tipe'] !== 'cpatp') {
             Response::withError(url('kelola-perangkat-pembelajaran/cpatp'), 'Data tidak ditemukan.');
+            return;
+        }
+
+        $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+        $redirectBack = !empty($parentGroup['id']) ? url('kelola-perangkat-pembelajaran/cpatp/group/' . $parentGroup['id']) : url('kelola-perangkat-pembelajaran/cpatp');
+        if (!self::ensureFolderOpenForSubmission($parentGroup, $redirectBack)) {
             return;
         }
 
@@ -1470,6 +1505,9 @@ class PerangkatController
 
         $alokasiWaktu = trim($_POST['alokasi_waktu'] ?? $item['alokasi_waktu']);
 
+        $oldCpatpKonten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
+        $preservedGroupId = $oldCpatpKonten['cpatp_group_id'] ?? ($parentGroup['id'] ?? null);
+
         $data = [
             'unit' => $_POST['unit'] ?? $item['unit'],
             'judul' => trim($_POST['judul']),
@@ -1483,6 +1521,7 @@ class PerangkatController
             'guru_nama' => trim($_POST['guru_nama'] ?? $item['guru_nama']),
             'guru_nip' => trim($_POST['guru_nip'] ?? $item['guru_nip']),
             'konten_json' => [
+                'cpatp_group_id' => $preservedGroupId ? (int)$preservedGroupId : null,
                 'cpatp_rows' => $cpatpRows,
                 'sumber_belajar' => trim($_POST['sumber_belajar'] ?? ''),
                 'glosarium' => trim($_POST['glosarium'] ?? '')
@@ -1496,14 +1535,9 @@ class PerangkatController
         }
 
         PerangkatModel::update($id, $data);
-        
-        $db = Database::getInstance();
-        $group = $db->find("SELECT id FROM perangkat_pembelajaran WHERE tipe = 'cpatp_group' AND unit = ? AND tahun_akademik_id = ? AND semester = ? AND guru_id = ? AND mata_pelajaran = ? AND tingkat_kelas = ? LIMIT 1", 
-            [$item['unit'], $item['tahun_akademik_id'], $item['semester'], $item['guru_id'], $item['mata_pelajaran'], $item['tingkat_kelas']]
-        );
 
-        if (!empty($group)) {
-            Response::withSuccess(url("kelola-perangkat-pembelajaran/cpatp/group/{$group['id']}"), 'Dokumen CP & ATP berhasil diperbarui.');
+        if (!empty($parentGroup['id'])) {
+            Response::withSuccess(url("kelola-perangkat-pembelajaran/cpatp/group/{$parentGroup['id']}"), 'Dokumen CP & ATP berhasil diperbarui.');
         } else {
             Response::withSuccess(url('kelola-perangkat-pembelajaran/cpatp'), 'Dokumen CP & ATP berhasil diperbarui.');
         }
@@ -1519,17 +1553,15 @@ class PerangkatController
 
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $logs = PerangkatModel::getLogs($id);
-        
-        $db = Database::getInstance();
-        $group = $db->find("SELECT id FROM perangkat_pembelajaran WHERE tipe = 'cpatp_group' AND unit = ? AND tahun_akademik_id = ? AND semester = ? AND guru_id = ? AND mata_pelajaran = ? AND tingkat_kelas = ? LIMIT 1", 
-            [$item['unit'], $item['tahun_akademik_id'], $item['semester'], $item['guru_id'], $item['mata_pelajaran'], $item['tingkat_kelas']]
-        );
+        $group = PerangkatModel::findParentGroupForDocument($item);
+        $deadlineState = $group ? PerangkatModel::getFolderDeadlineState($group) : null;
 
         self::view('cpatp/detail', [
             'item' => $item,
             'konten' => $konten,
             'logs' => $logs,
             'group' => $group,
+            'deadline_state' => $deadlineState,
             'can_approve' => PerangkatModel::canApprove()
         ], 'Detail Capaian Pembelajaran & Alur Tujuan Pembelajaran (CP & ATP)', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
@@ -1556,8 +1588,19 @@ class PerangkatController
     public static function deleteCpatp(int $id): void
     {
         if (!CSRF::validate()) { Response::withError(url('kelola-perangkat-pembelajaran/cpatp'), 'Token CSRF tidak valid.'); return; }
+        $item = PerangkatModel::getById($id);
+        $redirectUrl = url('kelola-perangkat-pembelajaran/cpatp');
+        if ($item && ($item['tipe'] ?? '') === 'cpatp') {
+            $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+            if (!empty($parentGroup['id'])) {
+                $redirectUrl = url("kelola-perangkat-pembelajaran/cpatp/group/{$parentGroup['id']}");
+            }
+            if (!self::ensureFolderOpenForSubmission($parentGroup, $redirectUrl)) {
+                return;
+            }
+        }
         PerangkatModel::delete($id);
-        Response::withSuccess(url('kelola-perangkat-pembelajaran/cpatp'), 'Dokumen CP & ATP berhasil dihapus.');
+        Response::withSuccess($redirectUrl, 'Dokumen CP & ATP berhasil dihapus.');
     }
 
     // ── 4. PROGRAM TAHUNAN (PROTA) ──────────────────────────
@@ -3105,7 +3148,8 @@ class PerangkatController
             'page' => $page,
             'totalPages' => $totalPages,
             'offset' => $offset,
-            'can_approve' => PerangkatModel::canApprove()
+            'can_approve' => PerangkatModel::canApprove(),
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('rpp')
         ]), 'RPP & Modul Ajar (JSIT)', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'RPP / Modul Ajar']
@@ -3131,7 +3175,8 @@ class PerangkatController
         ");
 
         self::view('rpp/group_create', array_merge($filters, [
-            'cpatp_groups' => $cpatpGroups
+            'cpatp_groups' => $cpatpGroups,
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('rpp')
         ]), 'Buat Grup RPP / Modul Ajar', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'RPP & Modul Ajar', 'url' => url('kelola-perangkat-pembelajaran/rpp')],
@@ -3168,6 +3213,17 @@ class PerangkatController
             'keterangan' => 'Folder Grup Dokumen RPP / Modul Ajar JSIT'
         ];
 
+        $tanggalBuka = null;
+        $tanggalTutup = null;
+        if (PerangkatModel::canManageDeadline('rpp')) {
+            $tanggalBuka  = PerangkatModel::parseDeadlineInput($_POST['tanggal_buka'] ?? null, false);
+            $tanggalTutup = PerangkatModel::parseDeadlineInput($_POST['tanggal_tutup'] ?? null, true);
+            if ($tanggalBuka && $tanggalTutup && strtotime($tanggalTutup) < strtotime($tanggalBuka)) {
+                Response::backWithErrors(['tanggal_tutup' => 'Batas waktu tutup tidak boleh lebih awal dari tanggal buka.'], $_POST);
+                return;
+            }
+        }
+
         $groupData = [
             'tipe' => 'rpp_group',
             'unit' => $unit,
@@ -3182,6 +3238,11 @@ class PerangkatController
             'guru_nama' => (class_exists('Auth') && Auth::name()) ? Auth::name() : 'Administrator',
             'guru_nip' => '',
             'konten_json' => json_encode($kontenJson),
+            'tanggal_buka' => $tanggalBuka,
+            'tanggal_tutup' => $tanggalTutup,
+            'buka_paksa' => 0,
+            'deadline_updated_by' => ($tanggalBuka || $tanggalTutup) ? ((class_exists('Auth') && Auth::id()) ? Auth::id() : 1) : null,
+            'deadline_updated_at' => ($tanggalBuka || $tanggalTutup) ? date('Y-m-d H:i:s') : null,
             'status' => 'disetujui',
             'created_by' => (class_exists('Auth') && Auth::id()) ? Auth::id() : 1
         ];
@@ -3260,7 +3321,10 @@ class PerangkatController
             'group' => $group,
             'konten' => $konten,
             'cpatp_group' => $cpatpGroup,
-            'items' => $items
+            'items' => $items,
+            'can_approve' => PerangkatModel::canApprove(),
+            'can_manage_deadline' => PerangkatModel::canManageDeadline('rpp'),
+            'deadline_state' => PerangkatModel::getFolderDeadlineState($group)
         ]), 'Detail Folder RPP / Modul Ajar', [
             ['label' => 'Perangkat Pembelajaran', 'url' => url('kelola-perangkat-pembelajaran')],
             ['label' => 'RPP & Modul Ajar', 'url' => url('kelola-perangkat-pembelajaran/rpp')],
@@ -3278,6 +3342,9 @@ class PerangkatController
         $group = PerangkatModel::getById($id);
         if (!$group || $group['tipe'] !== 'rpp_group') {
             Response::withError(url('kelola-perangkat-pembelajaran/rpp'), 'Grup RPP tidak ditemukan.');
+            return;
+        }
+        if (!self::ensureFolderOpenForSubmission($group, url("kelola-perangkat-pembelajaran/rpp/group/{$id}"))) {
             return;
         }
 
@@ -3488,6 +3555,9 @@ class PerangkatController
         $group = null;
         if ($groupId > 0) {
             $group = PerangkatModel::getById($groupId);
+            if ($group && !self::ensureFolderOpenForSubmission($group, url("kelola-perangkat-pembelajaran/rpp/group/{$groupId}"))) {
+                return;
+            }
         }
 
         self::view('rpp/create', array_merge($filters, [
@@ -3535,6 +3605,20 @@ class PerangkatController
         }
 
         $targetGroupId = $groupId > 0 ? $groupId : (int)($_POST['rpp_group_id'] ?? 0);
+        $targetGroup = $targetGroupId > 0
+            ? PerangkatModel::getById($targetGroupId)
+            : PerangkatModel::findParentGroupForDocument([
+                'tipe' => 'rpp',
+                'unit' => $_POST['unit'] ?? 'SD',
+                'tahun_akademik_id' => (int)($_POST['tahun_akademik_id'] ?? 0),
+                'semester' => $_POST['semester'] ?? 'Ganjil',
+            ]);
+        $rppRedirectErr = $targetGroupId > 0
+            ? url("kelola-perangkat-pembelajaran/rpp/group/{$targetGroupId}")
+            : url('kelola-perangkat-pembelajaran/rpp');
+        if (!self::ensureFolderOpenForSubmission($targetGroup, $rppRedirectErr)) {
+            return;
+        }
 
         $kontenJson = [
             'rpp_group_id' => $targetGroupId ?: null,
@@ -3642,6 +3726,12 @@ class PerangkatController
             return;
         }
 
+        $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+        $redirectBack = !empty($parentGroup['id']) ? url("kelola-perangkat-pembelajaran/rpp/group/{$parentGroup['id']}") : url('kelola-perangkat-pembelajaran/rpp');
+        if (!self::ensureFolderOpenForSubmission($parentGroup, $redirectBack)) {
+            return;
+        }
+
         $filters = self::getCommonFilters();
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $logs = PerangkatModel::getLogs($id);
@@ -3667,6 +3757,12 @@ class PerangkatController
         $item = PerangkatModel::getById($id);
         if (!$item || $item['tipe'] !== 'rpp') {
             Response::withError(url('kelola-perangkat-pembelajaran/rpp'), 'Data RPP tidak ditemukan.');
+            return;
+        }
+
+        $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+        $redirectBack = !empty($parentGroup['id']) ? url("kelola-perangkat-pembelajaran/rpp/group/{$parentGroup['id']}") : url('kelola-perangkat-pembelajaran/rpp');
+        if (!self::ensureFolderOpenForSubmission($parentGroup, $redirectBack)) {
             return;
         }
 
@@ -3838,10 +3934,15 @@ class PerangkatController
             $approverName = Auth::name();
         }
 
+        $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+        $deadlineState = $parentGroup ? PerangkatModel::getFolderDeadlineState($parentGroup) : null;
+
         self::view('rpp/detail', [
             'item' => $item,
             'konten' => $konten,
             'logs' => $logs,
+            'group' => $parentGroup,
+            'deadline_state' => $deadlineState,
             'can_approve' => PerangkatModel::canApprove(),
             'unitProfile' => $unitProfile,
             'approverName' => $approverName,
@@ -3943,10 +4044,14 @@ class PerangkatController
         }
 
         $konten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
-        $groupId = $konten['rpp_group_id'] ?? 0;
+        $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+        $groupId = (int)($konten['rpp_group_id'] ?? ($parentGroup['id'] ?? 0));
+        $redirectUrl = ($groupId > 0) ? url("kelola-perangkat-pembelajaran/rpp/group/{$groupId}") : url('kelola-perangkat-pembelajaran/rpp');
+        if (!self::ensureFolderOpenForSubmission($parentGroup, $redirectUrl)) {
+            return;
+        }
 
         PerangkatModel::delete($id);
-        $redirectUrl = ($groupId > 0) ? url("kelola-perangkat-pembelajaran/rpp/group/{$groupId}") : url('kelola-perangkat-pembelajaran/rpp');
         Response::withSuccess($redirectUrl, 'Dokumen RPP / Modul Ajar berhasil dihapus.');
     }
 
@@ -4170,14 +4275,135 @@ class PerangkatController
         Response::withWarning($referer, $msg);
     }
 
+    /**
+     * Validasi apakah folder (cpatp_group / rpp_group) sedang terbuka untuk pembuatan/perubahan/pengajuan
+     */
+    private static function ensureFolderOpenForSubmission(?array $group, string $redirectUrl): bool
+    {
+        if (!$group || empty($group['id'])) {
+            return true;
+        }
+        $state = PerangkatModel::getFolderDeadlineState($group);
+        if (!$state['can_submit']) {
+            Response::withError($redirectUrl, $state['block_message'] ?: 'Folder ini sedang ditutup untuk pengumpulan/pembuatan dokumen.');
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Update batas waktu (tanggal buka / tutup / buka paksa) pada Folder Grup CP & ATP (RBAC: perangkat.cpatp.deadline)
+     */
+    public static function updateCpatpGroupDeadline(int $id): void
+    {
+        self::handleUpdateGroupDeadline($id, 'cpatp');
+    }
+
+    /**
+     * Update batas waktu (tanggal buka / tutup / buka paksa) pada Folder Grup RPP (RBAC: perangkat.rpp.deadline)
+     */
+    public static function updateRppGroupDeadline(int $id): void
+    {
+        self::handleUpdateGroupDeadline($id, 'rpp');
+    }
+
+    /**
+     * Handler terpadu untuk pengaturan & pembukaan kembali batas tanggal folder CP & ATP / RPP
+     */
+    private static function handleUpdateGroupDeadline(int $id, string $moduleType): void
+    {
+        $basePath = "kelola-perangkat-pembelajaran/{$moduleType}";
+        $defaultRedirect = url("{$basePath}/group/{$id}");
+        $redirectTo = trim((string)($_POST['redirect_to'] ?? ''));
+        if ($redirectTo !== '' && str_starts_with($redirectTo, '/') && !str_starts_with($redirectTo, '//')) {
+            $targetRedirect = $redirectTo;
+        } else {
+            $targetRedirect = $defaultRedirect;
+        }
+
+        if (!CSRF::validate()) {
+            Response::withError($targetRedirect, 'Token CSRF tidak valid.');
+            return;
+        }
+
+        if (!PerangkatModel::canManageDeadline($moduleType)) {
+            Response::withError($targetRedirect, 'Akses ditolak. Anda tidak memiliki izin RBAC untuk mengatur atau membuka batas tanggal folder ini.');
+            return;
+        }
+
+        $group = PerangkatModel::getById($id);
+        $expectedType = "{$moduleType}_group";
+        if (!$group || ($group['tipe'] ?? '') !== $expectedType) {
+            Response::withError(url($basePath), 'Folder grup tidak ditemukan.');
+            return;
+        }
+
+        $quick = trim((string)($_POST['quick_action'] ?? 'custom'));
+        $tanggalBuka  = !empty($group['tanggal_buka']) ? (string)$group['tanggal_buka'] : null;
+        $tanggalTutup = !empty($group['tanggal_tutup']) ? (string)$group['tanggal_tutup'] : null;
+        $bukaPaksa    = !empty($group['buka_paksa']) ? 1 : 0;
+        $successMsg   = 'Pengaturan tanggal buka & batas waktu folder berhasil diperbarui.';
+
+        if ($quick === 'reopen_3d') {
+            if ($tanggalBuka && strtotime($tanggalBuka) > time()) {
+                $tanggalBuka = date('Y-m-d H:i:s');
+            }
+            $tanggalTutup = date('Y-m-d 23:59:59', strtotime('+3 days'));
+            $bukaPaksa = 0;
+            $successMsg = 'Folder berhasil dibuka kembali & batas waktu diperpanjang +3 hari hingga ' . PerangkatModel::formatDeadlineIndo($tanggalTutup) . '.';
+        } elseif ($quick === 'reopen_7d') {
+            if ($tanggalBuka && strtotime($tanggalBuka) > time()) {
+                $tanggalBuka = date('Y-m-d H:i:s');
+            }
+            $tanggalTutup = date('Y-m-d 23:59:59', strtotime('+7 days'));
+            $bukaPaksa = 0;
+            $successMsg = 'Folder berhasil dibuka kembali & batas waktu diperpanjang +7 hari hingga ' . PerangkatModel::formatDeadlineIndo($tanggalTutup) . '.';
+        } elseif ($quick === 'force_open') {
+            $bukaPaksa = 1;
+            $successMsg = 'Folder berhasil DIBUKA KEMBALI (Override Admin) tanpa menghapus riwayat tanggal sebelumnya.';
+        } elseif ($quick === 'disable_force_open') {
+            $bukaPaksa = 0;
+            $successMsg = 'Mode Buka Paksa dinonaktifkan. Folder kembali mengikuti jadwal tanggal buka/tutup.';
+        } elseif ($quick === 'close_now') {
+            $bukaPaksa = 0;
+            $tanggalTutup = date('Y-m-d H:i:s', time() - 60);
+            $successMsg = 'Folder berhasil ditutup sekarang.';
+        } elseif ($quick === 'clear_deadline') {
+            $tanggalBuka = null;
+            $tanggalTutup = null;
+            $bukaPaksa = 0;
+            $successMsg = 'Batas waktu dihapus. Folder kini terbuka tanpa batas akhir.';
+        } else {
+            $tanggalBuka  = PerangkatModel::parseDeadlineInput($_POST['tanggal_buka'] ?? null, false);
+            $tanggalTutup = PerangkatModel::parseDeadlineInput($_POST['tanggal_tutup'] ?? null, true);
+            $bukaPaksa    = !empty($_POST['buka_paksa']) ? 1 : 0;
+
+            if ($tanggalBuka && $tanggalTutup && strtotime($tanggalTutup) < strtotime($tanggalBuka)) {
+                Response::withError($targetRedirect, 'Tanggal batas waktu tutup tidak boleh lebih awal dari tanggal buka.');
+                return;
+            }
+        }
+
+        PerangkatModel::updateFolderDeadline($id, $tanggalBuka, $tanggalTutup, $bukaPaksa);
+        Response::withSuccess($targetRedirect, $successMsg);
+    }
+
     public static function submitReview(int $id): void
     {
         if (!CSRF::validate()) { Response::withError(url('kelola-perangkat-pembelajaran'), 'Token CSRF tidak valid.'); return; }
 
+        $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran');
+        $item = PerangkatModel::getById($id);
+        if ($item && in_array($item['tipe'] ?? '', ['cpatp', 'rpp'], true)) {
+            $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+            if (!self::ensureFolderOpenForSubmission($parentGroup, $referer)) {
+                return;
+            }
+        }
+
         $catatan = trim($_POST['catatan'] ?? 'Diajukan untuk peninjauan.');
         PerangkatModel::updateStatus($id, 'diajukan', $catatan, Auth::id(), Auth::name());
 
-        $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran');
         Response::withSuccess($referer, 'Dokumen berhasil diajukan untuk verifikasi.');
     }
 
@@ -4185,9 +4411,17 @@ class PerangkatController
     {
         if (!CSRF::validate()) { Response::withError(url('kelola-perangkat-pembelajaran'), 'Token CSRF tidak valid.'); return; }
 
+        $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran');
+        $item = PerangkatModel::getById($id);
+        if ($item && in_array($item['tipe'] ?? '', ['cpatp', 'rpp'], true)) {
+            $parentGroup = PerangkatModel::findParentGroupForDocument($item);
+            if (!self::ensureFolderOpenForSubmission($parentGroup, $referer)) {
+                return;
+            }
+        }
+
         PerangkatModel::updateStatus($id, 'draft', 'Status dikembalikan ke draft.', Auth::id(), Auth::name());
 
-        $referer = $_SERVER['HTTP_REFERER'] ?? url('kelola-perangkat-pembelajaran');
         Response::withSuccess($referer, 'Status dokumen dikembalikan ke draft.');
     }
 

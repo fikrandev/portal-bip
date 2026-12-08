@@ -113,6 +113,7 @@ class AutoMigrate
             '2026_12_01_000075_create_penggajian_module'                   => 'migration075CreatePenggajianModule',
             '2026_12_07_000076_add_security_and_performance_indexes'       => 'migration076AddSecurityAndPerformanceIndexes',
             '2026_12_08_000077_sync_keuangan_rbac_and_clean_dummy_keterlambatan' => 'migration077SyncKeuanganRbacAndCleanDummyKeterlambatan',
+            '2026_12_08_000078_add_perangkat_folder_deadline_and_rbac'    => 'migration078AddPerangkatFolderDeadlineAndRbac',
         ];
     }
     /**
@@ -4090,6 +4091,7 @@ class AutoMigrate
                 ['perangkat.cpatp.create', 'Tambah CP & ATP', 'Membuat grup dan dokumen CP & ATP baru'],
                 ['perangkat.cpatp.update', 'Ubah CP & ATP', 'Mengedit isi dokumen CP & ATP'],
                 ['perangkat.cpatp.delete', 'Hapus CP & ATP', 'Menghapus grup atau dokumen CP & ATP'],
+                ['perangkat.cpatp.deadline', 'Atur & Buka Batas Waktu CP & ATP', 'Mengatur tanggal buka, batas waktu pengumpulan/pembuatan, dan membuka kembali folder CP & ATP'],
                 ['perangkat.prota.view', 'Lihat Program Tahunan', 'Melihat dokumen Program Tahunan (Prota)'],
                 ['perangkat.prota.create', 'Tambah Program Tahunan', 'Membuat grup dan dokumen Prota baru'],
                 ['perangkat.prota.update', 'Ubah & Sinkron Prota', 'Mengedit dokumen Prota atau sinkronisasi dari Prosem'],
@@ -4102,6 +4104,8 @@ class AutoMigrate
                 ['perangkat.rpp.create', 'Tambah RPP / Modul Ajar', 'Membuat grup dan dokumen RPP / Modul Ajar baru'],
                 ['perangkat.rpp.update', 'Ubah & Ajukan Review RPP', 'Mengedit RPP, sinkronisasi, atau kirim untuk ditinjau'],
                 ['perangkat.rpp.delete', 'Hapus RPP / Modul Ajar', 'Menghapus grup atau dokumen RPP / Modul Ajar'],
+                ['perangkat.rpp.deadline', 'Atur & Buka Batas Waktu RPP / Modul Ajar', 'Mengatur tanggal buka, batas waktu pengumpulan/pembuatan, dan membuka kembali folder RPP / Modul Ajar'],
+                ['perangkat.deadline.bypass', 'Bypass Batas Waktu Folder (RPP & CP/ATP)', 'Tetap dapat membuat, mengubah, atau mengajukan RPP & CP/ATP meskipun folder di luar batas waktu'],
                 ['perangkat.approve', 'Pusat Verifikasi / Pengesahan', 'Wewenang menyetujui (Approve) dan menolak (Reject) perangkat ajar'],
             ],
             'kelola-nilai' => [
@@ -5416,6 +5420,76 @@ class AutoMigrate
                 KeterlambatanSiswaModel::init();
                 KeterlambatanSiswaModel::ensureModuleAndPermissions();
                 KeterlambatanSiswaModel::purgeDummyRecords();
+            }
+        }
+    }
+
+    /**
+     * 078. Tambah kolom batas waktu (tanggal_buka, tanggal_tutup, buka_paksa) pada folder
+     *      Perangkat Pembelajaran (RPP & CP/ATP) serta permission RBAC pengaturannya.
+     */
+    protected static function migration078AddPerangkatFolderDeadlineAndRbac(PDO $pdo): void
+    {
+        // 1. Tambah kolom batas waktu pada perangkat_pembelajaran
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'tanggal_buka', 'DATETIME DEFAULT NULL', 'is_active');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'tanggal_tutup', 'DATETIME DEFAULT NULL', 'tanggal_buka');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'buka_paksa', 'TINYINT(1) NOT NULL DEFAULT 0', 'tanggal_tutup');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'deadline_updated_by', 'BIGINT UNSIGNED DEFAULT NULL', 'buka_paksa');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'deadline_updated_at', 'DATETIME DEFAULT NULL', 'deadline_updated_by');
+
+        // 2. Daftarkan 3 permission RBAC baru pada modul kelola-perangkat-pembelajaran
+        $modStmt = $pdo->prepare("SELECT id FROM modules WHERE slug = 'kelola-perangkat-pembelajaran' LIMIT 1");
+        $modStmt->execute();
+        $modId = $modStmt->fetchColumn();
+        if (!$modId) {
+            return;
+        }
+        $modId = (int) $modId;
+
+        $newPerms = [
+            [
+                'perangkat.cpatp.deadline',
+                'Atur & Buka Batas Waktu CP & ATP',
+                'Mengatur tanggal buka, batas waktu pengumpulan/pembuatan, dan membuka kembali folder CP & ATP',
+            ],
+            [
+                'perangkat.rpp.deadline',
+                'Atur & Buka Batas Waktu RPP / Modul Ajar',
+                'Mengatur tanggal buka, batas waktu pengumpulan/pembuatan, dan membuka kembali folder RPP / Modul Ajar',
+            ],
+            [
+                'perangkat.deadline.bypass',
+                'Bypass Batas Waktu Folder (RPP & CP/ATP)',
+                'Tetap dapat membuat, mengubah, atau mengajukan RPP & CP/ATP meskipun folder di luar batas waktu',
+            ],
+        ];
+
+        $findPerm = $pdo->prepare("SELECT id FROM permissions WHERE slug = ? LIMIT 1");
+        $insPerm  = $pdo->prepare("INSERT INTO permissions (module_id, name, slug, description) VALUES (?, ?, ?, ?)");
+        $updPerm  = $pdo->prepare("UPDATE permissions SET module_id = ?, name = ?, description = ? WHERE id = ?");
+
+        $permIds = [];
+        foreach ($newPerms as [$slug, $name, $desc]) {
+            $findPerm->execute([$slug]);
+            $existingId = $findPerm->fetchColumn();
+            if ($existingId) {
+                $updPerm->execute([$modId, $name, $desc, (int) $existingId]);
+                $permIds[] = (int) $existingId;
+            } else {
+                $insPerm->execute([$modId, $name, $slug, $desc]);
+                $permIds[] = (int) $pdo->lastInsertId();
+            }
+        }
+
+        // Berikan otomatis hanya ke role Super Admin (role lain diatur bebas via Kelola Peran / RBAC)
+        $saStmt = $pdo->query("SELECT id FROM roles WHERE LOWER(slug) IN ('super_admin', 'super-admin', 'superadmin')");
+        $saRoleIds = $saStmt ? $saStmt->fetchAll(PDO::FETCH_COLUMN) : [];
+        if (!empty($saRoleIds) && !empty($permIds)) {
+            $insRp = $pdo->prepare("INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)");
+            foreach ($saRoleIds as $rid) {
+                foreach ($permIds as $pid) {
+                    $insRp->execute([(int) $rid, (int) $pid]);
+                }
             }
         }
     }

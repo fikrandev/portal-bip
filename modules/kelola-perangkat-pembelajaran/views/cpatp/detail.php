@@ -38,18 +38,31 @@ $cpatpRows = $konten['cpatp_rows'] ?? [];
                 🔒 Belum Disetujui
             </span>
             <?php endif; ?>
+            <?php $canSubmitDoc = !isset($deadline_state['can_submit']) || (bool)$deadline_state['can_submit']; ?>
             <?php if (in_array($item['status'] ?? 'draft', ['draft', 'ditolak'], true)): ?>
-            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$item['id']}") ?>" class="inline">
-                <?= CSRF::field() ?>
-                <button type="submit" onclick="return confirm('Ajukan dokumen CP & ATP ini untuk diverifikasi?')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md transition-all">
-                    📤 Ajukan Verifikasi
-                </button>
-            </form>
+                <?php if ($canSubmitDoc): ?>
+                    <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$item['id']}") ?>" class="inline">
+                        <?= CSRF::field() ?>
+                        <button type="submit" onclick="return confirm('Ajukan dokumen CP & ATP ini untuk diverifikasi?')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-md transition-all">
+                            📤 Ajukan Verifikasi
+                        </button>
+                    </form>
+                <?php else: ?>
+                    <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 font-bold text-xs cursor-not-allowed" title="<?= e($deadline_state['block_message'] ?? 'Folder ditutup') ?>">
+                        🔒 Pengajuan Ditutup
+                    </span>
+                <?php endif; ?>
             <?php endif; ?>
-            <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$item['id']}") ?>" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-md transition-all">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
-                Edit Dokumen
-            </a>
+            <?php if ($canSubmitDoc): ?>
+                <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/edit/{$item['id']}") ?>" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-md transition-all">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
+                    Edit Dokumen
+                </a>
+            <?php else: ?>
+                <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-slate-100 text-slate-400 border border-slate-200 font-bold text-xs cursor-not-allowed" title="<?= e($deadline_state['block_message'] ?? 'Folder ditutup') ?>">
+                    🔒 Edit Terkunci
+                </span>
+            <?php endif; ?>
             <a href="<?= !empty($group) ? url("kelola-perangkat-pembelajaran/cpatp/group/{$group['id']}") : url('kelola-perangkat-pembelajaran/cpatp') ?>" class="px-4 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors">
                 &larr; Kembali
             </a>

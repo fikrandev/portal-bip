@@ -120,7 +120,7 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
                         <th class="py-3.5 px-4">Unit / Fase</th>
                         <th class="py-3.5 px-4">Judul Dokumen / Folder</th>
                         <th class="py-3.5 px-4">Tahun Ajaran & Smt</th>
-                        <th class="py-3.5 px-4 text-center">Status</th>
+                        <th class="py-3.5 px-4">Batas Waktu Pengumpulan</th>
                         <th class="py-3.5 px-4 text-right">Aksi</th>
                     </tr>
                 </thead>
@@ -172,11 +172,46 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
                                     <div class="font-bold text-slate-800"><?= e($row['nama_tahun']) ?></div>
                                     <div class="text-[11px] text-slate-500">Semester <?= e($row['semester']) ?></div>
                                 </td>
-                                <td class="py-3.5 px-4 text-center">
-                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">Folder Dokumen</span>
+                                <?php $rowDl = PerangkatModel::getFolderDeadlineState($row); ?>
+                                <td class="py-3.5 px-4">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border <?= $rowDl['badge_class'] ?>">
+                                        <?= e($rowDl['badge_text']) ?>
+                                    </span>
+                                    <?php if ($rowDl['has_schedule']): ?>
+                                        <div class="text-[10px] text-slate-500 mt-1 space-y-0.5 leading-tight">
+                                            <?php if (!empty($rowDl['tanggal_buka'])): ?>
+                                                <div>Buka: <strong class="text-slate-700"><?= e($rowDl['tanggal_buka_label']) ?></strong></div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($rowDl['tanggal_tutup'])): ?>
+                                                <div>Batas: <strong class="<?= $rowDl['state'] === 'closed' ? 'text-rose-600' : 'text-slate-700' ?>"><?= e($rowDl['tanggal_tutup_label']) ?></strong></div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($rowDl['countdown_text'])): ?>
+                                                <div class="font-semibold <?= $rowDl['state'] === 'closed' ? 'text-rose-600' : ($rowDl['state'] === 'closing_soon' ? 'text-amber-700' : 'text-slate-500') ?>">
+                                                    <?= e($rowDl['countdown_text']) ?>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="text-[10px] text-slate-400 mt-1">Belum dibatasi tanggal</div>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
-                                    <div class="flex items-center justify-end gap-1.5">
+                                    <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <?php if (!empty($can_manage_deadline)): ?>
+                                            <button type="button"
+                                                    onclick='openFolderDeadlineModal(<?= json_encode([
+                                                        "id"           => (int)$row["id"],
+                                                        "moduleType"   => "cpatp",
+                                                        "judul"        => $row["judul"] ?: "Folder CP & ATP",
+                                                        "tanggalBuka"  => $rowDl["tanggal_buka_input"],
+                                                        "tanggalTutup" => $rowDl["tanggal_tutup_input"],
+                                                        "bukaPaksa"    => $rowDl["buka_paksa"],
+                                                    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                    title="Atur / Buka Batas Tanggal Folder"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl <?= !$rowDl['is_open'] ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-sm' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200' ?> font-bold text-[11px] transition-colors">
+                                                <?= !$rowDl['is_open'] ? '🔓 Buka' : '⏰ Jadwal' ?>
+                                            </button>
+                                        <?php endif; ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/group/{$row['id']}") ?>" title="Buka Grup" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition-colors">
                                             Buka <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
                                         </a>
@@ -211,3 +246,7 @@ $selectedGuru = $filter_guru ?? $currentGuruId ?? null;
         <?php endif; ?>
     </div>
 </div>
+
+<?php if (!empty($can_manage_deadline)): ?>
+    <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/folder_deadline_modal.php'; ?>
+<?php endif; ?>

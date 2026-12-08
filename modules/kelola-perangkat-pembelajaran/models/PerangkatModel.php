@@ -21,7 +21,7 @@ class PerangkatModel
         if (self::$tablesVerified) {
             return;
         }
-        $stampFile = BASE_PATH . '/storage/logs/.schema_perangkat_v2.stamp';
+        $stampFile = BASE_PATH . '/storage/logs/.schema_perangkat_v3.stamp';
         if (file_exists($stampFile)) {
             self::$tablesVerified = true;
             return;
@@ -81,6 +81,19 @@ class PerangkatModel
             if (empty($colsActive)) {
                 $db->getConnection()->exec("ALTER TABLE `perangkat_pembelajaran` ADD COLUMN `is_active` TINYINT(1) NOT NULL DEFAULT 1 AFTER `unit`");
                 $db->getConnection()->exec("ALTER TABLE `perangkat_pembelajaran` ADD INDEX `idx_perangkat_is_active` (`is_active`)");
+            }
+            $deadlineCols = [
+                'tanggal_buka'        => "ADD COLUMN `tanggal_buka` DATETIME DEFAULT NULL AFTER `is_active`",
+                'tanggal_tutup'       => "ADD COLUMN `tanggal_tutup` DATETIME DEFAULT NULL AFTER `tanggal_buka`",
+                'buka_paksa'          => "ADD COLUMN `buka_paksa` TINYINT(1) NOT NULL DEFAULT 0 AFTER `tanggal_tutup`",
+                'deadline_updated_by' => "ADD COLUMN `deadline_updated_by` BIGINT UNSIGNED DEFAULT NULL AFTER `buka_paksa`",
+                'deadline_updated_at' => "ADD COLUMN `deadline_updated_at` DATETIME DEFAULT NULL AFTER `deadline_updated_by`",
+            ];
+            foreach ($deadlineCols as $colName => $alterSql) {
+                $chk = $db->findAll("SHOW COLUMNS FROM `perangkat_pembelajaran` LIKE '{$colName}'");
+                if (empty($chk)) {
+                    $db->getConnection()->exec("ALTER TABLE `perangkat_pembelajaran` {$alterSql}");
+                }
             }
         } catch (Exception $e) {
             // Silently continue if alter fails
@@ -748,6 +761,276 @@ class PerangkatModel
         }
         
         return false;
+    }
+
+    /**
+     * Cek wewenang RBAC mengatur tanggal buka & batas waktu folder ('cpatp' atau 'rpp')
+     */
+    public static function canManageDeadline(string $moduleType): bool
+    {
+        if (!class_exists('Auth') || !Auth::check()) {
+            return false;
+        }
+        if (Auth::isSuperAdmin()) {
+            return true;
+        }
+        $mod = strtolower(trim($moduleType));
+        if (!in_array($mod, ['cpatp', 'rpp'], true)) {
+            return false;
+        }
+        return class_exists('RBAC') && RBAC::hasPermission("perangkat.{$mod}.deadline");
+    }
+
+    /**
+     * Cek wewenang RBAC bypass batas waktu folder (tetap dapat membuat/mengubah saat folder tutup)
+     */
+    public static function canBypassDeadline(): bool
+    {
+        if (!class_exists('Auth') || !Auth::check()) {
+            return false;
+        }
+        if (Auth::isSuperAdmin()) {
+            return true;
+        }
+        return class_exists('RBAC') && RBAC::hasPermission('perangkat.deadline.bypass');
+    }
+
+    /**
+     * Normalisasi input tanggal/waktu form (<input type="datetime-local"> atau YYYY-MM-DD) ke format MySQL DATETIME
+     */
+    public static function parseDeadlineInput(?string $raw, bool $endOfDayIfDateOnly = false): ?string
+    {
+        $val = trim((string)($raw ?? ''));
+        if ($val === '') {
+            return null;
+        }
+        $val = str_replace('T', ' ', $val);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $val)) {
+            $val .= $endOfDayIfDateOnly ? ' 23:59:59' : ' 00:00:00';
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $val)) {
+            $val .= $endOfDayIfDateOnly ? ':59' : ':00';
+        }
+        $ts = strtotime($val);
+        if ($ts === false) {
+            return null;
+        }
+        return date('Y-m-d H:i:s', $ts);
+    }
+
+    /**
+     * Format MySQL DATETIME ke value input datetime-local (YYYY-MM-DDTHH:MM)
+     */
+    public static function formatDeadlineInput(?string $dt): string
+    {
+        if (empty($dt)) {
+            return '';
+        }
+        $ts = strtotime($dt);
+        return $ts ? date('Y-m-d\TH:i', $ts) : '';
+    }
+
+    /**
+     * Format MySQL DATETIME ke label bahasa Indonesia (contoh: 15 Des 2026, 23:59 WITA)
+     */
+    public static function formatDeadlineIndo(?string $dt): string
+    {
+        if (empty($dt)) {
+            return '-';
+        }
+        $ts = strtotime($dt);
+        if (!$ts) {
+            return '-';
+        }
+        $bln = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        return date('d', $ts) . ' ' . $bln[(int)date('n', $ts)] . ' ' . date('Y, H:i', $ts) . ' WITA';
+    }
+
+    /**
+     * Format selisih detik menjadi teks singkat (misal: "2 hari 4 jam", "5 jam 20 menit")
+     */
+    public static function formatDurationShort(int $seconds): string
+    {
+        $seconds = max(0, $seconds);
+        $days = intdiv($seconds, 86400);
+        $hours = intdiv($seconds % 86400, 3600);
+        $mins = intdiv($seconds % 3600, 60);
+
+        if ($days > 0) {
+            return $hours > 0 ? "{$days} hari {$hours} jam" : "{$days} hari";
+        }
+        if ($hours > 0) {
+            return $mins > 0 ? "{$hours} jam {$mins} menit" : "{$hours} jam";
+        }
+        return max(1, $mins) . ' menit';
+    }
+
+    /**
+     * Hitung status buka/tutup batas waktu untuk suatu Folder Grup (cpatp_group / rpp_group)
+     */
+    public static function getFolderDeadlineState(?array $group): array
+    {
+        $bukaRaw   = !empty($group['tanggal_buka']) ? (string)$group['tanggal_buka'] : null;
+        $tutupRaw  = !empty($group['tanggal_tutup']) ? (string)$group['tanggal_tutup'] : null;
+        $bukaPaksa = !empty($group['buka_paksa']) && (int)$group['buka_paksa'] === 1;
+
+        $bukaTs  = $bukaRaw ? strtotime($bukaRaw) : false;
+        $tutupTs = $tutupRaw ? strtotime($tutupRaw) : false;
+        $now     = time();
+
+        $bukaLabel  = $bukaTs ? self::formatDeadlineIndo($bukaRaw) : 'Langsung Dibuka';
+        $tutupLabel = $tutupTs ? self::formatDeadlineIndo($tutupRaw) : 'Tanpa Batas Akhir';
+
+        $state = 'unlimited';
+        $isOpen = true;
+        $badgeText = '🟢 Terbuka (Tanpa Batas)';
+        $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        $summaryText = 'Tidak ada pembatasan tanggal pengumpulan.';
+        $countdownText = '';
+        $blockMessage = '';
+
+        if ($bukaPaksa) {
+            $state = 'force_open';
+            $isOpen = true;
+            $badgeText = '🔓 Dibuka Kembali (Override)';
+            $badgeClass = 'bg-teal-50 text-teal-700 border-teal-300';
+            $summaryText = $tutupTs
+                ? "Folder dibuka kembali secara manual (batas sebelumnya: {$tutupLabel})."
+                : 'Folder dibuka kembali secara manual oleh pengelola.';
+            $countdownText = 'Akses pengumpulan sedang dibuka oleh pengelola';
+        } elseif ($bukaTs && $now < $bukaTs) {
+            $state = 'not_opened';
+            $isOpen = false;
+            $diff = self::formatDurationShort($bukaTs - $now);
+            $badgeText = '⏳ Belum Dibuka';
+            $badgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
+            $summaryText = "Pengumpulan dibuka mulai {$bukaLabel}.";
+            $countdownText = "Dibuka dalam {$diff}";
+            $blockMessage = "Folder ini belum dibuka. Pengumpulan / pembuatan dokumen baru dibuka mulai {$bukaLabel}.";
+        } elseif ($tutupTs && $now > $tutupTs) {
+            $state = 'closed';
+            $isOpen = false;
+            $diff = self::formatDurationShort($now - $tutupTs);
+            $badgeText = '🔒 Batas Waktu Berakhir';
+            $badgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+            $summaryText = "Batas waktu berakhir pada {$tutupLabel}.";
+            $countdownText = "Terlewat {$diff} lalu";
+            $blockMessage = "Batas waktu pengumpulan / pembuatan pada folder ini telah berakhir pada {$tutupLabel}. Hubungi pengelola kurikulum untuk membuka kembali tanggal batas waktu.";
+        } elseif ($tutupTs) {
+            $rem = $tutupTs - $now;
+            $diff = self::formatDurationShort($rem);
+            $isOpen = true;
+            if ($rem <= 172800) { // <= 48 jam
+                $state = 'closing_soon';
+                $badgeText = '⚠️ Segera Berakhir';
+                $badgeClass = 'bg-amber-50 text-amber-800 border-amber-300';
+            } else {
+                $state = 'open_deadline';
+                $badgeText = '🟢 Sedang Dibuka';
+                $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            }
+            $summaryText = "Batas akhir pengumpulan: {$tutupLabel}.";
+            $countdownText = "Sisa waktu {$diff}";
+        } elseif ($bukaTs) {
+            $state = 'open_deadline';
+            $isOpen = true;
+            $badgeText = '🟢 Sedang Dibuka';
+            $badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+            $summaryText = "Dibuka sejak {$bukaLabel} (tanpa batas akhir).";
+            $countdownText = 'Terbuka tanpa batas akhir';
+        }
+
+        $canBypass = self::canBypassDeadline();
+
+        return [
+            'has_schedule'        => (bool)($bukaTs || $tutupTs || $bukaPaksa),
+            'tanggal_buka'        => $bukaRaw,
+            'tanggal_tutup'       => $tutupRaw,
+            'tanggal_buka_label'  => $bukaLabel,
+            'tanggal_tutup_label' => $tutupLabel,
+            'tanggal_buka_input'  => self::formatDeadlineInput($bukaRaw),
+            'tanggal_tutup_input' => self::formatDeadlineInput($tutupRaw),
+            'buka_paksa'          => $bukaPaksa,
+            'state'               => $state,
+            'is_open'             => $isOpen,
+            'can_bypass'          => $canBypass,
+            'can_submit'          => $isOpen || $canBypass,
+            'is_bypassed'         => !$isOpen && $canBypass,
+            'badge_text'          => $badgeText,
+            'badge_class'         => $badgeClass,
+            'summary_text'        => $summaryText,
+            'countdown_text'      => $countdownText,
+            'block_message'       => $blockMessage,
+        ];
+    }
+
+    /**
+     * Cari Folder Grup induk (cpatp_group / rpp_group) untuk sebuah dokumen CP/ATP atau RPP
+     */
+    public static function findParentGroupForDocument(array $item): ?array
+    {
+        self::ensureTables();
+        $tipe = (string)($item['tipe'] ?? '');
+        if (!in_array($tipe, ['cpatp', 'rpp'], true)) {
+            return null;
+        }
+
+        $groupType = ($tipe === 'cpatp') ? 'cpatp_group' : 'rpp_group';
+        $jsonKey   = ($tipe === 'cpatp') ? 'cpatp_group_id' : 'rpp_group_id';
+        $konten    = !empty($item['konten_json']) ? json_decode((string)$item['konten_json'], true) : [];
+
+        if (is_array($konten) && !empty($konten[$jsonKey])) {
+            $g = self::getById((int)$konten[$jsonKey]);
+            if ($g && ($g['tipe'] ?? '') === $groupType) {
+                return $g;
+            }
+        }
+
+        $db = Database::getInstance();
+        $g = $db->find("
+            SELECT p.*, ta.nama_tahun
+            FROM perangkat_pembelajaran p
+            LEFT JOIN tahun_akademik ta ON ta.id = p.tahun_akademik_id
+            WHERE p.tipe = ? AND p.unit = ? AND p.tahun_akademik_id = ? AND p.semester = ?
+            ORDER BY p.id DESC
+            LIMIT 1
+        ", [$groupType, $item['unit'] ?? 'SD', (int)($item['tahun_akademik_id'] ?? 0), $item['semester'] ?? 'Ganjil']);
+
+        return $g ?: null;
+    }
+
+    /**
+     * Perbarui jadwal tanggal buka, batas waktu, dan status buka_paksa pada folder grup
+     */
+    public static function updateFolderDeadline(
+        int $groupId,
+        ?string $tanggalBuka,
+        ?string $tanggalTutup,
+        int $bukaPaksa = 0,
+        ?int $userId = null,
+        ?string $userNama = null
+    ): bool {
+        self::ensureTables();
+        $uid = $userId ?? ((class_exists('Auth') && Auth::id()) ? (int)Auth::id() : 1);
+        $uname = $userNama ?? ((class_exists('Auth') && Auth::name()) ? (string)Auth::name() : 'Administrator');
+
+        $ok = self::update($groupId, [
+            'tanggal_buka'        => $tanggalBuka,
+            'tanggal_tutup'       => $tanggalTutup,
+            'buka_paksa'          => $bukaPaksa ? 1 : 0,
+            'deadline_updated_by' => $uid,
+            'deadline_updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        if ($ok) {
+            $note = 'Pengaturan batas waktu folder diperbarui — Buka: '
+                . ($tanggalBuka ? self::formatDeadlineIndo($tanggalBuka) : 'Langsung')
+                . ', Tutup: '
+                . ($tanggalTutup ? self::formatDeadlineIndo($tanggalTutup) : 'Tanpa Batas')
+                . ($bukaPaksa ? ' [Buka Paksa Aktif]' : '');
+            self::addLog($groupId, $uid, $uname, 'revisi', $note);
+        }
+
+        return $ok;
     }
 
     /**

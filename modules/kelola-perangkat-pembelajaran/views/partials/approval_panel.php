@@ -9,6 +9,12 @@ if (!isset($item) || !is_array($item) || empty($item['id'])) {
 $apStatus = $item['status'] ?? 'draft';
 $apCanApprove = class_exists('PerangkatModel') && PerangkatModel::canApprove();
 $apItemId = (int)$item['id'];
+$apCanSubmit = true;
+$apDeadlineMsg = '';
+if (isset($deadline_state) && is_array($deadline_state) && isset($deadline_state['can_submit'])) {
+    $apCanSubmit = (bool)$deadline_state['can_submit'];
+    $apDeadlineMsg = (string)($deadline_state['block_message'] ?? '');
+}
 ?>
 <?php if ($apStatus === 'ditolak' && !empty($item['catatan_revisi'])): ?>
     <div class="rounded-2xl border border-rose-200 bg-rose-50/90 p-4 text-xs text-rose-900 space-y-1">
@@ -37,16 +43,25 @@ $apItemId = (int)$item['id'];
                         Ajukan dokumen untuk diverifikasi sebelum dapat dicetak resmi.
                     <?php endif; ?>
                 </p>
+                <?php if (!$apCanSubmit && $apDeadlineMsg !== ''): ?>
+                    <p class="text-[11px] font-bold text-rose-600 mt-1">🔒 <?= e($apDeadlineMsg) ?></p>
+                <?php endif; ?>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
                 <?php if (in_array($apStatus, ['draft', 'ditolak'], true)): ?>
-                    <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$apItemId}") ?>" class="inline">
-                        <?= CSRF::field() ?>
-                        <button type="submit" onclick="return confirm('Ajukan dokumen ini untuk verifikasi?')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition-colors">
-                            📤 Ajukan Verifikasi
-                        </button>
-                    </form>
+                    <?php if ($apCanSubmit): ?>
+                        <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$apItemId}") ?>" class="inline">
+                            <?= CSRF::field() ?>
+                            <button type="submit" onclick="return confirm('Ajukan dokumen ini untuk verifikasi?')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition-colors">
+                                📤 Ajukan Verifikasi
+                            </button>
+                        </form>
+                    <?php else: ?>
+                        <span class="px-4 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-bold text-xs cursor-not-allowed" title="<?= e($apDeadlineMsg) ?>">
+                            🔒 Pengajuan Ditutup
+                        </span>
+                    <?php endif; ?>
                 <?php endif; ?>
 
                 <?php if ($apCanApprove && in_array($apStatus, ['draft', 'diajukan'], true)): ?>

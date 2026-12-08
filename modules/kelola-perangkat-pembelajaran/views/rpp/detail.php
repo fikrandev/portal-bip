@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Detail In-App Preview - RPP / Modul Ajar (JSIT Format)
  */
@@ -45,9 +45,16 @@ $kktpRows = $konten['kktp_rows'] ?? [];
             <a href="<?= ($groupId > 0) ? url("kelola-perangkat-pembelajaran/rpp/group/{$groupId}") : url('kelola-perangkat-pembelajaran/rpp') ?>" class="px-4 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors">
                 &larr; Kembali
             </a>
-            <a href="<?= url("kelola-perangkat-pembelajaran/rpp/edit/{$item['id']}") ?>" class="px-4 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 transition-colors">
-                ✏️ Edit RPP
-            </a>
+            <?php $canSubmitDoc = !isset($deadline_state['can_submit']) || (bool)$deadline_state['can_submit']; ?>
+            <?php if ($canSubmitDoc): ?>
+                <a href="<?= url("kelola-perangkat-pembelajaran/rpp/edit/{$item['id']}") ?>" class="px-4 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs border border-amber-200 transition-colors">
+                    ✏️ Edit RPP
+                </a>
+            <?php else: ?>
+                <span class="px-4 py-2 rounded-2xl bg-rose-50 text-rose-600 font-bold text-xs border border-rose-200 cursor-not-allowed" title="<?= e($deadline_state['block_message'] ?? 'Folder ditutup') ?>">
+                    🔒 Edit Terkunci
+                </span>
+            <?php endif; ?>
             <?php if (($item['status'] ?? '') === 'disetujui'): ?>
             <a href="<?= url("kelola-perangkat-pembelajaran/rpp/cetak/{$item['id']}") ?>" target="_blank" class="px-4 py-2 rounded-2xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-md shadow-primary-500/20 transition-all">
                 🖨️ Cetak Dokumen
