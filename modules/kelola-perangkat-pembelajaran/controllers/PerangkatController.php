@@ -537,7 +537,7 @@ class PerangkatController
 
         $id = PerangkatModel::create($data);
         if (isset($_POST['ajukan'])) {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
         }
 
         Response::withSuccess(url('kelola-perangkat-pembelajaran/hes'), 'Data Hari Efektif Sekolah (HES) berhasil disimpan.');
@@ -644,7 +644,7 @@ class PerangkatController
         PerangkatModel::update($id, $data);
 
         if (isset($_POST['ajukan']) && $item['status'] !== 'diajukan') {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Diajukan untuk peninjauan/verifikasi.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan untuk verifikasi.', Auth::id(), Auth::name());
         }
 
         Response::withSuccess(url('kelola-perangkat-pembelajaran/hes'), 'Data Hari Efektif Sekolah (HES) berhasil diperbarui.');
@@ -807,7 +807,7 @@ class PerangkatController
 
         $id = PerangkatModel::create($data);
         if (isset($_POST['ajukan'])) {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
         }
 
         Response::withSuccess(url('kelola-perangkat-pembelajaran/heb'), 'Data Hari Efektif Belajar (HEB) berhasil disimpan.');
@@ -930,7 +930,7 @@ class PerangkatController
         PerangkatModel::update($id, $data);
 
         if (isset($_POST['ajukan']) && $item['status'] !== 'diajukan') {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Diajukan untuk peninjauan/verifikasi.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan untuk verifikasi.', Auth::id(), Auth::name());
         }
 
         Response::withSuccess(url('kelola-perangkat-pembelajaran/heb'), 'Data Hari Efektif Belajar (HEB) berhasil diperbarui.');
@@ -1400,7 +1400,7 @@ class PerangkatController
 
         $id = PerangkatModel::create($data);
         if (isset($_POST['ajukan'])) {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
         }
 
         Response::withSuccess(url('kelola-perangkat-pembelajaran/cpatp/group/' . $groupId), 'Dokumen CP & ATP berhasil disimpan.');
@@ -1529,12 +1529,11 @@ class PerangkatController
             'file_lampiran' => $filePath
         ];
 
-        if (isset($_POST['ajukan']) && ($item['status'] === 'draft' || $item['status'] === 'ditolak')) {
-            $data['status'] = 'diajukan';
-            PerangkatModel::updateStatus($id, 'diajukan', 'Diajukan kembali setelah perbaikan.', Auth::id(), Auth::name());
-        }
-
+        $shouldSubmitCpatp = isset($_POST['ajukan']) && ($item['status'] === 'draft' || $item['status'] === 'ditolak');
         PerangkatModel::update($id, $data);
+        if ($shouldSubmitCpatp) {
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan kembali setelah perbaikan.', Auth::id(), Auth::name());
+        }
 
         if (!empty($parentGroup['id'])) {
             Response::withSuccess(url("kelola-perangkat-pembelajaran/cpatp/group/{$parentGroup['id']}"), 'Dokumen CP & ATP berhasil diperbarui.');
@@ -2139,6 +2138,9 @@ class PerangkatController
         ];
 
         $id = PerangkatModel::create($data);
+        if (isset($_POST['ajukan'])) {
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+        }
 
         $redirectUrl = $targetGroupId ? url("kelola-perangkat-pembelajaran/prota/group/{$targetGroupId}") : url('kelola-perangkat-pembelajaran/prota');
         Response::withSuccess($redirectUrl, 'Program Tahunan (Prota) berhasil disimpan.');
@@ -2263,6 +2265,9 @@ class PerangkatController
         ];
 
         PerangkatModel::update($id, $data);
+        if (isset($_POST['ajukan']) && $item['status'] !== 'diajukan') {
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan untuk verifikasi.', Auth::id(), Auth::name());
+        }
 
         $redirectUrl = $targetGroupId ? url("kelola-perangkat-pembelajaran/prota/group/{$targetGroupId}") : url('kelola-perangkat-pembelajaran/prota');
         Response::withSuccess($redirectUrl, 'Program Tahunan (Prota) berhasil diperbarui.');
@@ -2843,7 +2848,7 @@ class PerangkatController
 
         $id = PerangkatModel::create($data);
         if (isset($_POST['ajukan'])) {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
         }
 
         $redirectUrl = ($groupId > 0) ? url("kelola-perangkat-pembelajaran/prosem/group/{$groupId}") : url('kelola-perangkat-pembelajaran/prosem');
@@ -2977,7 +2982,7 @@ class PerangkatController
         PerangkatModel::update($id, $data);
 
         if (isset($_POST['ajukan']) && $item['status'] !== 'diajukan') {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Diajukan untuk peninjauan/verifikasi.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan untuk verifikasi.', Auth::id(), Auth::name());
         }
 
         $groupId = $oldKonten['prosem_group_id'] ?? 0;
@@ -3125,7 +3130,7 @@ class PerangkatController
         $docSubParams = [];
         $docPersonalCond = (class_exists('Auth') && Auth::isPersonalScope())
             ? ' AND (' . Auth::personalPerangkatSqlCondition('doc', $docSubParams) . ')'
-            : '';
+            : ' AND ' . PerangkatModel::adminDraftVisibilitySql('doc', $docSubParams);
         $sql = "
             SELECT p.*, ta.nama_tahun,
                    (SELECT COUNT(*) FROM perangkat_pembelajaran doc 
@@ -3356,7 +3361,7 @@ class PerangkatController
         $folderCond = self::buildRppFolderMatchSql('p', $group, $rppParams, true);
         $rppPersonalCond = (class_exists('Auth') && Auth::isPersonalScope())
             ? ' AND (' . Auth::personalPerangkatSqlCondition('p', $rppParams) . ')'
-            : '';
+            : ' AND ' . PerangkatModel::adminDraftVisibilitySql('p', $rppParams);
         $items = $db->findAll("
             SELECT p.*, ta.nama_tahun 
             FROM perangkat_pembelajaran p
@@ -3774,7 +3779,7 @@ class PerangkatController
 
         $id = PerangkatModel::create($data);
         if (isset($_POST['ajukan'])) {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Pengajuan awal saat pembuatan.', Auth::id(), Auth::name());
         }
 
         $redirectUrl = ($targetGroupId > 0) ? url("kelola-perangkat-pembelajaran/rpp/group/{$targetGroupId}") : url('kelola-perangkat-pembelajaran/rpp');
@@ -3957,7 +3962,7 @@ class PerangkatController
         PerangkatModel::update($id, $data);
 
         if (isset($_POST['ajukan']) && $item['status'] !== 'diajukan') {
-            PerangkatModel::updateStatus($id, 'diajukan', 'Diajukan untuk peninjauan/verifikasi.', Auth::id(), Auth::name());
+            PerangkatModel::recordSubmission($id, 'Dikirim / diajukan untuk verifikasi.', Auth::id(), Auth::name());
         }
 
         $redirectUrl = ($targetGroupId > 0) ? url("kelola-perangkat-pembelajaran/rpp/group/{$targetGroupId}") : url('kelola-perangkat-pembelajaran/rpp');
@@ -4230,6 +4235,10 @@ class PerangkatController
                 $pid = (int)$item['guru_id'];
                 $targetPegawaiIds[] = $pid;
                 try {
+                    $uByPeg = $db->findAll("SELECT id FROM users WHERE pegawai_id = ? AND is_active = 1", [$pid]);
+                    foreach ($uByPeg as $ur) {
+                        $targetUserIds[] = (int)$ur['id'];
+                    }
                     $peg = $db->find("SELECT email, nama FROM pegawai WHERE id = ? LIMIT 1", [$pid]);
                     if ($peg) {
                         if (!empty($peg['email'])) {
@@ -4247,6 +4256,7 @@ class PerangkatController
                     }
                 } catch (\Throwable $e) {}
             }
+            $targetUserIds = array_values(array_unique(array_filter(array_map('intval', $targetUserIds))));
 
             if (empty($targetUserIds) && empty($targetPegawaiIds)) {
                 return;
@@ -4287,6 +4297,7 @@ class PerangkatController
                 'link_url'        => '/' . ltrim($detailUrl, '/'),
                 'link_label'      => 'Lihat Dokumen',
                 'prioritas'       => $prioritas,
+                'target_platform' => 'both',
                 'topic'           => 'perangkat_approval_' . $decision,
                 'created_by'      => class_exists('Auth') ? Auth::id() : null,
                 'created_by_name' => $approverName,
@@ -4465,10 +4476,11 @@ class PerangkatController
             }
         }
 
-        $catatan = trim($_POST['catatan'] ?? 'Diajukan untuk peninjauan.');
-        PerangkatModel::updateStatus($id, 'diajukan', $catatan, Auth::id(), Auth::name());
+        $catatan = trim($_POST['catatan'] ?? 'Dokumen dikirim / dikumpulkan untuk verifikasi.');
+        $subRes = PerangkatModel::recordSubmission($id, $catatan, Auth::id(), Auth::name());
+        $ketLabel = $subRes['label'] ?? 'Tepat Waktu';
 
-        Response::withSuccess($referer, 'Dokumen berhasil diajukan untuk verifikasi.');
+        Response::withSuccess($referer, "Dokumen berhasil dikirim / dikumpulkan ke Admin ({$ketLabel}) & notifikasi terkirim.");
     }
 
     public static function draft(int $id): void

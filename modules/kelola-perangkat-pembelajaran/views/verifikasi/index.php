@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Pusat Verifikasi / Approval Hub View
  */
@@ -162,11 +162,22 @@ $currentTipe = $filter_tipe ?? ($_GET['tipe'] ?? 'semua');
                                     <div class="font-semibold text-slate-700"><?= e($row['guru_nama']) ?></div>
                                     <div class="text-[10px] text-slate-400"><?= !empty($row['guru_nip']) ? 'NIP: ' . e($row['guru_nip']) : 'Staff/Guru' ?></div>
                                 </td>
+                                <?php $ketBadge = PerangkatModel::formatKetepatanBadge($row); ?>
                                 <td class="py-3.5 px-4">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border <?= $statusBadge['class'] ?>">
-                                        <span class="w-1.5 h-1.5 rounded-full <?= $row['status'] === 'disetujui' ? 'bg-primary-500' : ($row['status'] === 'diajukan' ? 'bg-amber-500' : ($row['status'] === 'ditolak' ? 'bg-rose-500' : 'bg-slate-400')) ?>"></span>
-                                        <?= $statusBadge['label'] ?>
-                                    </span>
+                                    <div class="flex flex-col items-start gap-1">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border <?= $statusBadge['class'] ?>">
+                                            <span class="w-1.5 h-1.5 rounded-full <?= $row['status'] === 'disetujui' ? 'bg-primary-500' : ($row['status'] === 'diajukan' ? 'bg-amber-500' : ($row['status'] === 'ditolak' ? 'bg-rose-500' : 'bg-slate-400')) ?>"></span>
+                                            <?= $statusBadge['label'] ?>
+                                        </span>
+                                        <?php if (!empty($ketBadge['has_badge'])): ?>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border <?= $ketBadge['class'] ?>">
+                                                <?= e($ketBadge['text']) ?>
+                                            </span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($ketBadge['sub'])): ?>
+                                            <span class="text-[10px] text-slate-400"><?= e($ketBadge['sub']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
                                     <div class="flex items-center justify-end gap-1.5">

@@ -175,13 +175,29 @@
                                             'ditolak'   => 'Perlu Revisi',
                                             default     => 'Draft'
                                         };
+                                        $ketBadge = PerangkatModel::formatKetepatanBadge($row);
                                     ?>
-                                    <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border <?= $badge ?>">
-                                        <?= $label ?>
-                                    </span>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold border <?= $badge ?>">
+                                            <?= $label ?>
+                                        </span>
+                                        <?php if (!empty($ketBadge['has_badge'])): ?>
+                                            <span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-bold border <?= $ketBadge['class'] ?>" title="<?= e($ketBadge['sub'] ?? '') ?>">
+                                                <?= e($ketBadge['text']) ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
-                                    <div class="flex items-center justify-end gap-1.5">
+                                    <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <?php if (in_array($row['status'] ?? 'draft', ['draft', 'ditolak'], true)): ?>
+                                            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$row['id']}") ?>" onsubmit="return confirm('Kirim / kumpulkan dokumen Prosem ini ke Admin?');" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-xs transition-colors" title="Kirim / Kumpulkan ke Admin">
+                                                    📤 Kirim
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                         <?php if (($row['status'] ?? '') === 'disetujui'): ?>
                                         <!-- Cetak Per Kelas (Landscape) -->
                                         <a href="<?= url("kelola-perangkat-pembelajaran/prosem/cetak/{$row['id']}") ?>" target="_blank" title="Cetak Prosem Kelas Ini" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold transition-colors">

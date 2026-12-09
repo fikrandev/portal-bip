@@ -21,7 +21,7 @@ class PerangkatModel
         if (self::$tablesVerified) {
             return;
         }
-        $stampFile = BASE_PATH . '/storage/logs/.schema_perangkat_v3.stamp';
+        $stampFile = BASE_PATH . '/storage/logs/.schema_perangkat_v4.stamp';
         if (file_exists($stampFile)) {
             self::$tablesVerified = true;
             return;
@@ -88,6 +88,10 @@ class PerangkatModel
                 'buka_paksa'          => "ADD COLUMN `buka_paksa` TINYINT(1) NOT NULL DEFAULT 0 AFTER `tanggal_tutup`",
                 'deadline_updated_by' => "ADD COLUMN `deadline_updated_by` BIGINT UNSIGNED DEFAULT NULL AFTER `buka_paksa`",
                 'deadline_updated_at' => "ADD COLUMN `deadline_updated_at` DATETIME DEFAULT NULL AFTER `deadline_updated_by`",
+                'created_by_admin'    => "ADD COLUMN `created_by_admin` TINYINT(1) NOT NULL DEFAULT 0 AFTER `deadline_updated_at`",
+                'submitted_at'        => "ADD COLUMN `submitted_at` DATETIME DEFAULT NULL AFTER `created_by_admin`",
+                'ketepatan_waktu'     => "ADD COLUMN `ketepatan_waktu` VARCHAR(20) DEFAULT NULL AFTER `submitted_at`",
+                'terlambat_menit'     => "ADD COLUMN `terlambat_menit` INT DEFAULT NULL AFTER `ketepatan_waktu`",
             ];
             foreach ($deadlineCols as $colName => $alterSql) {
                 $chk = $db->findAll("SHOW COLUMNS FROM `perangkat_pembelajaran` LIKE '{$colName}'");
@@ -384,9 +388,15 @@ class PerangkatModel
             $params[] = (int) $filters['user_id'];
         } elseif (class_exists('Auth') && Auth::isPersonalScope() && !$isGroupOrCalendarTipe) {
             if (empty($filters['tipe']) || $filters['tipe'] === 'semua') {
-                $where[] = "p.tipe IN ('heb', 'cpatp', 'prota', 'prosem', 'rpp')";
+                $where[] = "p.tipe IN ('hes', 'heb', 'cpatp', 'prota', 'prosem', 'rpp')";
             }
             $where[] = '(' . Auth::personalPerangkatSqlCondition('p', $params) . ')';
+        } elseif (class_exists('Auth') && !Auth::isPersonalScope()) {
+            // Draft buatan akun personal (HEB, HES, CP/ATP, Prosem, Prota, RPP) tidak muncul di Admin sebelum dikirim
+            $visSql = self::adminDraftVisibilitySql('p', $params);
+            if ($visSql !== '1=1') {
+                $where[] = $visSql;
+            }
         }
 
         $whereClause = implode(' AND ', $where);
@@ -497,9 +507,14 @@ class PerangkatModel
             $params[] = (int) $filters['user_id'];
         } elseif (class_exists('Auth') && Auth::isPersonalScope() && !$isGroupOrCalendarTipe) {
             if (empty($filters['tipe']) || $filters['tipe'] === 'semua') {
-                $where[] = "p.tipe IN ('heb', 'cpatp', 'prota', 'prosem', 'rpp')";
+                $where[] = "p.tipe IN ('hes', 'heb', 'cpatp', 'prota', 'prosem', 'rpp')";
             }
             $where[] = '(' . Auth::personalPerangkatSqlCondition('p', $params) . ')';
+        } elseif (class_exists('Auth') && !Auth::isPersonalScope()) {
+            $visSql = self::adminDraftVisibilitySql('p', $params);
+            if ($visSql !== '1=1') {
+                $where[] = $visSql;
+            }
         }
 
         $whereClause = implode(' AND ', $where);
@@ -560,6 +575,10 @@ class PerangkatModel
             $data['semester'] = 'Ganjil';
         }
 
+        if (!array_key_exists('created_by_admin', $data)) {
+            $data['created_by_admin'] = (class_exists('Auth') && Auth::isPersonalScope()) ? 0 : 1;
+        }
+
         if (isset($data['konten_json']) && is_array($data['konten_json'])) {
             $data['konten_json'] = json_encode($data['konten_json'], JSON_UNESCAPED_UNICODE);
         }
@@ -579,6 +598,10 @@ class PerangkatModel
     {
         self::ensureTables();
         $db = Database::getInstance();
+
+        if (!array_key_exists('created_by_admin', $data)) {
+            $data['created_by_admin'] = (class_exists('Auth') && Auth::isPersonalScope()) ? 0 : 1;
+        }
 
         if (isset($data['konten_json']) && is_array($data['konten_json'])) {
             $data['konten_json'] = json_encode($data['konten_json'], JSON_UNESCAPED_UNICODE);
@@ -706,8 +729,13 @@ class PerangkatModel
         }
 
         if (class_exists('Auth') && Auth::isPersonalScope()) {
-            $where[] = "tipe IN ('heb', 'cpatp', 'prota', 'prosem', 'rpp')";
+            $where[] = "tipe IN ('hes', 'heb', 'cpatp', 'prota', 'prosem', 'rpp')";
             $where[] = '(' . Auth::personalPerangkatSqlCondition('', $params) . ')';
+        } elseif (class_exists('Auth') && !Auth::isPersonalScope()) {
+            $visSql = self::adminDraftVisibilitySql('', $params);
+            if ($visSql !== '1=1') {
+                $where[] = $visSql;
+            }
         }
 
         $whereClause = implode(' AND ', $where);
@@ -1031,6 +1059,243 @@ class PerangkatModel
         }
 
         return $ok;
+    }
+
+    /**
+     * Filter visibilitas untuk Admin / Non-Personal:
+     * Draft yang dibuat oleh akun personal (HEB, HES, CP/ATP, Prosem, Prota, RPP)
+     * TIDAK tampil di Admin sebelum guru klik Kirim / Kumpulkan.
+     * Kecuali dokumen dibuat oleh Admin (created_by_admin = 1) atau oleh user itu sendiri.
+     */
+    public static function adminDraftVisibilitySql(string $alias = 'p', array &$params = []): string
+    {
+        if (class_exists('Auth') && Auth::isPersonalScope()) {
+            return '1=1';
+        }
+        $prefix = $alias !== '' ? "{$alias}." : '';
+        $uid = (class_exists('Auth') && Auth::id()) ? (int)Auth::id() : 0;
+        $params[] = $uid;
+        return "({$prefix}tipe NOT IN ('hes','heb','cpatp','prota','prosem','rpp') OR {$prefix}status <> 'draft' OR {$prefix}created_by_admin = 1 OR {$prefix}created_by = ?)";
+    }
+
+    /**
+     * Rekam pengiriman / pengumpulan dokumen oleh guru (Kirim / Kumpulkan):
+     * - Ubah status menjadi 'diajukan'
+     * - Catat waktu kirim (submitted_at) & status ketepatan (tepat_waktu / terlambat + menit)
+     * - Kirim notifikasi real-time ke Admin / Verifikator Perangkat (Web Lonceng + Push + Mobile)
+     */
+    public static function recordSubmission(
+        int $id,
+        ?string $catatan = null,
+        ?int $userId = null,
+        ?string $userNama = null
+    ): array {
+        self::ensureTables();
+        $item = self::getById($id);
+        if (!$item) {
+            return ['success' => false, 'ketepatan_waktu' => null, 'terlambat_menit' => 0, 'label' => '-'];
+        }
+
+        $uid = $userId ?? ((class_exists('Auth') && Auth::id()) ? (int)Auth::id() : 1);
+        $uname = $userNama ?? ((class_exists('Auth') && Auth::name()) ? (string)Auth::name() : 'Guru');
+
+        $nowTs = time();
+        $nowStr = date('Y-m-d H:i:s', $nowTs);
+        $ketepatan = 'tepat_waktu';
+        $terlambatMenit = 0;
+
+        $parentGroup = self::findParentGroupForDocument($item);
+        if ($parentGroup && !empty($parentGroup['tanggal_tutup'])) {
+            $tutupTs = strtotime((string)$parentGroup['tanggal_tutup']);
+            if ($tutupTs !== false && $nowTs > $tutupTs) {
+                $ketepatan = 'terlambat';
+                $terlambatMenit = max(1, (int)ceil(($nowTs - $tutupTs) / 60));
+            }
+        }
+
+        $db = Database::getInstance();
+        $db->update('perangkat_pembelajaran', [
+            'status'          => 'diajukan',
+            'catatan_revisi'  => null,
+            'approved_by'     => null,
+            'approved_at'     => null,
+            'submitted_at'    => $nowStr,
+            'ketepatan_waktu' => $ketepatan,
+            'terlambat_menit' => $terlambatMenit,
+        ], 'id = ?', [$id]);
+
+        $ketLabel = ($ketepatan === 'terlambat')
+            ? ('Terlambat ' . self::formatDurationShort($terlambatMenit * 60))
+            : 'Tepat Waktu';
+        $logNote = trim(($catatan ?: 'Dokumen dikirim / dikumpulkan untuk verifikasi.') . " [{$ketLabel}]");
+        self::addLog($id, $uid, $uname, 'ajukan', $logNote);
+
+        // Kirim notifikasi ke Admin / Verifikator Perangkat
+        self::notifyAdminsOnSubmission($id, $ketepatan, $terlambatMenit, $uid, $uname);
+
+        return [
+            'success'         => true,
+            'submitted_at'    => $nowStr,
+            'ketepatan_waktu' => $ketepatan,
+            'terlambat_menit' => $terlambatMenit,
+            'label'           => $ketLabel,
+        ];
+    }
+
+    /**
+     * Kirim notifikasi real-time ke Admin & Verifikator (perangkat.approve) saat guru mengirim/mengumpulkan perangkat
+     */
+    public static function notifyAdminsOnSubmission(
+        int $perangkatId,
+        string $ketepatan = 'tepat_waktu',
+        int $terlambatMenit = 0,
+        ?int $senderId = null,
+        ?string $senderName = null
+    ): void {
+        try {
+            $item = self::getById($perangkatId);
+            if (!$item) {
+                return;
+            }
+            if (!is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                return;
+            }
+            require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+
+            $db = Database::getInstance();
+            $unitNorm = strtoupper(trim((string)($item['unit'] ?? '')));
+
+            $approverRows = $db->findAll("
+                SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang,
+                       r.slug AS role_slug, r.allowed_jenjang AS role_allowed_jenjang
+                FROM `users` u
+                INNER JOIN `user_roles` ur ON ur.user_id = u.id
+                INNER JOIN `roles` r ON r.id = ur.role_id
+                LEFT JOIN `role_permissions` rp ON rp.role_id = ur.role_id
+                LEFT JOIN `permissions` p ON p.id = rp.permission_id
+                WHERE u.is_active = 1
+                  AND (
+                      LOWER(r.slug) IN ('super_admin', 'super-admin', 'admin')
+                      OR p.slug IN ('perangkat.approve')
+                  )
+                  AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
+            ");
+
+            $allApproverIds = [];
+            $otherApproverIds = [];
+            $approverPegawaiIds = [];
+
+            foreach ($approverRows as $ar) {
+                $uid = (int)($ar['id'] ?? 0);
+                if ($uid <= 0) {
+                    continue;
+                }
+                $rSlug = strtolower(trim((string)($ar['role_slug'] ?? '')));
+                $isSuper = in_array($rSlug, ['super_admin', 'super-admin'], true);
+
+                if (!$isSuper && $unitNorm !== '') {
+                    $allowedStr = trim((string)($ar['allowed_jenjang'] ?? ''));
+                    if ($allowedStr === '') {
+                        $allowedStr = trim((string)($ar['role_allowed_jenjang'] ?? ''));
+                    }
+                    if ($allowedStr !== '' && strtoupper($allowedStr) !== 'ALL') {
+                        $allowedUnits = PusatNotifikasiModel::parseUnitsList($allowedStr);
+                        if (!empty($allowedUnits) && !in_array('ALL', $allowedUnits, true) && !in_array($unitNorm, $allowedUnits, true)) {
+                            continue;
+                        }
+                    }
+                }
+
+                $allApproverIds[$uid] = true;
+                if ($uid !== (int)($senderId ?? 0)) {
+                    $otherApproverIds[$uid] = true;
+                }
+                if (!empty($ar['pegawai_id'])) {
+                    $approverPegawaiIds[(int)$ar['pegawai_id']] = true;
+                }
+            }
+
+            $targetUserIds = !empty($otherApproverIds) ? array_keys($otherApproverIds) : array_keys($allApproverIds);
+            if (empty($targetUserIds)) {
+                return;
+            }
+
+            $tipeMap = [
+                'hes'    => 'HES',
+                'heb'    => 'HEB',
+                'cpatp'  => 'CP & ATP',
+                'prota'  => 'Prota',
+                'prosem' => 'Prosem',
+                'rpp'    => 'RPP / Modul Ajar',
+            ];
+            $tipeLabel = $tipeMap[$item['tipe'] ?? ''] ?? strtoupper((string)($item['tipe'] ?? 'Perangkat'));
+            $guruNama = trim((string)($item['guru_nama'] ?: ($senderName ?: 'Guru')));
+            $judulDoc = trim((string)($item['judul'] ?: 'Dokumen'));
+            $ketInfo = ($ketepatan === 'terlambat')
+                ? ('⏰ Terlambat ' . self::formatDurationShort($terlambatMenit * 60))
+                : '✅ Tepat Waktu';
+
+            $pesan = "{$guruNama}" . ($unitNorm !== '' ? " (Unit {$unitNorm})" : '')
+                . " mengirimkan {$tipeLabel}: \"{$judulDoc}\".\n"
+                . "Status Pengumpulan: {$ketInfo}.";
+
+            PusatNotifikasiModel::sendPersonalNotification($targetUserIds, array_keys($approverPegawaiIds), [
+                'judul'           => "📥 Pengumpulan {$tipeLabel} Baru",
+                'pesan'           => $pesan,
+                'link_url'        => '/kelola-perangkat-pembelajaran/verifikasi?tab=pending&tipe=' . urlencode((string)($item['tipe'] ?? 'semua')),
+                'link_label'      => 'Periksa & Verifikasi',
+                'prioritas'       => ($ketepatan === 'terlambat') ? 'warning' : 'info',
+                'target_platform' => 'both',
+                'topic'           => 'perangkat_submit_' . ($item['tipe'] ?? 'doc'),
+                'created_by'      => $senderId,
+                'created_by_name' => $guruNama,
+            ]);
+        } catch (Throwable $e) {
+            error_log('notifyAdminsOnSubmission error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Format badge ketepatan waktu pengumpulan untuk ditampilkan di tabel & detail
+     */
+    public static function formatKetepatanBadge(array $row): array
+    {
+        $status = (string)($row['status'] ?? 'draft');
+        $ket    = (string)($row['ketepatan_waktu'] ?? '');
+        $menit  = (int)($row['terlambat_menit'] ?? 0);
+        $subAt  = !empty($row['submitted_at']) ? self::formatDeadlineIndo((string)$row['submitted_at']) : '';
+
+        if ($ket === 'terlambat') {
+            $dur = $menit > 0 ? (' (+' . self::formatDurationShort($menit * 60) . ')') : '';
+            return [
+                'has_badge' => true,
+                'text'      => '⏰ Terlambat' . $dur,
+                'class'     => 'bg-rose-50 text-rose-700 border-rose-200',
+                'sub'       => $subAt !== '' ? ('Dikirim: ' . $subAt) : '',
+            ];
+        }
+        if ($ket === 'tepat_waktu') {
+            return [
+                'has_badge' => true,
+                'text'      => '✅ Tepat Waktu',
+                'class'     => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                'sub'       => $subAt !== '' ? ('Dikirim: ' . $subAt) : '',
+            ];
+        }
+        if ($status === 'draft') {
+            return [
+                'has_badge' => true,
+                'text'      => '📝 Belum Dikirim',
+                'class'     => 'bg-slate-100 text-slate-500 border-slate-200',
+                'sub'       => 'Masih draft pengeditan',
+            ];
+        }
+        return [
+            'has_badge' => false,
+            'text'      => '',
+            'class'     => '',
+            'sub'       => $subAt !== '' ? ('Dikirim: ' . $subAt) : '',
+        ];
     }
 
     /**

@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * HES - Index View with Unit Filtering
  */
@@ -153,14 +153,30 @@
                                     <div class="font-semibold text-slate-700"><?= e($row['guru_nama']) ?></div>
                                     <div class="text-[10px] text-slate-400"><?= !empty($row['guru_nip']) ? 'NIP: ' . e($row['guru_nip']) : 'Staff/Guru' ?></div>
                                 </td>
+                                <?php $ketBadge = PerangkatModel::formatKetepatanBadge($row); ?>
                                 <td class="py-3.5 px-4 whitespace-nowrap">
-                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border <?= $statusBadge['class'] ?>">
-                                        <span class="w-1.5 h-1.5 rounded-full <?= $row['status'] === 'disetujui' ? 'bg-primary-500' : ($row['status'] === 'diajukan' ? 'bg-amber-500' : ($row['status'] === 'ditolak' ? 'bg-rose-500' : 'bg-slate-400')) ?>"></span>
-                                        <?= $statusBadge['label'] ?>
-                                    </span>
+                                    <div class="flex flex-col items-start gap-1">
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border <?= $statusBadge['class'] ?>">
+                                            <span class="w-1.5 h-1.5 rounded-full <?= $row['status'] === 'disetujui' ? 'bg-primary-500' : ($row['status'] === 'diajukan' ? 'bg-amber-500' : ($row['status'] === 'ditolak' ? 'bg-rose-500' : 'bg-slate-400')) ?>"></span>
+                                            <?= $statusBadge['label'] ?>
+                                        </span>
+                                        <?php if (!empty($ketBadge['has_badge'])): ?>
+                                            <span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-bold border <?= $ketBadge['class'] ?>" title="<?= e($ketBadge['sub'] ?? '') ?>">
+                                                <?= e($ketBadge['text']) ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
                                 </td>
                                 <td class="py-3.5 px-4 text-right whitespace-nowrap">
                                     <div class="flex items-center justify-end gap-1.5">
+                                        <?php if (in_array($row['status'] ?? 'draft', ['draft', 'ditolak'], true)): ?>
+                                            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$row['id']}") ?>" onsubmit="return confirm('Kirim / kumpulkan dokumen HES ini ke Admin?');" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-xs transition-colors" title="Kirim / Kumpulkan ke Admin">
+                                                    📤 Kirim
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/hes/detail/{$row['id']}") ?>" class="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" title="Lihat Detail">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
                                         </a>

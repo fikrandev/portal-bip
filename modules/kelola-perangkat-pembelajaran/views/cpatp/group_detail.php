@@ -166,22 +166,38 @@ $cpatpDeadlineModalCfg = json_encode([
                                 <td class="py-3.5 px-4 text-center font-bold text-indigo-700">
                                     <?= e($row['alokasi_waktu'] ?: '-') ?>
                                 </td>
+                                <?php $ketBadge = PerangkatModel::formatKetepatanBadge($row); ?>
                                 <td class="py-3.5 px-4 text-center">
-                                    <?php if ($row['status'] === 'disetujui'): ?>
-                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-primary-100 text-primary-700">Disetujui</span>
-                                    <?php elseif ($row['status'] === 'diajukan'): ?>
-                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">Menunggu</span>
-                                    <?php elseif ($row['status'] === 'ditolak'): ?>
-                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">Revisi</span>
-                                    <?php else: ?>
-                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">Draft</span>
-                                    <?php endif; ?>
+                                    <div class="flex flex-col items-center gap-1">
+                                        <?php if ($row['status'] === 'disetujui'): ?>
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-primary-100 text-primary-700">Disetujui</span>
+                                        <?php elseif ($row['status'] === 'diajukan'): ?>
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">Menunggu</span>
+                                        <?php elseif ($row['status'] === 'ditolak'): ?>
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">Revisi</span>
+                                        <?php else: ?>
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">Draft</span>
+                                        <?php endif; ?>
+                                        <?php if (!empty($ketBadge['has_badge'])): ?>
+                                            <span class="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-bold border <?= $ketBadge['class'] ?>" title="<?= e($ketBadge['sub'] ?? '') ?>">
+                                                <?= e($ketBadge['text']) ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </div>
                                 </td>
                                 <td class="py-3.5 px-4 text-slate-500">
                                     <?= date('d M Y, H:i', strtotime($row['updated_at'])) ?>
                                 </td>
                                 <td class="py-3.5 px-4 text-right">
-                                    <div class="flex items-center justify-end gap-1.5">
+                                    <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <?php if ($canSubmitInFolder && in_array($row['status'] ?? 'draft', ['draft', 'ditolak'], true)): ?>
+                                            <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$row['id']}") ?>" onsubmit="return confirm('Kirim / kumpulkan dokumen CP & ATP ini ke Admin?');" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] shadow-xs transition-colors" title="Kirim / Kumpulkan ke Admin">
+                                                    📤 Kirim
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                         <a href="<?= url("kelola-perangkat-pembelajaran/cpatp/detail/{$row['id']}") ?>" title="Lihat Detail" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors">
                                             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
                                         </a>

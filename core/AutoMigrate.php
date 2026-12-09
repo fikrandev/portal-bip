@@ -114,6 +114,7 @@ class AutoMigrate
             '2026_12_07_000076_add_security_and_performance_indexes'       => 'migration076AddSecurityAndPerformanceIndexes',
             '2026_12_08_000077_sync_keuangan_rbac_and_clean_dummy_keterlambatan' => 'migration077SyncKeuanganRbacAndCleanDummyKeterlambatan',
             '2026_12_08_000078_add_perangkat_folder_deadline_and_rbac'    => 'migration078AddPerangkatFolderDeadlineAndRbac',
+            '2026_12_09_000079_add_perangkat_submission_tracking'         => 'migration079AddPerangkatSubmissionTracking',
         ];
     }
     /**
@@ -5491,6 +5492,33 @@ class AutoMigrate
                     $insRp->execute([(int) $rid, (int) $pid]);
                 }
             }
+        }
+    }
+
+    /**
+     * 079. Tambah kolom tracking pengiriman/pengumpulan perangkat pembelajaran:
+     *      - created_by_admin (draft buatan personal tidak muncul di admin sebelum dikirim)
+     *      - submitted_at, ketepatan_waktu (tepat_waktu / terlambat), terlambat_menit
+     */
+    protected static function migration079AddPerangkatSubmissionTracking(PDO $pdo): void
+    {
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'created_by_admin', 'TINYINT(1) NOT NULL DEFAULT 0', 'deadline_updated_at');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'submitted_at', 'DATETIME DEFAULT NULL', 'created_by_admin');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'ketepatan_waktu', 'VARCHAR(20) DEFAULT NULL', 'submitted_at');
+        self::addColumnIfNotExists($pdo, 'perangkat_pembelajaran', 'terlambat_menit', 'INT DEFAULT NULL', 'ketepatan_waktu');
+
+        // Backfill data lama: dokumen yang dibuat oleh user non-personal (admin/kurikulum) langsung ditandai created_by_admin = 1
+        try {
+            $pdo->exec("
+                UPDATE `perangkat_pembelajaran` p
+                LEFT JOIN `users` u ON u.id = p.created_by
+                SET p.created_by_admin = CASE
+                    WHEN u.jenis_otorisasi = 'personal' THEN 0
+                    ELSE 1
+                END
+            ");
+        } catch (Throwable $e) {
+            error_log('migration079 backfill created_by_admin skipped: ' . $e->getMessage());
         }
     }
 }

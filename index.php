@@ -611,8 +611,8 @@ $router->get('/kelola-perangkat-pembelajaran/buku-nilai/export', [BukuNilaiContr
 $router->get('/kelola-perangkat-pembelajaran/verifikasi', [PerangkatController::class, 'verifikasi'], [Middleware::permissionRequired('perangkat.approve')]);
 $router->post('/kelola-perangkat-pembelajaran/approve/{id}', [PerangkatController::class, 'approve'], [Middleware::permissionRequired('perangkat.approve')]);
 $router->post('/kelola-perangkat-pembelajaran/reject/{id}', [PerangkatController::class, 'reject'], [Middleware::permissionRequired('perangkat.approve')]);
-$router->post('/kelola-perangkat-pembelajaran/submit/{id}', [PerangkatController::class, 'submitReview'], [Middleware::permissionRequired('perangkat.rpp.update')]);
-$router->post('/kelola-perangkat-pembelajaran/draft/{id}', [PerangkatController::class, 'draft'], [Middleware::permissionRequired('perangkat.rpp.update')]);
+$router->post('/kelola-perangkat-pembelajaran/submit/{id}', [PerangkatController::class, 'submitReview'], [Middleware::permissionRequired(['perangkat.rpp.update', 'perangkat.rpp.create', 'perangkat.cpatp.update', 'perangkat.cpatp.create', 'perangkat.prota.update', 'perangkat.prota.create', 'perangkat.prosem.update', 'perangkat.prosem.create', 'perangkat.hari_efektif.update', 'perangkat.hari_efektif.create'])]);
+$router->post('/kelola-perangkat-pembelajaran/draft/{id}', [PerangkatController::class, 'draft'], [Middleware::permissionRequired(['perangkat.rpp.update', 'perangkat.rpp.create', 'perangkat.cpatp.update', 'perangkat.cpatp.create', 'perangkat.prota.update', 'perangkat.prota.create', 'perangkat.prosem.update', 'perangkat.prosem.create', 'perangkat.hari_efektif.update', 'perangkat.hari_efektif.create'])]);
 $router->post('/kelola-perangkat-pembelajaran/delete/{id}', [PerangkatController::class, 'delete'], [Middleware::permissionRequired('perangkat.rpp.delete')]);
 
 // -- Kelola Jurnal Guru (KBM & Jam Pelajaran) --

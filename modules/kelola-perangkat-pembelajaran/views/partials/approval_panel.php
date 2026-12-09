@@ -15,6 +15,7 @@ if (isset($deadline_state) && is_array($deadline_state) && isset($deadline_state
     $apCanSubmit = (bool)$deadline_state['can_submit'];
     $apDeadlineMsg = (string)($deadline_state['block_message'] ?? '');
 }
+$apKetBadge = class_exists('PerangkatModel') ? PerangkatModel::formatKetepatanBadge($item) : ['has_badge' => false];
 ?>
 <?php if ($apStatus === 'ditolak' && !empty($item['catatan_revisi'])): ?>
     <div class="rounded-2xl border border-rose-200 bg-rose-50/90 p-4 text-xs text-rose-900 space-y-1">
@@ -26,21 +27,40 @@ if (isset($deadline_state) && is_array($deadline_state) && isset($deadline_state
     </div>
 <?php endif; ?>
 
-<?php if (in_array($apStatus, ['draft', 'ditolak'], true) || ($apCanApprove && in_array($apStatus, ['draft', 'diajukan'], true))): ?>
+<?php if ($apStatus === 'disetujui' && !empty($apKetBadge['has_badge'])): ?>
+    <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+        <span class="font-bold text-emerald-900">✅ Dokumen telah disetujui &amp; siap dicetak.</span>
+        <div class="flex items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border <?= $apKetBadge['class'] ?>"><?= e($apKetBadge['text']) ?></span>
+            <?php if (!empty($apKetBadge['sub'])): ?>
+                <span class="text-[11px] text-slate-500"><?= e($apKetBadge['sub']) ?></span>
+            <?php endif; ?>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if (in_array($apStatus, ['draft', 'ditolak'], true) || ($apCanApprove && in_array($apStatus, ['draft', 'diajukan'], true)) || $apStatus === 'diajukan'): ?>
     <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-                <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
-                    <span>🛡️</span>
-                    <span>Alur Pengajuan &amp; Verifikasi Dokumen</span>
-                </h3>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                        <span>🛡️</span>
+                        <span>Alur Pengumpulan &amp; Verifikasi Dokumen</span>
+                    </h3>
+                    <?php if (!empty($apKetBadge['has_badge'])): ?>
+                        <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border <?= $apKetBadge['class'] ?>">
+                            <?= e($apKetBadge['text']) ?>
+                        </span>
+                    <?php endif; ?>
+                </div>
                 <p class="text-xs text-slate-500 mt-0.5">
                     <?php if ($apStatus === 'diajukan'): ?>
-                        Dokumen sedang menunggu peninjauan verifikator sebelum dapat dicetak.
+                        Dokumen telah dikumpulkan<?= !empty($apKetBadge['sub']) ? ' (' . e($apKetBadge['sub']) . ')' : '' ?> dan sedang menunggu peninjauan verifikator.
                     <?php elseif ($apStatus === 'ditolak'): ?>
-                        Perbaiki dokumen sesuai catatan lalu ajukan ulang untuk mendapatkan persetujuan cetak.
+                        Perbaiki dokumen sesuai catatan lalu klik <strong>Kirim / Kumpulkan Ulang</strong> untuk diverifikasi.
                     <?php else: ?>
-                        Ajukan dokumen untuk diverifikasi sebelum dapat dicetak resmi.
+                        Masih berstatus <strong>Draft</strong> (belum masuk ke Admin selama masih tahap pengeditan). Klik <strong>Kirim / Kumpulkan</strong> jika sudah selesai.
                     <?php endif; ?>
                 </p>
                 <?php if (!$apCanSubmit && $apDeadlineMsg !== ''): ?>
@@ -53,13 +73,13 @@ if (isset($deadline_state) && is_array($deadline_state) && isset($deadline_state
                     <?php if ($apCanSubmit): ?>
                         <form method="POST" action="<?= url("kelola-perangkat-pembelajaran/submit/{$apItemId}") ?>" class="inline">
                             <?= CSRF::field() ?>
-                            <button type="submit" onclick="return confirm('Ajukan dokumen ini untuk verifikasi?')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition-colors">
-                                📤 Ajukan Verifikasi
+                            <button type="submit" onclick="return confirm('Kirim / kumpulkan dokumen ini ke Admin untuk verifikasi? Ketepatan waktu pengumpulan akan dicatat otomatis.')" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-sm transition-colors">
+                                📤 Kirim / Kumpulkan
                             </button>
                         </form>
                     <?php else: ?>
                         <span class="px-4 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-bold text-xs cursor-not-allowed" title="<?= e($apDeadlineMsg) ?>">
-                            🔒 Pengajuan Ditutup
+                            🔒 Pengumpulan Ditutup
                         </span>
                     <?php endif; ?>
                 <?php endif; ?>
