@@ -253,6 +253,8 @@ if (empty($kktpRows)) {
                     <textarea name="sumber_belajar" rows="2" placeholder="Contoh: Buku Guru & Siswa IPAS Kelas 3, Modul JSIT" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50/50 focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('sumber_belajar', $konten['sumber_belajar'] ?? 'Buku Guru & Siswa Kemendikbudristek, Modul JSIT, Lingkungan Sekitar') ?></textarea>
                 </div>
             </div>
+
+            <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_media_attachments_form.php'; ?>
         </div>
 
         <!-- VIII. PELAKSANAAN PEMBELAJARAN PENDEKATAN TERPADU (JSIT) -->

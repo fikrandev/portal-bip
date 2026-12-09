@@ -3507,7 +3507,7 @@ class PerangkatController
                     $judulDoc
                 ]);
                 $existing = $db->find("
-                    SELECT id FROM perangkat_pembelajaran 
+                    SELECT id, konten_json FROM perangkat_pembelajaran 
                     WHERE tipe = 'rpp' 
                       AND {$existFolderCond}
                       AND unit = ? 
@@ -3586,6 +3586,17 @@ class PerangkatController
                     'pemeriksa_nama' => (class_exists('Auth') && Auth::name() && Auth::name() !== 'Guest') ? Auth::name() : '',
                     'pemeriksa_nip' => ''
                 ];
+
+                if ($existing && !empty($existing['konten_json'])) {
+                    $existingJson = json_decode($existing['konten_json'], true);
+                    if (is_array($existingJson)) {
+                        foreach (['media_youtube', 'media_images', 'media_links'] as $mediaKey) {
+                            if (!empty($existingJson[$mediaKey]) && is_array($existingJson[$mediaKey])) {
+                                $rppKonten[$mediaKey] = $existingJson[$mediaKey];
+                            }
+                        }
+                    }
+                }
 
                 $rppData = [
                     'tipe' => 'rpp',
@@ -3688,6 +3699,8 @@ class PerangkatController
             return;
         }
 
+        $mediaAttachments = PerangkatModel::collectRppMediaAttachments($_POST, $_FILES, []);
+
         $kontenJson = [
             'rpp_group_id' => $targetGroupId ?: null,
             'model_pembelajaran' => trim($_POST['model_pembelajaran'] ?? 'Problem Based Learning (PBL)'),
@@ -3709,6 +3722,9 @@ class PerangkatController
             'sarana_prasarana' => trim($_POST['sarana'] ?? ''),
             'metode' => trim($_POST['metode'] ?? ''),
             'sumber_belajar' => trim($_POST['sumber_belajar'] ?? ''),
+            'media_youtube' => $mediaAttachments['media_youtube'],
+            'media_images' => $mediaAttachments['media_images'],
+            'media_links' => $mediaAttachments['media_links'],
             'opener_waktu' => trim($_POST['opener_waktu'] ?? '10 Menit'),
             'opener_kegiatan' => trim($_POST['opener_kegiatan'] ?? ''),
             'telaah_waktu' => trim($_POST['telaah_waktu'] ?? '20 Menit'),
@@ -3863,6 +3879,7 @@ class PerangkatController
 
         $oldKonten = !empty($item['konten_json']) ? json_decode($item['konten_json'], true) : [];
         $targetGroupId = !empty($_POST['rpp_group_id']) ? (int)$_POST['rpp_group_id'] : ($oldKonten['rpp_group_id'] ?? 0);
+        $mediaAttachments = PerangkatModel::collectRppMediaAttachments($_POST, $_FILES, is_array($oldKonten) ? $oldKonten : []);
 
         $kontenJson = [
             'rpp_group_id' => $targetGroupId ?: ($oldKonten['rpp_group_id'] ?? null),
@@ -3887,6 +3904,9 @@ class PerangkatController
             'sarana_prasarana' => trim($_POST['sarana'] ?? ''),
             'metode' => trim($_POST['metode'] ?? ''),
             'sumber_belajar' => trim($_POST['sumber_belajar'] ?? ''),
+            'media_youtube' => $mediaAttachments['media_youtube'],
+            'media_images' => $mediaAttachments['media_images'],
+            'media_links' => $mediaAttachments['media_links'],
             'opener_waktu' => trim($_POST['opener_waktu'] ?? '10 Menit'),
             'opener_kegiatan' => trim($_POST['opener_kegiatan'] ?? ''),
             'telaah_waktu' => trim($_POST['telaah_waktu'] ?? '20 Menit'),

@@ -299,6 +299,7 @@ $semesterLabel = ($item['semester'] === 'Ganjil') ? 'I (Ganjil)' : 'II (Genap)';
                 <td class="table-cell-pad"><?= nl2br(e($konten['sumber_belajar'] ?? 'Buku Siswa Kemendikbud, Modul JSIT')) ?></td>
             </tr>
         </table>
+        <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_media_attachments_print.php'; ?>
 
         <!-- PELAKSANAAN PEMBELAJARAN PENDEKATAN TERPADU (JSIT FORMAT) -->
         <table class="bordered">

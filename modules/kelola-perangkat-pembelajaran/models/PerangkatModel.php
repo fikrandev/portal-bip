@@ -1472,4 +1472,230 @@ class PerangkatModel
 
         return null;
     }
+
+    /**
+     * Sanitasi URL eksternal (hanya izinkan http/https).
+     */
+    public static function sanitizeExternalUrl(string $rawUrl): ?string
+    {
+        $url = trim($rawUrl);
+        if ($url === '') {
+            return null;
+        }
+        if (!preg_match('#^https?://#i', $url)) {
+            // Tolak skema berbahaya seperti javascript:, data:, vbscript:
+            if (preg_match('#^[a-zA-Z][a-zA-Z0-9+\-.]*:#', $url)) {
+                return null;
+            }
+            $url = 'https://' . ltrim($url, '/');
+        }
+        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+            return null;
+        }
+        $scheme = strtolower((string)parse_url($url, PHP_URL_SCHEME));
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return null;
+        }
+        return $url;
+    }
+
+    /**
+     * Ekstrak Video ID YouTube (11 karakter) dari berbagai format URL YouTube.
+     */
+    public static function extractYoutubeId(string $url): ?string
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return null;
+        }
+        $patterns = [
+            '~(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|embed/|shorts/|live/|v/))([A-Za-z0-9_-]{11})~i',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $url, $m)) {
+                return $m[1];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Upload banyak gambar media pembelajaran RPP ke public/uploads/rpp-media/.
+     */
+    public static function uploadRppMediaImages(array $files, array $captions = []): array
+    {
+        $uploaded = [];
+        if (empty($files) || empty($files['name'])) {
+            return $uploaded;
+        }
+
+        $names = is_array($files['name']) ? $files['name'] : [$files['name']];
+        $tmpNames = is_array($files['tmp_name']) ? $files['tmp_name'] : [$files['tmp_name']];
+        $errors = is_array($files['error']) ? $files['error'] : [$files['error']];
+        $sizes = is_array($files['size']) ? $files['size'] : [$files['size']];
+
+        $allowedExt = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+        $allowedMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        $maxBytes = 5 * 1024 * 1024; // 5 MB per gambar
+
+        $uploadDir = BASE_PATH . '/public/uploads/rpp-media';
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0775, true);
+        }
+
+        foreach ($names as $idx => $origName) {
+            $err = $errors[$idx] ?? UPLOAD_ERR_NO_FILE;
+            $tmp = $tmpNames[$idx] ?? '';
+            $size = (int)($sizes[$idx] ?? 0);
+            if ($err !== UPLOAD_ERR_OK || $tmp === '' || !is_uploaded_file($tmp)) {
+                continue;
+            }
+            if ($size <= 0 || $size > $maxBytes) {
+                continue;
+            }
+
+            $ext = strtolower(pathinfo((string)$origName, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowedExt, true)) {
+                continue;
+            }
+
+            $imgInfo = @getimagesize($tmp);
+            if (!$imgInfo || empty($imgInfo['mime']) || !in_array(strtolower($imgInfo['mime']), $allowedMime, true)) {
+                continue;
+            }
+
+            $safeExt = ($ext === 'jpeg') ? 'jpg' : $ext;
+            $fileName = 'rpp_img_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $safeExt;
+            $targetPath = $uploadDir . '/' . $fileName;
+
+            if (@move_uploaded_file($tmp, $targetPath)) {
+                $caption = trim((string)($captions[$idx] ?? ''));
+                $uploaded[] = [
+                    'path' => 'public/uploads/rpp-media/' . $fileName,
+                    'caption' => $caption,
+                    'original_name' => basename((string)$origName)
+                ];
+            }
+        }
+
+        return $uploaded;
+    }
+
+    /**
+     * Kumpulkan & normalisasi lampiran media digital RPP:
+     * - media_youtube: [{judul, url, video_id}]
+     * - media_images:  [{path, caption, original_name}]
+     * - media_links:   [{judul, url}]
+     */
+    public static function collectRppMediaAttachments(array $post, array $files, array $oldKonten = []): array
+    {
+        // 1. Link YouTube
+        $youtubeList = [];
+        $ytUrls = isset($post['media_youtube_url']) && is_array($post['media_youtube_url']) ? $post['media_youtube_url'] : [];
+        $ytTitles = isset($post['media_youtube_judul']) && is_array($post['media_youtube_judul']) ? $post['media_youtube_judul'] : [];
+        foreach ($ytUrls as $idx => $rawUrl) {
+            $cleanUrl = self::sanitizeExternalUrl((string)$rawUrl);
+            if (!$cleanUrl) {
+                continue;
+            }
+            $videoId = self::extractYoutubeId($cleanUrl);
+            $judul = trim((string)($ytTitles[$idx] ?? ''));
+            $youtubeList[] = [
+                'judul' => $judul,
+                'url' => $cleanUrl,
+                'video_id' => $videoId ?: ''
+            ];
+        }
+
+        // 2. Gambar Media (Existing yang dipertahankan + Upload baru)
+        $oldImages = isset($oldKonten['media_images']) && is_array($oldKonten['media_images']) ? $oldKonten['media_images'] : [];
+        $oldByPath = [];
+        foreach ($oldImages as $img) {
+            if (!empty($img['path']) && is_string($img['path'])) {
+                $oldByPath[$img['path']] = $img;
+            }
+        }
+
+        $finalImages = [];
+        $keptPaths = [];
+        $existingPaths = isset($post['media_existing_image_path']) && is_array($post['media_existing_image_path']) ? $post['media_existing_image_path'] : [];
+        $existingCaptions = isset($post['media_existing_image_caption']) && is_array($post['media_existing_image_caption']) ? $post['media_existing_image_caption'] : [];
+
+        foreach ($existingPaths as $idx => $path) {
+            $path = trim((string)$path);
+            // Hanya izinkan path lama yang valid dari data sebelumnya
+            if ($path === '' || !isset($oldByPath[$path])) {
+                continue;
+            }
+            $keptPaths[$path] = true;
+            $finalImages[] = [
+                'path' => $path,
+                'caption' => trim((string)($existingCaptions[$idx] ?? ($oldByPath[$path]['caption'] ?? ''))),
+                'original_name' => (string)($oldByPath[$path]['original_name'] ?? basename($path))
+            ];
+        }
+
+        // Hapus file fisik gambar yang dihapus user (hanya jika berada di public/uploads/rpp-media/)
+        foreach ($oldByPath as $oldPath => $_img) {
+            if (!isset($keptPaths[$oldPath]) && strpos($oldPath, 'public/uploads/rpp-media/') === 0) {
+                $absPath = BASE_PATH . '/' . ltrim($oldPath, '/');
+                if (is_file($absPath)) {
+                    @unlink($absPath);
+                }
+            }
+        }
+
+        // Upload gambar baru (mendukung input berulang per baris maupun multi-file)
+        if (!empty($files['media_images'])) {
+            $newCaptions = isset($post['media_image_caption']) && is_array($post['media_image_caption']) ? $post['media_image_caption'] : [];
+            $newlyUploaded = self::uploadRppMediaImages($files['media_images'], $newCaptions);
+            foreach ($newlyUploaded as $newImg) {
+                $finalImages[] = $newImg;
+            }
+        }
+
+        // 3. Link / Tautan Lainnya
+        $linksList = [];
+        $linkUrls = isset($post['media_link_url']) && is_array($post['media_link_url']) ? $post['media_link_url'] : [];
+        $linkTitles = isset($post['media_link_judul']) && is_array($post['media_link_judul']) ? $post['media_link_judul'] : [];
+        foreach ($linkUrls as $idx => $rawUrl) {
+            $cleanUrl = self::sanitizeExternalUrl((string)$rawUrl);
+            if (!$cleanUrl) {
+                continue;
+            }
+            $judul = trim((string)($linkTitles[$idx] ?? ''));
+            $linksList[] = [
+                'judul' => $judul,
+                'url' => $cleanUrl
+            ];
+        }
+
+        return [
+            'media_youtube' => $youtubeList,
+            'media_images' => $finalImages,
+            'media_links' => $linksList
+        ];
+    }
+
+    /**
+     * Render teks biasa dengan auto-link URL yang aman dari XSS.
+     */
+    public static function renderTextWithLinks(string $text): string
+    {
+        $escaped = htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
+        $linked = preg_replace_callback(
+            '~(https?://[^\s<>"\']+)~i',
+            function (array $m): string {
+                $url = $m[1];
+                $trailing = '';
+                while ($url !== '' && in_array(substr($url, -1), ['.', ',', ';', ')', ']', '!'], true)) {
+                    $trailing = substr($url, -1) . $trailing;
+                    $url = substr($url, 0, -1);
+                }
+                return '<a href="' . $url . '" target="_blank" rel="noopener noreferrer" class="text-primary-600 hover:text-primary-800 underline break-all">' . $url . '</a>' . $trailing;
+            },
+            $escaped
+        );
+        return nl2br($linked ?? $escaped);
+    }
 }

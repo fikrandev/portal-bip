@@ -234,28 +234,126 @@ $kktpRows = $konten['kktp_rows'] ?? [];
         </div>
 
         <!-- MEDIA, SARANA, METODE & SUMBER BELAJAR -->
-        <div class="space-y-2">
+        <div class="space-y-3">
             <div class="bg-yellow-300 text-slate-900 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider border border-yellow-400">
                 Media, Sarana, Metode & Sumber Belajar
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                 <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50">
                     <span class="font-bold text-slate-500 uppercase text-[10px] block mb-1">Media:</span>
-                    <span class="text-slate-800 font-medium"><?= nl2br(e($konten['media'] ?? '-')) ?></span>
+                    <span class="text-slate-800 font-medium"><?= PerangkatModel::renderTextWithLinks((string)($konten['media'] ?? '-')) ?></span>
                 </div>
                 <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50">
                     <span class="font-bold text-slate-500 uppercase text-[10px] block mb-1">Sarana:</span>
-                    <span class="text-slate-800 font-medium"><?= nl2br(e($konten['sarana'] ?? ($konten['sarana_prasarana'] ?? '-'))) ?></span>
+                    <span class="text-slate-800 font-medium"><?= PerangkatModel::renderTextWithLinks((string)($konten['sarana'] ?? ($konten['sarana_prasarana'] ?? '-'))) ?></span>
                 </div>
                 <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50">
                     <span class="font-bold text-slate-500 uppercase text-[10px] block mb-1">Metode:</span>
-                    <span class="text-slate-800 font-medium"><?= nl2br(e($konten['metode'] ?? '-')) ?></span>
+                    <span class="text-slate-800 font-medium"><?= PerangkatModel::renderTextWithLinks((string)($konten['metode'] ?? '-')) ?></span>
                 </div>
                 <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50">
                     <span class="font-bold text-slate-500 uppercase text-[10px] block mb-1">Sumber Belajar:</span>
-                    <span class="text-slate-800 font-medium"><?= nl2br(e($konten['sumber_belajar'] ?? '-')) ?></span>
+                    <span class="text-slate-800 font-medium"><?= PerangkatModel::renderTextWithLinks((string)($konten['sumber_belajar'] ?? '-')) ?></span>
                 </div>
             </div>
+
+            <?php
+            $mediaYoutube = isset($konten['media_youtube']) && is_array($konten['media_youtube']) ? $konten['media_youtube'] : [];
+            $mediaImages  = isset($konten['media_images']) && is_array($konten['media_images']) ? $konten['media_images'] : [];
+            $mediaLinks   = isset($konten['media_links']) && is_array($konten['media_links']) ? $konten['media_links'] : [];
+            ?>
+            <?php if (!empty($mediaYoutube) || !empty($mediaImages) || !empty($mediaLinks)): ?>
+                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-4">
+                    <div class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                        <span>📎</span> Lampiran Media Digital
+                    </div>
+
+                    <?php if (!empty($mediaYoutube)): ?>
+                        <div class="space-y-2">
+                            <div class="text-[11px] font-bold text-rose-700 uppercase flex items-center gap-1.5">
+                                <span class="w-5 h-5 rounded-md bg-rose-600 text-white inline-flex items-center justify-center text-[10px]">▶</span>
+                                Video YouTube (<?= count($mediaYoutube) ?>)
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <?php foreach ($mediaYoutube as $yt):
+                                    $ytUrl = (string)($yt['url'] ?? '');
+                                    if ($ytUrl === '') continue;
+                                    $ytId = (string)($yt['video_id'] ?? PerangkatModel::extractYoutubeId($ytUrl));
+                                    $ytJudul = trim((string)($yt['judul'] ?? ''));
+                                ?>
+                                    <div class="rounded-2xl border border-rose-200/80 bg-white overflow-hidden shadow-xs">
+                                        <?php if ($ytId !== ''): ?>
+                                            <div class="aspect-video bg-slate-900">
+                                                <iframe src="https://www.youtube-nocookie.com/embed/<?= e($ytId) ?>" title="<?= e($ytJudul ?: 'Video YouTube') ?>" class="w-full h-full" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>
+                                            </div>
+                                        <?php endif; ?>
+                                        <div class="p-3 flex items-center justify-between gap-2">
+                                            <div class="min-w-0">
+                                                <div class="text-xs font-bold text-slate-800 truncate"><?= e($ytJudul ?: 'Video Pembelajaran YouTube') ?></div>
+                                                <a href="<?= e($ytUrl) ?>" target="_blank" rel="noopener noreferrer" class="text-[11px] text-rose-600 hover:underline truncate block"><?= e($ytUrl) ?></a>
+                                            </div>
+                                            <a href="<?= e($ytUrl) ?>" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] shrink-0">
+                                                Buka &nearr;
+                                            </a>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($mediaImages)): ?>
+                        <div class="space-y-2">
+                            <div class="text-[11px] font-bold text-emerald-700 uppercase flex items-center gap-1.5">
+                                <span class="w-5 h-5 rounded-md bg-emerald-600 text-white inline-flex items-center justify-center text-[10px]">🖼</span>
+                                Gambar Media Pembelajaran (<?= count($mediaImages) ?>)
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                <?php foreach ($mediaImages as $img):
+                                    $imgPath = (string)($img['path'] ?? '');
+                                    if ($imgPath === '') continue;
+                                    $imgCaption = trim((string)($img['caption'] ?? ''));
+                                ?>
+                                    <a href="<?= url($imgPath) ?>" target="_blank" rel="noopener noreferrer" class="group block rounded-2xl border border-emerald-200/80 bg-white overflow-hidden shadow-xs hover:shadow-md transition-all">
+                                        <div class="h-44 bg-slate-100 overflow-hidden flex items-center justify-center">
+                                            <img src="<?= url($imgPath) ?>" alt="<?= e($imgCaption ?: 'Gambar Media') ?>" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200" loading="lazy">
+                                        </div>
+                                        <div class="p-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                                            <span class="text-xs font-semibold text-slate-700 truncate"><?= e($imgCaption ?: ($img['original_name'] ?? 'Gambar Media')) ?></span>
+                                            <span class="text-[10px] font-bold text-emerald-700 shrink-0">Perbesar &nearr;</span>
+                                        </div>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if (!empty($mediaLinks)): ?>
+                        <div class="space-y-2">
+                            <div class="text-[11px] font-bold text-sky-700 uppercase flex items-center gap-1.5">
+                                <span class="w-5 h-5 rounded-md bg-sky-600 text-white inline-flex items-center justify-center text-[10px]">🔗</span>
+                                Tautan / Link Lainnya (<?= count($mediaLinks) ?>)
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <?php foreach ($mediaLinks as $lnk):
+                                    $lnkUrl = (string)($lnk['url'] ?? '');
+                                    if ($lnkUrl === '') continue;
+                                    $lnkJudul = trim((string)($lnk['judul'] ?? ''));
+                                    $host = parse_url($lnkUrl, PHP_URL_HOST) ?: '';
+                                ?>
+                                    <a href="<?= e($lnkUrl) ?>" target="_blank" rel="noopener noreferrer" class="p-3 rounded-xl border border-sky-200/80 bg-white hover:bg-sky-50/60 transition-colors flex items-center justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-bold text-slate-800 truncate"><?= e($lnkJudul ?: ($host ?: 'Tautan Sumber Belajar')) ?></div>
+                                            <div class="text-[11px] text-sky-700 truncate"><?= e($lnkUrl) ?></div>
+                                        </div>
+                                        <span class="px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 font-bold text-[10px] shrink-0">Buka &nearr;</span>
+                                    </a>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </div>
 
         <!-- PELAKSANAAN PEMBELAJARAN PENDEKATAN TERPADU -->
