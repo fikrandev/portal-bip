@@ -357,114 +357,65 @@ $kktpRows = $konten['kktp_rows'] ?? [];
         </div>
 
         <!-- PELAKSANAAN PEMBELAJARAN PENDEKATAN TERPADU -->
+        <?php
+        $hiddenTerpadu = array_flip(PerangkatModel::normalizeTerpaduHiddenSteps($konten['terpadu_hidden_steps'] ?? []));
+        $terpaduDetailRows = [
+            ['key' => 'opener',        'label' => 'Pembukaan (Opener)',    'waktu' => $konten['opener_waktu'] ?? '10 Menit',        'keg' => $konten['opener_kegiatan'] ?? ($konten['kegiatan_pendahuluan'] ?? '-')],
+            ['key' => 'telaah',        'label' => 'Telaah',                'waktu' => $konten['telaah_waktu'] ?? '20 Menit',        'keg' => $konten['telaah_kegiatan'] ?? '-'],
+            ['key' => 'eksplorasi',    'label' => 'Eksplorasi',            'waktu' => $konten['eksplorasi_waktu'] ?? '20 Menit',    'keg' => $konten['eksplorasi_kegiatan'] ?? '-'],
+            ['key' => 'rumuskan',      'label' => 'Rumuskan',              'waktu' => $konten['rumuskan_waktu'] ?? '20 Menit',      'keg' => $konten['rumuskan_kegiatan'] ?? '-'],
+            ['key' => 'presentasikan', 'label' => 'Presentasikan',         'waktu' => $konten['presentasikan_waktu'] ?? '20 Menit', 'keg' => $konten['presentasikan_kegiatan'] ?? '-'],
+            ['key' => 'aplikasikan',   'label' => 'Aplikasikan',           'waktu' => $konten['aplikasikan_waktu'] ?? '10 Menit',   'keg' => $konten['aplikasikan_kegiatan'] ?? '-'],
+            ['key' => 'kaitkan',       'label' => 'Kaitkan dan Simpulkan', 'waktu' => $konten['kaitkan_waktu'] ?? '2 Menit',        'keg' => $konten['kaitkan_kegiatan'] ?? '-'],
+            ['key' => 'duniawi',       'label' => 'Duniawi',               'waktu' => $konten['duniawi_waktu'] ?? '2 Menit',        'keg' => $konten['duniawi_kegiatan'] ?? '-'],
+            ['key' => 'ukhrowi',       'label' => 'Ukhrowi',               'waktu' => $konten['ukhrowi_waktu'] ?? '3 Menit',        'keg' => $konten['ukhrowi_kegiatan'] ?? '-'],
+        ];
+        $visibleTerpadu = array_values(array_filter($terpaduDetailRows, function ($r) use ($hiddenTerpadu) {
+            return !isset($hiddenTerpadu[$r['key']]);
+        }));
+        $showClosureDetail = !isset($hiddenTerpadu['closure']);
+        ?>
+        <?php if (!empty($visibleTerpadu) || $showClosureDetail): ?>
         <div class="space-y-2">
             <div class="bg-yellow-300 text-slate-900 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider border border-yellow-400">
                 Pelaksanaan Pembelajaran Pendekatan TERPADU (JSIT)
             </div>
             <div class="space-y-3 text-xs">
-                <!-- Opener -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">1. Pembukaan (Opener)</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['opener_waktu'] ?? '10 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['opener_kegiatan'] ?? ($konten['kegiatan_pendahuluan'] ?? '-'))) ?></p>
-                </div>
-
-                <!-- Telaah -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">2. Telaah</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['telaah_waktu'] ?? '20 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['telaah_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Eksplorasi -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">3. Eksplorasi</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['eksplorasi_waktu'] ?? '20 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['eksplorasi_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Rumuskan -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">4. Rumuskan</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['rumuskan_waktu'] ?? '20 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['rumuskan_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Presentasikan -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">5. Presentasikan</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['presentasikan_waktu'] ?? '20 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['presentasikan_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Aplikasikan -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">6. Aplikasikan</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['aplikasikan_waktu'] ?? '10 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['aplikasikan_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Kaitkan & Simpulkan -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <div class="flex justify-between items-center mb-1">
-                        <span class="font-bold text-primary-900 uppercase">7. Kaitkan dan Simpulkan</span>
-                        <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['kaitkan_waktu'] ?? '2 Menit') ?></span>
-                    </div>
-                    <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['kaitkan_kegiatan'] ?? '-')) ?></p>
-                </div>
-
-                <!-- Duniawi & Ukhrowi -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <?php $detailStepNo = 0; foreach ($visibleTerpadu as $st): $detailStepNo++; ?>
                     <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
                         <div class="flex justify-between items-center mb-1">
-                            <span class="font-bold text-primary-900 uppercase">8. Duniawi</span>
-                            <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['duniawi_waktu'] ?? '2 Menit') ?></span>
+                            <span class="font-bold text-primary-900 uppercase"><?= $detailStepNo ?>. <?= e($st['label']) ?></span>
+                            <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($st['waktu']) ?></span>
                         </div>
-                        <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['duniawi_kegiatan'] ?? '-')) ?></p>
+                        <p class="text-slate-700 leading-relaxed"><?= nl2br(e($st['keg'])) ?></p>
                     </div>
-                    <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                        <div class="flex justify-between items-center mb-1">
-                            <span class="font-bold text-primary-900 uppercase">9. Ukhrowi</span>
-                            <span class="font-bold px-2 py-0.5 rounded bg-primary-100 text-primary-800"><?= e($konten['ukhrowi_waktu'] ?? '3 Menit') ?></span>
-                        </div>
-                        <p class="text-slate-700 leading-relaxed"><?= nl2br(e($konten['ukhrowi_kegiatan'] ?? '-')) ?></p>
-                    </div>
-                </div>
+                <?php endforeach; ?>
 
-                <!-- Closure -->
-                <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
-                    <span class="font-bold text-primary-900 uppercase block mb-2">10. Closure / Penutup</span>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div class="p-2.5 rounded-xl bg-white border border-slate-200">
-                            <div class="flex justify-between items-center mb-1">
-                                <span class="font-bold text-slate-700">Refleksi</span>
-                                <span class="text-[10px] font-bold text-slate-500"><?= e($konten['refleksi_waktu'] ?? '2 Menit') ?></span>
+                <?php if ($showClosureDetail): $detailStepNo++; ?>
+                    <!-- Closure -->
+                    <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60">
+                        <span class="font-bold text-primary-900 uppercase block mb-2"><?= $detailStepNo ?>. Closure / Penutup</span>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="font-bold text-slate-700">Refleksi</span>
+                                    <span class="text-[10px] font-bold text-slate-500"><?= e($konten['refleksi_waktu'] ?? '2 Menit') ?></span>
+                                </div>
+                                <p class="text-slate-600"><?= nl2br(e($konten['refleksi_kegiatan'] ?? '-')) ?></p>
                             </div>
-                            <p class="text-slate-600"><?= nl2br(e($konten['refleksi_kegiatan'] ?? '-')) ?></p>
-                        </div>
-                        <div class="p-2.5 rounded-xl bg-white border border-slate-200">
-                            <div class="flex justify-between items-center mb-1">
-                                <span class="font-bold text-slate-700">Kegiatan Penutup</span>
-                                <span class="text-[10px] font-bold text-slate-500"><?= e($konten['penutup_waktu'] ?? '2 Menit') ?></span>
+                            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+                                <div class="flex justify-between items-center mb-1">
+                                    <span class="font-bold text-slate-700">Kegiatan Penutup</span>
+                                    <span class="text-[10px] font-bold text-slate-500"><?= e($konten['penutup_waktu'] ?? '2 Menit') ?></span>
+                                </div>
+                                <p class="text-slate-600"><?= nl2br(e($konten['penutup_kegiatan'] ?? ($konten['kegiatan_penutup'] ?? '-'))) ?></p>
                             </div>
-                            <p class="text-slate-600"><?= nl2br(e($konten['penutup_kegiatan'] ?? ($konten['kegiatan_penutup'] ?? '-'))) ?></p>
                         </div>
                     </div>
-                </div>
+                <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <!-- PENILAIAN TERPADU -->
         <div class="space-y-2">

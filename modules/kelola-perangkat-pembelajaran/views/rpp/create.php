@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * Buat RPP / Modul Ajar (JSIT Format)
  */
@@ -251,116 +251,7 @@ $groupId = $groupId ?? ($group['id'] ?? 0);
             ?>
         </div>
 
-        <!-- VIII. PELAKSANAAN PEMBELAJARAN PENDEKATAN TERPADU (JSIT) -->
-        <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-            <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-3 flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-primary-600"></span> VIII. Pelaksanaan Pembelajaran Pendekatan TERPADU (JSIT)
-            </h2>
-
-            <div class="space-y-4">
-                <!-- 1. Opener -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">1. Pembukaan (Opener)</label>
-                        <input type="text" name="opener_waktu" value="<?= old('opener_waktu', '10 menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="opener_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('opener_kegiatan', '1. Guru mengucapkan salam dan menyapa peserta didik dengan hangat.' . "\n" . '2. Berdoa bersama dan membaca ikrar / ayat suci Al-Qur\'an.' . "\n" . '3. Memeriksa kehadiran dan kesiapan belajar (Apersepsi & Ice Breaking).' . "\n" . '4. Menyampaikan tujuan pembelajaran dan motivasi pentingnya materi.') ?></textarea>
-                </div>
-
-                <!-- 2. Telaah -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">2. Telaah</label>
-                        <input type="text" name="telaah_waktu" value="<?= old('telaah_waktu', '20 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="telaah_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('telaah_kegiatan', 'Peserta didik mengamati gambar / tayangan video pembelajaran mengenai materi yang disajikan oleh guru secara teliti dan terarah.') ?></textarea>
-                </div>
-
-                <!-- 3. Eksplorasi -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">3. Eksplorasi</label>
-                        <input type="text" name="eksplorasi_waktu" value="<?= old('eksplorasi_waktu', '20 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="eksplorasi_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('eksplorasi_kegiatan', 'Peserta didik dibagi menjadi kelompok kecil untuk melakukan penyelidikan langsung, membaca sumber bahan ajar, dan mengumpulkan informasi terkait topik materi.') ?></textarea>
-                </div>
-
-                <!-- 4. Rumuskan -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">4. Rumuskan</label>
-                        <input type="text" name="rumuskan_waktu" value="<?= old('rumuskan_waktu', '20 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="rumuskan_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('rumuskan_kegiatan', 'Peserta didik mendiskusikan hasil temuan dalam kelompok dan merumuskan jawaban serta kesimpulan pada Lembar Kerja Peserta Didik (LKPD).') ?></textarea>
-                </div>
-
-                <!-- 5. Presentasikan -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">5. Presentasikan</label>
-                        <input type="text" name="presentasikan_waktu" value="<?= old('presentasikan_waktu', '20 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="presentasikan_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('presentasikan_kegiatan', 'Setiap perwakilan kelompok mempresentasikan hasil diskusi di depan kelas, kelompok lain menyimak dan memberikan apresiasi atau tanggapan santun.') ?></textarea>
-                </div>
-
-                <!-- 6. Aplikasikan -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">6. Aplikasikan</label>
-                        <input type="text" name="aplikasikan_waktu" value="<?= old('aplikasikan_waktu', '10 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="aplikasikan_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('aplikasikan_kegiatan', 'Peserta didik mengerjakan soal latihan mandiri untuk memperkuat pemahaman terhadap konsep yang telah dipelajari.') ?></textarea>
-                </div>
-
-                <!-- 7. Kaitkan dan Simpulkan -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">7. Kaitkan dan Simpulkan</label>
-                        <input type="text" name="kaitkan_waktu" value="<?= old('kaitkan_waktu', '2 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="kaitkan_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('kaitkan_kegiatan', 'Guru bersama peserta didik menarik benang merah dan menyimpulkan poin-poin utama materi pembelajaran hari ini.') ?></textarea>
-                </div>
-
-                <!-- 8. Duniawi -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">8. Duniawi</label>
-                        <input type="text" name="duniawi_waktu" value="<?= old('duniawi_waktu', '2 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="duniawi_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('duniawi_kegiatan', 'Membiasakan diri merawat makhluk hidup di sekitar dan memanfaatkan ilmu untuk kebaikan sesama.') ?></textarea>
-                </div>
-
-                <!-- 9. Ukhrowi -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-slate-800 uppercase">9. Ukhrowi</label>
-                        <input type="text" name="ukhrowi_waktu" value="<?= old('ukhrowi_waktu', '3 Menit') ?>" class="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs text-center bg-white font-semibold">
-                    </div>
-                    <textarea name="ukhrowi_kegiatan" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('ukhrowi_kegiatan', 'Merenungi kebesaran Allah SWT yang menciptakan alam semesta dengan penuh hikmah dan keteraturan (Tadabbur Ayat Kauniyah).') ?></textarea>
-                </div>
-
-                <!-- 10. Closure / Penutup -->
-                <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-3">
-                    <div class="font-bold text-xs text-slate-800 uppercase">10. Closure / Penutup</div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div class="space-y-1">
-                            <div class="flex items-center justify-between">
-                                <label class="text-[11px] font-semibold text-slate-700">Refleksi</label>
-                                <input type="text" name="refleksi_waktu" value="<?= old('refleksi_waktu', '2 Menit') ?>" class="w-20 px-2 py-0.5 rounded border border-slate-200 text-[11px] text-center bg-white font-semibold">
-                            </div>
-                            <textarea name="refleksi_kegiatan" rows="2" class="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('refleksi_kegiatan', 'Peserta didik menyampaikan perasaan dan hal menarik yang dipelajari hari ini.') ?></textarea>
-                        </div>
-                        <div class="space-y-1">
-                            <div class="flex items-center justify-between">
-                                <label class="text-[11px] font-semibold text-slate-700">Kegiatan Penutup</label>
-                                <input type="text" name="penutup_waktu" value="<?= old('penutup_waktu', '2 Menit') ?>" class="w-20 px-2 py-0.5 rounded border border-slate-200 text-[11px] text-center bg-white font-semibold">
-                            </div>
-                            <textarea name="penutup_kegiatan" rows="2" class="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-primary-500"><?= old('penutup_kegiatan', 'Membaca doa penutup majelis (Kafaratul Majlis), motivasi, dan salam penutup.') ?></textarea>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_terpadu_form.php'; ?>
 
         <!-- IX. PENILAIAN TERPADU -->
         <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">

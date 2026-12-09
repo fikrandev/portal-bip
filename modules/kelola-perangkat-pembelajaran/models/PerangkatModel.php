@@ -1698,4 +1698,42 @@ class PerangkatModel
         );
         return nl2br($linked ?? $escaped);
     }
+
+    /**
+     * Daftar resmi 10 tahap Pelaksanaan Pembelajaran Pendekatan TERPADU (JSIT).
+     */
+    public static function getTerpaduStepsMeta(): array
+    {
+        return [
+            'opener'        => 'Pembukaan (Opener)',
+            'telaah'        => 'Telaah',
+            'eksplorasi'    => 'Eksplorasi',
+            'rumuskan'      => 'Rumuskan',
+            'presentasikan' => 'Presentasikan',
+            'aplikasikan'   => 'Aplikasikan',
+            'kaitkan'       => 'Kaitkan dan Simpulkan',
+            'duniawi'       => 'Duniawi',
+            'ukhrowi'       => 'Ukhrowi',
+            'closure'       => 'Closure / Penutup',
+        ];
+    }
+
+    /**
+     * Normalisasi daftar key tahap TERPADU yang dinonaktifkan (di-X oleh guru).
+     */
+    public static function normalizeTerpaduHiddenSteps($raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $allowed = array_keys(self::getTerpaduStepsMeta());
+        $clean = [];
+        foreach ($raw as $val) {
+            $k = trim((string)$val);
+            if ($k !== '' && in_array($k, $allowed, true)) {
+                $clean[$k] = $k;
+            }
+        }
+        return array_values($clean);
+    }
 }
