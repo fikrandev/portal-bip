@@ -453,6 +453,166 @@ async function reviewPerbaikanFromDashboard(id, decision, btnEl) {
 }
 </script>
 <?php endif; ?>
+
+<?php if (!empty($pendingIzinPegawai)): ?>
+<!-- Notifikasi Pengajuan Izin Pegawai Masuk (Approve -> Otomatis Sinkron Absensi + Notif Web/Mobile/WA) -->
+<div id="dash-izin-pegawai-box" class="mb-8 rounded-3xl bg-white border-2 border-sky-300/90 shadow-md shadow-sky-500/10 overflow-hidden">
+    <div class="px-5 py-4 bg-gradient-to-r from-sky-50 via-indigo-50/60 to-white border-b border-sky-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-2xl bg-sky-600 text-white flex items-center justify-center shadow-sm shrink-0 text-lg animate-pulse">
+                📋
+            </div>
+            <div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900">Pengajuan Izin Pegawai Menunggu Persetujuan</h3>
+                    <span id="dash-izin-count-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-sky-600 text-white shadow-xs">
+                        <?= (int)($pendingIzinTotal ?? count($pendingIzinPegawai)) ?> Menunggu
+                    </span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">
+                    Saat disetujui final, data <strong>Absensi Pegawai otomatis disinkronkan</strong> (termasuk izin lewat hari) &amp; notifikasi langsung terkirim ke pemohon (Lonceng Web, Mobile &amp; WA).
+                </p>
+            </div>
+        </div>
+        <a href="<?= url('kelola-izin-guru?tab=approve') ?>"
+           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-sky-50 text-sky-800 border border-sky-300 text-xs font-bold shrink-0 self-start sm:self-center transition-colors">
+            <span>Buka Kelola Izin</span>
+            <span>&rarr;</span>
+        </a>
+    </div>
+
+    <div id="dash-izin-feedback" class="hidden mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold"></div>
+
+    <div class="divide-y divide-slate-100" id="dash-izin-list">
+        <?php foreach ($pendingIzinPegawai as $iz):
+            $izId = (int)$iz['id'];
+            $curStep = $iz['current_step'] ?? null;
+            $stepOrder = !empty($curStep['step_order']) ? (int)$curStep['step_order'] : 1;
+            $stepNama = $curStep['step_nama'] ?? ('Tahap ' . $stepOrder);
+            $tglDisp = IzinPegawaiModel::formatTanggalDisplay($iz);
+            $jenisLbl = ($iz['jenis_izin'] ?? '') === 'keluar_mengajar' ? 'Izin Keluar Kelas' : ('Izin Tidak Masuk • ' . ($iz['kategori'] ?: 'Izin'));
+            $isPastIzin = !empty($iz['tanggal_mulai']) && strtotime((string)$iz['tanggal_mulai']) < strtotime(date('Y-m-d'));
+        ?>
+            <div id="dash-izin-item-<?= $izId ?>" class="p-4 sm:px-5 hover:bg-slate-50/70 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+                <div class="space-y-1.5 min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-extrabold text-sm text-slate-900"><?= e($iz['nama_pegawai'] ?? '-') ?></span>
+                        <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10.5px] font-bold"><?= e($iz['label_sk'] ?? ($iz['unit_sk'] ?? 'Yayasan')) ?></span>
+                        <span class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10.5px] font-extrabold">
+                            📅 <?= e($tglDisp) ?> (<?= (int)($iz['jumlah_hari'] ?? 1) ?> hari)
+                        </span>
+                        <?php if ($isPastIzin): ?>
+                            <span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                                ⏪ Lewat Hari (Auto-Sinkron Absen)
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-[11.5px]">
+                        <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold"><?= e($jenisLbl) ?></span>
+                        <span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                            ⏳ <?= e($stepNama) ?>
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-600">
+                        <strong class="text-slate-700">Alasan:</strong> <?= e($iz['alasan'] ?? '-') ?>
+                        <?php if (!empty($iz['lampiran_dokumen'])): ?>
+                            &bull; <a href="<?= url(ltrim((string)$iz['lampiran_dokumen'], '/')) ?>" target="_blank" class="text-sky-600 hover:underline font-bold">📎 Lampiran</a>
+                        <?php endif; ?>
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button type="button" onclick="reviewIzinFromDashboard(<?= $izId ?>, <?= $stepOrder ?>, 'Disetujui', this)"
+                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm shadow-emerald-600/20 cursor-pointer transition-all flex items-center gap-1.5">
+                        <span>✓</span><span>Setujui</span>
+                    </button>
+                    <button type="button" onclick="reviewIzinFromDashboard(<?= $izId ?>, <?= $stepOrder ?>, 'Ditolak', this)"
+                            class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold cursor-pointer transition-all">
+                        ✕ Tolak
+                    </button>
+                    <a href="<?= url('kelola-izin-guru?tab=approve&highlight=' . $izId) ?>"
+                       class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors">
+                        Detail
+                    </a>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    </div>
+</div>
+
+<script>
+async function reviewIzinFromDashboard(izinId, stepOrder, keputusan, btnEl) {
+    var catatan = '';
+    if (keputusan === 'Ditolak') {
+        var inp = prompt('Masukkan alasan penolakan izin pegawai (opsional):');
+        if (inp === null) return;
+        catatan = inp.trim();
+    }
+    var rowEl = document.getElementById('dash-izin-item-' + izinId);
+    var btns = rowEl ? rowEl.querySelectorAll('button') : [];
+    btns.forEach(function (b) { b.disabled = true; });
+    if (btnEl) btnEl.textContent = keputusan === 'Disetujui' ? 'Menyetujui...' : 'Menolak...';
+
+    try {
+        var fd = new FormData();
+        fd.append('csrf_token', <?= json_encode(CSRF::token()) ?>);
+        fd.append('izin_id', String(izinId));
+        fd.append('step_order', String(stepOrder));
+        fd.append('keputusan', keputusan);
+        fd.append('catatan_approval', catatan);
+        fd.append('ajax', '1');
+
+        var res = await fetch(<?= json_encode(url('kelola-izin-guru/pengajuan/approve')) ?>, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        var json = await res.json();
+        var fb = document.getElementById('dash-izin-feedback');
+        if (!json.success) {
+            if (fb) {
+                fb.className = 'mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200';
+                fb.textContent = '❌ ' + (json.message || 'Gagal memproses pengajuan izin.');
+            } else {
+                alert(json.message || 'Gagal memproses pengajuan izin.');
+            }
+            btns.forEach(function (b) { b.disabled = false; });
+            if (btnEl) btnEl.textContent = keputusan === 'Disetujui' ? '✓ Setujui' : '✕ Tolak';
+            return;
+        }
+
+        if (fb) {
+            fb.className = 'mx-5 mt-3 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200';
+            fb.textContent = '✅ ' + (json.message || 'Pengajuan izin berhasil diproses.');
+        }
+
+        if (window.BipNotifCenter && typeof window.BipNotifCenter.fetchFeed === 'function') {
+            window.BipNotifCenter.fetchFeed();
+        }
+
+        if (rowEl) {
+            rowEl.style.opacity = '0.35';
+            setTimeout(function () {
+                rowEl.remove();
+                var rem = document.querySelectorAll('#dash-izin-list > div').length;
+                var badge = document.getElementById('dash-izin-count-badge');
+                if (badge) badge.textContent = rem + ' Menunggu';
+                if (rem === 0) {
+                    var listEl = document.getElementById('dash-izin-list');
+                    if (listEl) {
+                        listEl.innerHTML = '<div class="p-6 text-center text-xs font-bold text-emerald-700">✓ Semua pengajuan izin pegawai sudah diproses!</div>';
+                    }
+                }
+            }, 350);
+        }
+    } catch (e) {
+        alert('Kesalahan jaringan: ' + e.message);
+        btns.forEach(function (b) { b.disabled = false; });
+        if (btnEl) btnEl.textContent = keputusan === 'Disetujui' ? '✓ Setujui' : '✕ Tolak';
+    }
+}
+</script>
+<?php endif; ?>
 <!-- Search Filter (Mobile) -->
 <div class="md:hidden mb-6">
     <div class="relative">

@@ -96,6 +96,13 @@ class AbsenPegawaiController
             ], 150)
             : [];
         $pendingPerbaikanCount = !$isPersonalScope ? AbsenPegawaiModel::countPendingPerbaikan($filters['unit_tugas'] ?: null) : 0;
+        $pendingIzinCount = 0;
+        if (!$isPersonalScope) {
+            try {
+                $izinRow = Database::getInstance()->find("SELECT COUNT(*) AS c FROM `izin_guru` WHERE `status` = 'Menunggu Persetujuan'");
+                $pendingIzinCount = (int)($izinRow['c'] ?? 0);
+            } catch (Throwable $e) {}
+        }
 
         $pageTitle = 'Kelola Absen Pegawai';
         $breadcrumbs = [

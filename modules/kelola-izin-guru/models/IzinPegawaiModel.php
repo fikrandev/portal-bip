@@ -942,6 +942,21 @@ class IzinPegawaiModel
             if (!empty($step['id'])) {
                 self::db()->query("UPDATE `izin_pengajuan_step` SET `notified_at` = NOW() WHERE `id` = ?", [(int)$step['id']]);
             }
+
+            // Kirim juga notifikasi WhatsApp otomatis ke approver (jika WA Gateway aktif & terhubung)
+            $waTitle = $isInfoOnly
+                ? "*INFO PENGAJUAN IZIN (MENGETAHUI)*"
+                : "*PENGAJUAN IZIN PEGAWAI BARU (TAHAP {$stepOrder})*";
+            $waBody = "{$waTitle}\n\n"
+                . "Pemohon : *{$izin['nama_pegawai']}*\n"
+                . "Unit/SK : {$izin['label_sk']}\n"
+                . "Jenis   : {$jenisLabel}\n"
+                . "Tanggal : {$tglDisplay}{$jamInfo}\n"
+                . "Alasan  : {$alasanSingkat}\n"
+                . ($isInfoOnly
+                    ? "\n_Pemberitahuan otomatis (Mengetahui / For Info)._"
+                    : "Tahap   : *{$stepNama}*\n\nSilakan buka Portal BIP untuk menyetujui atau menolak pengajuan ini.");
+            self::sendWaNotificationToPegawaiIds($targets['pegawai_ids'], $waBody, 5);
         } catch (Throwable $e) {
             error_log('IzinPegawaiModel notifyApproversForStep error: ' . $e->getMessage());
         }
@@ -1033,8 +1048,11 @@ class IzinPegawaiModel
                 ? "✅ Pengajuan {$jenisLabel} Disetujui"
                 : "❌ Pengajuan {$jenisLabel} Ditolak";
             $tglDisplay = self::formatTanggalDisplay($izin);
+            $syncNote = ($isApproved && ($izin['jenis_izin'] ?? 'tidak_masuk') !== 'keluar_mengajar')
+                ? "\nData absensi Anda untuk tanggal {$tglDisplay} telah otomatis disinkronkan."
+                : '';
             $pesan = $isApproved
-                ? "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? "\nCatatan: {$catatan}" : '')
+                ? "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) telah DISETUJUI oleh {$approverName}.{$syncNote}" . ($catatan !== '' ? "\nCatatan: {$catatan}" : '')
                 : "Pengajuan {$jenisLabel} Anda ({$tglDisplay}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? "\nAlasan: {$catatan}" : '');
 
             PusatNotifikasiModel::sendPersonalNotification(
@@ -1052,8 +1070,208 @@ class IzinPegawaiModel
                     'created_by_name' => $approverName,
                 ]
             );
+
+            // Kirim juga notifikasi WhatsApp hasil persetujuan ke pegawai pemohon
+            $waStatus = $isApproved ? '✅ *DISETUJUI*' : '❌ *DITOLAK*';
+            $waMsg = "*STATUS PENGAJUAN IZIN PEGAWAI*\n\n"
+                . "Status  : {$waStatus}\n"
+                . "Pegawai : *{$izin['nama_pegawai']}*\n"
+                . "Jenis   : {$jenisLabel}\n"
+                . "Tanggal : {$tglDisplay}\n"
+                . "Oleh    : {$approverName}"
+                . ($catatan !== '' ? "\nCatatan : {$catatan}" : '')
+                . ($syncNote !== '' ? "\n\n{$syncNote}" : '');
+            self::sendWaNotificationToPegawaiIds([$pegawaiId], $waMsg, 1);
         } catch (Throwable $e) {
             error_log('IzinPegawaiModel notifyApplicantResult error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim pesan WhatsApp secara aman (non-blocking jika WA Gateway sedang nonaktif/terputus)
+     */
+    private static function sendWaNotificationToPegawaiIds(array $pegawaiIds, string $message, int $maxRecipients = 5): void
+    {
+        try {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+            if (empty($ids)) {
+                return;
+            }
+            if (!class_exists('WaGateway') && is_file(BASE_PATH . '/core/WaGateway.php')) {
+                require_once BASE_PATH . '/core/WaGateway.php';
+            }
+            if (!class_exists('WaGateway') || !WaGateway::isEnabled()) {
+                return;
+            }
+
+            // Cek cepat koneksi WA lokal (timeout 2 detik) agar tidak memperlambat approval bila WA offline
+            $cfg = WaGateway::getSettings();
+            $prov = strtolower(trim((string)($cfg['wa_gateway_provider'] ?? 'self_hosted')));
+            if ($prov === 'self_hosted' || $prov === 'baileys' || $prov === '') {
+                $st = WaGateway::checkLocalServerStatus();
+                if (empty($st['connected'])) {
+                    return;
+                }
+            }
+
+            $ids = array_slice($ids, 0, max(1, $maxRecipients));
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $rows = self::db()->findAll("SELECT id, no_wa FROM `pegawai` WHERE id IN ({$ph}) AND no_wa IS NOT NULL AND TRIM(no_wa) <> ''", $ids);
+            $sentPhones = [];
+            foreach ($rows as $r) {
+                $phone = trim((string)($r['no_wa'] ?? ''));
+                if ($phone === '' || isset($sentPhones[$phone])) {
+                    continue;
+                }
+                $sentPhones[$phone] = true;
+                WaGateway::send($phone, $message, ['module' => 'kelola-izin-guru']);
+            }
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel WA notify skipped: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Sinkronisasi otomatis pengajuan izin yang sudah DISETUJUI ke tabel `absen_pegawai_log`
+     * untuk seluruh rentang tanggal (tanggal_mulai s.d. tanggal_selesai),
+     * termasuk izin yang disetujui lewat hari / mundur tanggal!
+     */
+    public static function syncApprovedIzinToAbsensi(int $izinId): int
+    {
+        try {
+            $izin = self::db()->find("SELECT * FROM `izin_guru` WHERE `id` = ? LIMIT 1", [$izinId]);
+            if (!$izin || ($izin['status'] ?? '') !== 'Disetujui') {
+                return 0;
+            }
+
+            $pegawaiId = (int)($izin['guru_id'] ?? 0);
+            $tglMulai  = trim((string)($izin['tanggal_mulai'] ?? ''));
+            $tglSelesai = trim((string)($izin['tanggal_selesai'] ?? $tglMulai));
+            if ($pegawaiId <= 0 || $tglMulai === '') {
+                return 0;
+            }
+            if ($tglSelesai === '' || strtotime($tglSelesai) < strtotime($tglMulai)) {
+                $tglSelesai = $tglMulai;
+            }
+
+            // Pastikan tabel absen_pegawai_log tersedia
+            if (!class_exists('AbsenPegawaiModel') && is_file(BASE_PATH . '/modules/kelola-absen-pegawai/models/AbsenPegawaiModel.php')) {
+                require_once BASE_PATH . '/modules/kelola-absen-pegawai/models/AbsenPegawaiModel.php';
+            }
+            if (class_exists('AbsenPegawaiModel')) {
+                AbsenPegawaiModel::init();
+            }
+
+            $jenisIzin = (string)($izin['jenis_izin'] ?? 'tidak_masuk');
+            $kategori  = trim((string)($izin['kategori'] ?? 'Izin'));
+            $nomorIzin = trim((string)($izin['nomor_izin'] ?? ('IZN-' . $izinId)));
+            $alasan    = trim((string)($izin['alasan'] ?? ''));
+            $approver  = trim((string)($izin['disetujui_oleh'] ?? 'Pimpinan'));
+
+            // Untuk Izin Keluar Kelas (keluar_mengajar): pegawai tetap masuk sekolah,
+            // jadi cukup tambahkan catatan di keterangan log jika sudah ada tanpa menimpa status Hadir/Terlambat.
+            if ($jenisIzin === 'keluar_mengajar') {
+                $existing = self::db()->find(
+                    "SELECT id, keterangan FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = ? LIMIT 1",
+                    [$pegawaiId, $tglMulai]
+                );
+                if ($existing) {
+                    $jamInfo = !empty($izin['jam_keluar'])
+                        ? (substr((string)$izin['jam_keluar'], 0, 5) . (!empty($izin['jam_kembali']) ? '-' . substr((string)$izin['jam_kembali'], 0, 5) : ''))
+                        : '';
+                    $tag = "[Izin Keluar {$nomorIzin}" . ($jamInfo !== '' ? " {$jamInfo}" : '') . ']';
+                    $curKet = trim((string)($existing['keterangan'] ?? ''));
+                    if (stripos($curKet, $nomorIzin) === false) {
+                        $newKet = mb_strimwidth(trim($curKet !== '' ? ($curKet . ' | ' . $tag . ' ' . $alasan) : ($tag . ' ' . $alasan)), 0, 250, '...');
+                        self::db()->query(
+                            "UPDATE `absen_pegawai_log` SET `keterangan` = ?, `updated_at` = NOW() WHERE `id` = ?",
+                            [$newKet, (int)$existing['id']]
+                        );
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+
+            // Map kategori izin tidak masuk -> ENUM status pada absen_pegawai_log
+            $katLower = strtolower($kategori);
+            if (str_contains($katLower, 'sakit')) {
+                $absenStatus = 'Sakit';
+            } elseif (str_contains($katLower, 'dinas') || str_contains($katLower, 'tugas')) {
+                $absenStatus = 'Dinas Luar';
+            } elseif (str_contains($katLower, 'cuti')) {
+                $absenStatus = 'Cuti';
+            } else {
+                $absenStatus = 'Izin';
+            }
+
+            $ketText = "[Izin Disetujui {$nomorIzin}] {$kategori}"
+                . ($alasan !== '' ? " - {$alasan}" : '')
+                . " (Acc: {$approver})";
+            $ketText = mb_strimwidth($ketText, 0, 250, '...');
+
+            $startDt = new DateTime($tglMulai);
+            $endDt   = new DateTime($tglSelesai);
+            $isMultiDay = ($tglMulai !== $tglSelesai);
+
+            // Ambil hari libur pada rentang tsb agar tidak menulis izin di hari libur resmi pada izin multi-hari
+            $liburDates = [];
+            if ($isMultiDay) {
+                try {
+                    $libRows = self::db()->findAll(
+                        "SELECT tanggal FROM `absen_pegawai_libur` WHERE tanggal BETWEEN ? AND ?",
+                        [$tglMulai, $tglSelesai]
+                    );
+                    foreach ($libRows as $lr) {
+                        $liburDates[(string)$lr['tanggal']] = true;
+                    }
+                } catch (Throwable $e) {}
+            }
+
+            $syncedDays = 0;
+            $cursor = clone $startDt;
+            $guard = 0;
+
+            while ($cursor <= $endDt && $guard < 60) {
+                $guard++;
+                $tglStr = $cursor->format('Y-m-d');
+                $dayOfWeek = (int)$cursor->format('N'); // 7 = Minggu
+
+                if ($isMultiDay && ($dayOfWeek === 7 || isset($liburDates[$tglStr]))) {
+                    $cursor->modify('+1 day');
+                    continue;
+                }
+
+                $existing = self::db()->find(
+                    "SELECT id, status FROM `absen_pegawai_log` WHERE `pegawai_id` = ? AND `tanggal` = ? LIMIT 1",
+                    [$pegawaiId, $tglStr]
+                );
+
+                if ($existing) {
+                    // Timpa status lama (misal Alpha / Belum Absen / lewat hari) menjadi status Izin/Sakit/Dinas Luar
+                    self::db()->query("
+                        UPDATE `absen_pegawai_log`
+                        SET `status` = ?,
+                            `keterangan` = ?,
+                            `updated_at` = NOW()
+                        WHERE `id` = ?
+                    ", [$absenStatus, $ketText, (int)$existing['id']]);
+                } else {
+                    self::db()->query("
+                        INSERT INTO `absen_pegawai_log`
+                        (`pegawai_id`, `tanggal`, `status`, `keterangan`, `created_at`, `updated_at`)
+                        VALUES (?, ?, ?, ?, NOW(), NOW())
+                    ", [$pegawaiId, $tglStr, $absenStatus, $ketText]);
+                }
+
+                $syncedDays++;
+                $cursor->modify('+1 day');
+            }
+
+            return $syncedDays;
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel syncApprovedIzinToAbsensi error: ' . $e->getMessage());
+            return 0;
         }
     }
 
@@ -1108,14 +1326,15 @@ class IzinPegawaiModel
 
         self::db()->query("
             INSERT INTO `izin_guru` (
-                `nomor_izin`, `guru_id`, `jenis_izin`, `kategori`,
+                `nomor_izin`, `guru_id`, `user_id`, `jenis_izin`, `kategori`,
                 `tanggal_mulai`, `tanggal_selesai`, `jam_keluar`, `jam_kembali`,
                 `kelas_terdampak`, `tugas_siswa`, `guru_pengganti`,
                 `alasan`, `lampiran_dokumen`, `status`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Persetujuan')
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Menunggu Persetujuan')
         ", [
             $nomorIzin,
             $pegawaiId,
+            $userId,
             $jenisIzin,
             $kategori,
             $tglMulai,
@@ -1191,6 +1410,7 @@ class IzinPegawaiModel
                 WHERE `id` = ?
             ", [$approverName, $approverId, $catatan ?: 'Disetujui langsung seluruh tahapan oleh ' . $approverName, $izinId]);
 
+            self::syncApprovedIzinToAbsensi($izinId);
             self::notifyApplicantResult($izinId, 'Disetujui', $approverName, $catatan);
             return;
         }
@@ -1294,8 +1514,32 @@ class IzinPegawaiModel
                 WHERE `id` = ?
             ", [$approverName, $approverId, $finalNote, $izinId]);
 
+            self::syncApprovedIzinToAbsensi($izinId);
             self::notifyApplicantResult($izinId, 'Disetujui', $approverName, $finalNote);
         }
+    }
+
+    /**
+     * Ambil daftar pengajuan izin pending yang relevan dengan viewerContext (untuk banner Dashboard Utama)
+     */
+    public static function getPendingForDashboard(array $viewerContext, int $limit = 10): array
+    {
+        self::init();
+        $pending = self::getIzinList(['status' => 'Menunggu Persetujuan']);
+        if (empty($pending)) {
+            return [];
+        }
+        $filtered = [];
+        foreach ($pending as $row) {
+            $curStep = $row['current_step'] ?? null;
+            if (!empty($viewerContext['is_admin']) || self::isCurrentUserTurnForStep($curStep, (string)($row['unit_sk'] ?? 'Yayasan'), $viewerContext)) {
+                $filtered[] = $row;
+                if (count($filtered) >= $limit) {
+                    break;
+                }
+            }
+        }
+        return $filtered;
     }
 
     /**

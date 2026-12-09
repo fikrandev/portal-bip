@@ -12,7 +12,7 @@ class IzinGuruController
     /**
      * Resolve konteks pegawai, SK jabatan, dan unit SK milik akun yang sedang login
      */
-    private static function resolveViewerContext(): array
+    public static function resolveViewerContext(): array
     {
         $db = Database::getInstance();
         $currentUser = Auth::user();
@@ -231,8 +231,16 @@ class IzinGuruController
      */
     public static function approve(): void
     {
+        $isAjax = (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower((string)$_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest')
+            || (!empty($_POST['ajax']) && $_POST['ajax'] === '1');
         $returnTab = trim((string)($_POST['return_tab'] ?? 'approve')) ?: 'approve';
         if (!CSRF::validate()) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.']);
+                exit;
+            }
             Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), 'Token keamanan tidak valid. Silakan muat ulang halaman.', 'error');
         }
 
@@ -287,15 +295,34 @@ class IzinGuruController
 
             IzinPegawaiModel::approveIzinStep($izinId, $stepOrder, $keputusan, $catatan, $userId, $approverDisplay, $approveAll);
 
+            $updatedIzin = IzinPegawaiModel::getIzinById($izinId);
+            $isFinalApproved = ($updatedIzin && ($updatedIzin['status'] ?? '') === 'Disetujui');
+
             $msg = match ($keputusan) {
-                'Disetujui' => $approveAll
-                    ? 'Izin pegawai berhasil DISETUJUI FINAL (seluruh tahapan) & notifikasi dikirim ke pemohon.'
-                    : 'Tahapan approval berhasil disetujui. Notifikasi otomatis dikirim ke tahap berikutnya / pemohon.',
+                'Disetujui' => $isFinalApproved
+                    ? 'Izin pegawai DISETUJUI FINAL, otomatis disinkronkan ke absensi (termasuk tanggal lewat hari), & notifikasi dikirim ke pemohon.'
+                    : 'Tahapan approval berhasil disetujui. Notifikasi otomatis dikirim ke tahap berikutnya & pemohon.',
                 'Ditolak' => 'Pengajuan izin telah DITOLAK & notifikasi dikirim ke pemohon.',
                 default   => 'Status persetujuan izin berhasil diperbarui.',
             };
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode([
+                    'success'         => true,
+                    'message'         => $msg,
+                    'final_status'    => $updatedIzin['status'] ?? $keputusan,
+                    'synced_absensi'  => $isFinalApproved,
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), $msg, 'success');
         } catch (Throwable $e) {
+            if ($isAjax) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
             Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), $e->getMessage(), 'error');
         }
     }

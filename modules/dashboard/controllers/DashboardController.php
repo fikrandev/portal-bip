@@ -151,6 +151,31 @@ class DashboardController
             }
         }
 
+        // Ambil Notifikasi Pengajuan Izin Pegawai yang menunggu approval user / Admin di Dashboard
+        $pendingIzinPegawai = [];
+        $pendingIzinTotal = 0;
+        $canViewIzinDash = !$isPersonalScope && (
+            Auth::isSuperAdmin()
+            || RBAC::can('izin_guru.approve')
+            || RBAC::can('izin_guru.view')
+            || RBAC::can('izin_guru.dashboard')
+        );
+        if ($canViewIzinDash) {
+            try {
+                $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+                $izinCtrlFile  = MODULES_PATH . '/kelola-izin-guru/controllers/IzinGuruController.php';
+                if (is_file($izinModelFile) && is_file($izinCtrlFile)) {
+                    require_once $izinModelFile;
+                    require_once $izinCtrlFile;
+                    $viewerCtx = IzinGuruController::resolveViewerContext();
+                    $pendingIzinPegawai = IzinPegawaiModel::getPendingForDashboard($viewerCtx, 10);
+                    $pendingIzinTotal = count($pendingIzinPegawai);
+                }
+            } catch (\Throwable $e) {
+                error_log('Dashboard pending izin pegawai error: ' . $e->getMessage());
+            }
+        }
+
         ob_start();
         include MODULES_PATH . '/dashboard/views/index.php';
         $content = ob_get_clean();

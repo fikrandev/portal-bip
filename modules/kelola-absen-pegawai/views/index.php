@@ -142,6 +142,26 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
             </div>
         <?php endif; ?>
 
+        <?php if (!empty($pendingIzinCount)): ?>
+            <div class="p-4 rounded-2xl bg-sky-50 border-2 border-sky-300/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+                <div class="flex items-start gap-3">
+                    <span class="text-xl shrink-0">📋</span>
+                    <div>
+                        <h4 class="text-xs sm:text-sm font-extrabold text-sky-950 flex items-center gap-2 flex-wrap">
+                            <span>Ada <?= (int)$pendingIzinCount ?> Pengajuan Izin Pegawai Menunggu Persetujuan</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-600 text-white">Izin</span>
+                        </h4>
+                        <p class="text-xs text-sky-900/80 mt-0.5">
+                            Setelah disetujui, status kehadiran (Izin / Sakit / Dinas Luar) otomatis tersinkron ke absensi meskipun izinnya lewat hari.
+                        </p>
+                    </div>
+                </div>
+                <a href="<?= url('kelola-izin-guru?tab=approve') ?>" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shrink-0 self-start sm:self-auto shadow-xs transition-colors">
+                    Proses Izin &rarr;
+                </a>
+            </div>
+        <?php endif; ?>
+
         <?php if (!empty($dashboardData['libur_info'])): ?>
             <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-start gap-3">
