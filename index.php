@@ -818,6 +818,9 @@ $router->post('/kelola-quran-pegawai/setoran/delete', [QuranPegawaiController::c
 $router->get('/kelola-quran-pegawai/riwayat/export', [QuranPegawaiController::class, 'exportRiwayat'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/export', [QuranPegawaiController::class, 'exportLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/cetak', [QuranPegawaiController::class, 'cetakLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/grup/store', [QuranPegawaiController::class, 'saveGrup'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/grup/delete', [QuranPegawaiController::class, 'deleteGrup'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/grup/assign', [QuranPegawaiController::class, 'assignGrupMember'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 // -- Kelola Cuti Pegawai --
 $router->get('/kelola-cuti', [CutiController::class, 'index'], [Middleware::permissionRequired('cuti.pengajuan.view')]);
 $router->post('/kelola-cuti/pengajuan/store', [CutiController::class, 'storePengajuan'], [Middleware::permissionRequired('cuti.pengajuan.create')]);

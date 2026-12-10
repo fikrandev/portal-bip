@@ -352,6 +352,12 @@ $baseExportQuery = http_build_query(array_filter([
         </div>
     </div>
 
+    <?php elseif ($tab === 'grup'): ?>
+    <!-- ==========================================================
+         TAB 2B: PENGATURAN GRUP QUR'AN (DRAG & DROP KETUA & ANGGOTA)
+         ========================================================== -->
+    <?php include MODULES_PATH . '/kelola-quran-pegawai/views/partials/tab_grup_dnd.php'; ?>
+
     <?php elseif ($tab === 'data'): ?>
     <!-- ==========================================================
          TAB 3: DATA HAFALAN (DARI TRAINING S.D. SAAT INI + INPUT MANUAL)

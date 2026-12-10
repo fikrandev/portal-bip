@@ -19,7 +19,7 @@ class QuranPegawaiController
     {
         QuranPegawaiModel::init();
 
-        $tab = in_array($_GET['tab'] ?? '', ['dashboard', 'target', 'data', 'riwayat', 'laporan'], true) ? $_GET['tab'] : 'dashboard';
+        $tab = in_array($_GET['tab'] ?? '', ['dashboard', 'target', 'grup', 'data', 'riwayat', 'laporan'], true) ? $_GET['tab'] : 'dashboard';
         $unit = trim((string)($_GET['unit'] ?? ''));
         $statusFilter = in_array($_GET['status'] ?? '', QuranPegawaiModel::STATUS_LIST, true) ? $_GET['status'] : '';
         $bulan = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['bulan'] ?? '')) ? (string)$_GET['bulan'] : date('Y-m');
@@ -32,6 +32,7 @@ class QuranPegawaiController
         $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['end_date'] ?? '')) ? (string)$_GET['end_date'] : '';
 
         $targets     = QuranPegawaiModel::getTargets();
+        $grupList    = QuranPegawaiModel::getGrupList();
         $unitOptions = QuranPegawaiModel::getUnitOptions();
         $pegawaiAll  = QuranPegawaiModel::getPegawaiList('', '', '');
         $laporanData = QuranPegawaiModel::getLaporanTargetPegawai($unit, $statusFilter, $bulan, $q);
@@ -72,6 +73,7 @@ class QuranPegawaiController
         $tabTitles = [
             'dashboard' => "Dashboard Qur'an Pegawai",
             'target'    => 'Target Hafalan Pegawai',
+            'grup'      => "Pengaturan Grup Qur'an",
             'data'      => 'Data Hafalan Pegawai',
             'riwayat'   => 'Riwayat Setoran Hafalan',
             'laporan'   => 'Laporan Target Hafalan',
@@ -263,6 +265,109 @@ class QuranPegawaiController
         $logoUrl = (defined('SYS_APP_LOGO') && SYS_APP_LOGO) ? url(SYS_APP_LOGO) : url('public/assets/images/logo.png');
 
         include MODULES_PATH . '/kelola-quran-pegawai/views/cetak_laporan.php';
+        exit;
+    }
+
+    public static function saveGrup(): void
+    {
+        if (!CSRF::validate()) {
+            Response::withError(url('kelola-quran-pegawai?tab=grup'), 'Token CSRF tidak valid.');
+            return;
+        }
+        try {
+            $userId = (class_exists('Auth') && Auth::id()) ? (int)Auth::id() : 1;
+            QuranPegawaiModel::saveGrup($_POST, $userId);
+            Response::withSuccess(url('kelola-quran-pegawai?tab=grup'), "Grup Qur'an berhasil disimpan.");
+        } catch (Throwable $e) {
+            Response::withError(url('kelola-quran-pegawai?tab=grup'), 'Gagal menyimpan grup: ' . $e->getMessage());
+        }
+    }
+
+    public static function deleteGrup(): void
+    {
+        if (!CSRF::validate()) {
+            Response::withError(url('kelola-quran-pegawai?tab=grup'), 'Token CSRF tidak valid.');
+            return;
+        }
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            QuranPegawaiModel::deleteGrup($id);
+        }
+        Response::withSuccess(url('kelola-quran-pegawai?tab=grup'), "Grup Qur'an berhasil dihapus.");
+    }
+
+    /**
+     * AJAX Drag & Drop endpoint: set/remove Ketua & add/remove/move Anggota Grup Qur'an
+     */
+    public static function assignGrupMember(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::validate()) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Token CSRF tidak valid.']);
+            exit;
+        }
+
+        $action     = trim((string)($_POST['action'] ?? ''));
+        $grupId     = (int)($_POST['grup_id'] ?? 0);
+        $fromGrupId = (int)($_POST['from_grup_id'] ?? 0);
+        $pegawaiId  = (int)($_POST['pegawai_id'] ?? 0);
+
+        try {
+            switch ($action) {
+                case 'set_ketua':
+                    if ($grupId <= 0 || $pegawaiId <= 0) {
+                        throw new InvalidArgumentException('Grup dan pegawai tidak valid.');
+                    }
+                    if ($fromGrupId > 0 && $fromGrupId !== $grupId) {
+                        QuranPegawaiModel::removeGrupAnggota($fromGrupId, $pegawaiId);
+                    }
+                    QuranPegawaiModel::setGrupKetua($grupId, $pegawaiId);
+                    $msg = 'Ketua grup berhasil ditetapkan.';
+                    break;
+
+                case 'remove_ketua':
+                    if ($grupId <= 0) {
+                        throw new InvalidArgumentException('Grup tidak valid.');
+                    }
+                    QuranPegawaiModel::setGrupKetua($grupId, null);
+                    $msg = 'Ketua grup berhasil dibatalkan.';
+                    break;
+
+                case 'add_anggota':
+                    if ($grupId <= 0 || $pegawaiId <= 0) {
+                        throw new InvalidArgumentException('Grup dan pegawai tidak valid.');
+                    }
+                    if ($fromGrupId > 0 && $fromGrupId !== $grupId) {
+                        QuranPegawaiModel::moveGrupAnggota($fromGrupId, $grupId, $pegawaiId);
+                        $msg = 'Anggota dipindahkan ke grup baru.';
+                    } else {
+                        QuranPegawaiModel::addGrupAnggota($grupId, $pegawaiId);
+                        $msg = 'Anggota berhasil dimasukkan ke grup.';
+                    }
+                    break;
+
+                case 'remove_anggota':
+                    if ($grupId <= 0 || $pegawaiId <= 0) {
+                        throw new InvalidArgumentException('Grup dan pegawai tidak valid.');
+                    }
+                    QuranPegawaiModel::removeGrupAnggota($grupId, $pegawaiId);
+                    $msg = 'Anggota berhasil dikeluarkan dari grup.';
+                    break;
+
+                default:
+                    throw new InvalidArgumentException('Aksi drag & drop tidak dikenal.');
+            }
+
+            echo json_encode([
+                'success' => true,
+                'message' => $msg,
+                'groups'  => QuranPegawaiModel::getGrupList(),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
         exit;
     }
 }

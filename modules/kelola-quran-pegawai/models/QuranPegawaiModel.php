@@ -69,7 +69,7 @@ class QuranPegawaiModel
         }
         self::$initialized = true;
 
-        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('quran_pegawai', 'v2');
+        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('quran_pegawai', 'v3');
         if ($hasStamp) {
             return;
         }
@@ -123,6 +123,35 @@ class QuranPegawaiModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
+            // Tabel Grup Qur'an Pegawai (Ketua + Anggota)
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `quran_pegawai_grup` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `nama_grup` VARCHAR(120) NOT NULL,
+                    `ketua_pegawai_id` INT(11) DEFAULT NULL,
+                    `unit` VARCHAR(40) DEFAULT NULL,
+                    `keterangan` VARCHAR(255) DEFAULT NULL,
+                    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_by` INT(11) DEFAULT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_qpg_ketua` (`ketua_pegawai_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `quran_pegawai_grup_anggota` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `grup_id` INT(11) NOT NULL,
+                    `pegawai_id` INT(11) NOT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_qpga_grup_peg` (`grup_id`, `pegawai_id`),
+                    KEY `idx_qpga_pegawai` (`pegawai_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
             // Migrasi idempoten kolom diinput_oleh_nama pada tabel yang sudah ada
             try {
                 $cols = $pdo->query("SHOW COLUMNS FROM `quran_pegawai_hafalan`")->fetchAll(PDO::FETCH_COLUMN);
@@ -148,7 +177,7 @@ class QuranPegawaiModel
             self::ensurePermissions();
 
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('quran_pegawai', 'v2');
+                SecurityHelper::markSchemaStamp('quran_pegawai', 'v3');
             }
         } catch (Throwable $e) {
             error_log('QuranPegawaiModel init error: ' . $e->getMessage());
@@ -966,5 +995,335 @@ class QuranPegawaiModel
         }
         $bln = [1=>'Jan',2=>'Feb',3=>'Mar',4=>'Apr',5=>'Mei',6=>'Jun',7=>'Jul',8=>'Agu',9=>'Sep',10=>'Okt',11=>'Nov',12=>'Des'];
         return date('d', $ts) . ' ' . ($bln[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y', $ts);
+    }
+
+    /* =========================================================================
+       PENGATURAN GRUP QUR'AN PEGAWAI (KETUA & ANGGOTA — DRAG & DROP)
+       ========================================================================= */
+
+    /**
+     * Ambil seluruh Grup Qur'an beserta data Ketua dan daftar Anggotanya
+     */
+    public static function getGrupList(): array
+    {
+        self::init();
+        $groups = self::db()->findAll("
+            SELECT g.*,
+                   pk.nama AS ketua_nama, pk.gelar AS ketua_gelar, pk.unit_tugas AS ketua_unit, pk.jabatan AS ketua_jabatan,
+                   COALESCE(NULLIF(pk.status_kerja, ''), NULLIF(pk.status_pegawai, ''), 'Tetap') AS ketua_status_raw
+            FROM `quran_pegawai_grup` g
+            LEFT JOIN `pegawai` pk ON pk.id = g.ketua_pegawai_id
+            WHERE g.is_active = 1
+            ORDER BY g.id ASC
+        ");
+
+        if (empty($groups)) {
+            return [];
+        }
+
+        $gIds = array_map(fn($g) => (int)$g['id'], $groups);
+        $ph = implode(',', array_fill(0, count($gIds), '?'));
+        $members = self::db()->findAll("
+            SELECT a.grup_id, a.pegawai_id, p.nama, p.gelar, p.niy, p.unit_tugas, p.jabatan,
+                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS status_raw
+            FROM `quran_pegawai_grup_anggota` a
+            JOIN `pegawai` p ON p.id = a.pegawai_id
+            WHERE a.grup_id IN ({$ph}) AND p.is_active = 1
+            ORDER BY p.nama ASC
+        ", $gIds);
+
+        $membersByGrup = [];
+        foreach ($members as $m) {
+            $gid = (int)$m['grup_id'];
+            $membersByGrup[$gid][] = [
+                'pegawai_id'  => (int)$m['pegawai_id'],
+                'nama'        => trim((string)$m['nama'] . (!empty($m['gelar']) ? ', ' . $m['gelar'] : '')),
+                'niy'         => (string)($m['niy'] ?? '-'),
+                'unit_tugas'  => (string)($m['unit_tugas'] ?? '-'),
+                'jabatan'     => (string)($m['jabatan'] ?? '-'),
+                'status_norm' => self::normalizeStatus($m['status_raw'] ?? 'Tetap'),
+            ];
+        }
+
+        $out = [];
+        foreach ($groups as $g) {
+            $gid = (int)$g['id'];
+            $ketuaId = !empty($g['ketua_pegawai_id']) ? (int)$g['ketua_pegawai_id'] : 0;
+            $out[] = [
+                'id'         => $gid,
+                'nama_grup'  => (string)$g['nama_grup'],
+                'unit'       => (string)($g['unit'] ?? ''),
+                'keterangan' => (string)($g['keterangan'] ?? ''),
+                'ketua'      => $ketuaId > 0 && !empty($g['ketua_nama']) ? [
+                    'pegawai_id'  => $ketuaId,
+                    'nama'        => trim((string)$g['ketua_nama'] . (!empty($g['ketua_gelar']) ? ', ' . $g['ketua_gelar'] : '')),
+                    'unit_tugas'  => (string)($g['ketua_unit'] ?? '-'),
+                    'jabatan'     => (string)($g['ketua_jabatan'] ?? '-'),
+                    'status_norm' => self::normalizeStatus($g['ketua_status_raw'] ?? 'Tetap'),
+                ] : null,
+                'anggota'    => $membersByGrup[$gid] ?? [],
+            ];
+        }
+        return $out;
+    }
+
+    public static function saveGrup(array $post, int $userId = 1): int
+    {
+        self::init();
+        $id = (int)($post['id'] ?? 0);
+        $nama = trim((string)($post['nama_grup'] ?? ''));
+        if ($nama === '') {
+            throw new InvalidArgumentException('Nama Grup Qur\'an wajib diisi.');
+        }
+        $unit = trim((string)($post['unit'] ?? ''));
+        $ket  = trim((string)($post['keterangan'] ?? ''));
+        $ketuaId = !empty($post['ketua_pegawai_id']) ? (int)$post['ketua_pegawai_id'] : null;
+
+        if ($id > 0) {
+            self::db()->query("
+                UPDATE `quran_pegawai_grup`
+                SET `nama_grup` = ?, `unit` = ?, `keterangan` = ?
+                WHERE `id` = ?
+            ", [$nama, $unit ?: null, $ket ?: null, $id]);
+            if ($ketuaId !== null) {
+                self::setGrupKetua($id, $ketuaId > 0 ? $ketuaId : null);
+            }
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `quran_pegawai_grup` (`nama_grup`, `ketua_pegawai_id`, `unit`, `keterangan`, `is_active`, `created_by`)
+            VALUES (?, ?, ?, ?, 1, ?)
+        ", [$nama, $ketuaId ?: null, $unit ?: null, $ket ?: null, $userId > 0 ? $userId : 1]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function deleteGrup(int $grupId): bool
+    {
+        self::init();
+        self::db()->query("DELETE FROM `quran_pegawai_grup_anggota` WHERE grup_id = ?", [$grupId]);
+        self::db()->query("DELETE FROM `quran_pegawai_grup` WHERE id = ?", [$grupId]);
+        return true;
+    }
+
+    public static function setGrupKetua(int $grupId, ?int $pegawaiId): bool
+    {
+        self::init();
+        if ($grupId <= 0) {
+            return false;
+        }
+        $pid = ($pegawaiId !== null && $pegawaiId > 0) ? $pegawaiId : null;
+        self::db()->query("UPDATE `quran_pegawai_grup` SET `ketua_pegawai_id` = ? WHERE `id` = ?", [$pid, $grupId]);
+        // Jika pegawai tersebut sebelumnya anggota di grup yang sama, keluarkan dari daftar anggota agar tidak ganda
+        if ($pid !== null) {
+            self::db()->query("DELETE FROM `quran_pegawai_grup_anggota` WHERE `grup_id` = ? AND `pegawai_id` = ?", [$grupId, $pid]);
+        }
+        return true;
+    }
+
+    public static function addGrupAnggota(int $grupId, int $pegawaiId): bool
+    {
+        self::init();
+        if ($grupId <= 0 || $pegawaiId <= 0) {
+            return false;
+        }
+        // Jangan masukkan jika dia sudah jadi Ketua di grup yang sama
+        $g = self::db()->find("SELECT ketua_pegawai_id FROM `quran_pegawai_grup` WHERE id = ? LIMIT 1", [$grupId]);
+        if (!$g) {
+            return false;
+        }
+        if ((int)($g['ketua_pegawai_id'] ?? 0) === $pegawaiId) {
+            // Jika di-drag dari Ketua ke Anggota, kosongkan posisi ketua lalu jadikan anggota
+            self::db()->query("UPDATE `quran_pegawai_grup` SET `ketua_pegawai_id` = NULL WHERE `id` = ?", [$grupId]);
+        }
+        self::db()->query("INSERT IGNORE INTO `quran_pegawai_grup_anggota` (`grup_id`, `pegawai_id`) VALUES (?, ?)", [$grupId, $pegawaiId]);
+        return true;
+    }
+
+    public static function removeGrupAnggota(int $grupId, int $pegawaiId): bool
+    {
+        self::init();
+        self::db()->query("DELETE FROM `quran_pegawai_grup_anggota` WHERE `grup_id` = ? AND `pegawai_id` = ?", [$grupId, $pegawaiId]);
+        return true;
+    }
+
+    public static function moveGrupAnggota(int $fromGrupId, int $toGrupId, int $pegawaiId): bool
+    {
+        self::init();
+        if ($fromGrupId > 0 && $fromGrupId !== $toGrupId) {
+            self::removeGrupAnggota($fromGrupId, $pegawaiId);
+        }
+        return self::addGrupAnggota($toGrupId, $pegawaiId);
+    }
+
+    /**
+     * Ambil daftar grup & anggota yang dipimpin oleh seorang Ketua Grup (untuk Portal Guru Mobile)
+     */
+    public static function getKetuaManagedData(int $ketuaPegawaiId): array
+    {
+        self::init();
+        if ($ketuaPegawaiId <= 0) {
+            return ['is_ketua' => false, 'groups' => [], 'members' => [], 'member_records' => []];
+        }
+
+        $groups = self::db()->findAll("
+            SELECT id, nama_grup, unit, keterangan
+            FROM `quran_pegawai_grup`
+            WHERE is_active = 1 AND ketua_pegawai_id = ?
+            ORDER BY id ASC
+        ", [$ketuaPegawaiId]);
+
+        if (empty($groups)) {
+            return ['is_ketua' => false, 'groups' => [], 'members' => [], 'member_records' => []];
+        }
+
+        $gIds = array_map(fn($g) => (int)$g['id'], $groups);
+        $ph = implode(',', array_fill(0, count($gIds), '?'));
+
+        $memberRows = self::db()->findAll("
+            SELECT DISTINCT p.id AS pegawai_id, p.nama, p.gelar, p.niy, p.unit_tugas, p.jabatan,
+                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS status_raw,
+                   g.nama_grup
+            FROM `quran_pegawai_grup_anggota` a
+            JOIN `quran_pegawai_grup` g ON g.id = a.grup_id
+            JOIN `pegawai` p ON p.id = a.pegawai_id
+            WHERE a.grup_id IN ({$ph}) AND p.is_active = 1
+            ORDER BY p.nama ASC
+        ", $gIds);
+
+        $members = [];
+        $memberIds = [];
+        $targets = self::getTargets();
+        $bulanIni = date('Y-m');
+
+        foreach ($memberRows as $mr) {
+            $pid = (int)$mr['pegawai_id'];
+            if (isset($members[$pid])) {
+                continue;
+            }
+            $memberIds[] = $pid;
+            $st = self::normalizeStatus($mr['status_raw'] ?? 'Tetap');
+            $tgt = $targets[$st] ?? $targets['Tetap'];
+            $members[$pid] = [
+                'pegawai_id'       => $pid,
+                'nama'             => trim((string)$mr['nama'] . (!empty($mr['gelar']) ? ', ' . $mr['gelar'] : '')),
+                'unit_tugas'       => (string)($mr['unit_tugas'] ?? '-'),
+                'status'           => $st,
+                'nama_grup'        => (string)$mr['nama_grup'],
+                'target_bulan_hal' => (float)$tgt['target_halaman_per_bulan'],
+                'target_total_juz' => (float)$tgt['target_total_juz'],
+                'total_hal'        => 0.0,
+                'total_juz'        => 0.0,
+                'hal_bulan_ini'    => 0.0,
+                'posisi_terakhir'  => 'Belum ada setoran Ziyadah',
+            ];
+        }
+
+        $memberRecords = [];
+        if (!empty($memberIds)) {
+            $mph = implode(',', array_fill(0, count($memberIds), '?'));
+            $aggs = self::db()->findAll("
+                SELECT pegawai_id,
+                       COALESCE(SUM(CASE WHEN jenis_setoran = 'Ziyadah' THEN jumlah_halaman ELSE 0 END), 0) AS total_hal,
+                       COALESCE(SUM(CASE WHEN DATE_FORMAT(tanggal, '%Y-%m') = ? AND jenis_setoran = 'Ziyadah' THEN jumlah_halaman ELSE 0 END), 0) AS hal_bulan
+                FROM `quran_pegawai_hafalan`
+                WHERE pegawai_id IN ({$mph})
+                GROUP BY pegawai_id
+            ", array_merge([$bulanIni], $memberIds));
+            foreach ($aggs as $ag) {
+                $pid = (int)$ag['pegawai_id'];
+                if (isset($members[$pid])) {
+                    $members[$pid]['total_hal']     = round((float)$ag['total_hal'], 2);
+                    $members[$pid]['total_juz']     = round((float)$ag['total_hal'] / 20, 2);
+                    $members[$pid]['hal_bulan_ini'] = round((float)$ag['hal_bulan'], 2);
+                }
+            }
+
+            $latests = self::db()->findAll("
+                SELECT h1.pegawai_id, h1.juz, h1.surah, h1.ayat_mulai, h1.ayat_selesai
+                FROM `quran_pegawai_hafalan` h1
+                INNER JOIN (
+                    SELECT pegawai_id, MAX(id) AS max_id
+                    FROM `quran_pegawai_hafalan`
+                    WHERE pegawai_id IN ({$mph}) AND jenis_setoran = 'Ziyadah'
+                    GROUP BY pegawai_id
+                ) x ON x.max_id = h1.id
+            ", $memberIds);
+            foreach ($latests as $lt) {
+                $pid = (int)$lt['pegawai_id'];
+                if (isset($members[$pid])) {
+                    $members[$pid]['posisi_terakhir'] = 'Juz ' . (int)$lt['juz'] . ' • QS. ' . $lt['surah'] . ' : ' . (int)$lt['ayat_mulai'] . '-' . (int)$lt['ayat_selesai'];
+                }
+            }
+
+            $memberRecords = self::db()->findAll("
+                SELECT h.*, p.nama AS pegawai_nama,
+                       COALESCE(NULLIF(TRIM(h.diinput_oleh_nama), ''), u.full_name, CASE WHEN h.sumber = 'portal_guru' THEN p.nama ELSE 'Admin Web' END) AS penginput_label
+                FROM `quran_pegawai_hafalan` h
+                JOIN `pegawai` p ON p.id = h.pegawai_id
+                LEFT JOIN `users` u ON u.id = h.created_by
+                WHERE h.pegawai_id IN ({$mph})
+                ORDER BY h.tanggal DESC, h.id DESC
+                LIMIT 100
+            ", $memberIds);
+        }
+
+        return [
+            'is_ketua'       => true,
+            'groups'         => $groups,
+            'members'        => array_values($members),
+            'member_records' => $memberRecords,
+        ];
+    }
+
+    /**
+     * Cek keanggotaan grup milik pegawai biasa (siapa Ketuanya)
+     */
+    public static function getMemberGroupInfo(int $pegawaiId): ?array
+    {
+        self::init();
+        if ($pegawaiId <= 0) {
+            return null;
+        }
+        $row = self::db()->find("
+            SELECT g.id, g.nama_grup, g.ketua_pegawai_id, pk.nama AS ketua_nama, pk.gelar AS ketua_gelar
+            FROM `quran_pegawai_grup_anggota` a
+            JOIN `quran_pegawai_grup` g ON g.id = a.grup_id
+            LEFT JOIN `pegawai` pk ON pk.id = g.ketua_pegawai_id
+            WHERE a.pegawai_id = ? AND g.is_active = 1
+            LIMIT 1
+        ", [$pegawaiId]);
+        if (!$row) {
+            return null;
+        }
+        return [
+            'grup_id'    => (int)$row['id'],
+            'nama_grup'  => (string)$row['nama_grup'],
+            'ketua_id'   => (int)($row['ketua_pegawai_id'] ?? 0),
+            'ketua_nama' => !empty($row['ketua_nama'])
+                ? trim((string)$row['ketua_nama'] . (!empty($row['ketua_gelar']) ? ', ' . $row['ketua_gelar'] : ''))
+                : 'Belum ditentukan',
+        ];
+    }
+
+    /**
+     * Validasi apakah Ketua Grup berwenang menginput hafalan untuk $targetPegawaiId
+     */
+    public static function canKetuaInputForPegawai(int $ketuaPegawaiId, int $targetPegawaiId): bool
+    {
+        self::init();
+        if ($ketuaPegawaiId <= 0 || $targetPegawaiId <= 0) {
+            return false;
+        }
+        $row = self::db()->find("
+            SELECT 1
+            FROM `quran_pegawai_grup` g
+            JOIN `quran_pegawai_grup_anggota` a ON a.grup_id = g.id
+            WHERE g.is_active = 1
+              AND g.ketua_pegawai_id = ?
+              AND a.pegawai_id = ?
+            LIMIT 1
+        ", [$ketuaPegawaiId, $targetPegawaiId]);
+        return (bool)$row;
     }
 }

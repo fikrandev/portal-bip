@@ -3839,31 +3839,38 @@ class PortalGuruController
     /**
      * Setoran & Progres Hafalan Al-Qur'an Pegawai (Portal Guru Mobile)
      * Terhubung real-time ke Modul Kelola Qur'an Pegawai di Portal Web.
+     * Hanya Ketua Grup Qur'an yang dapat menginput setoran hafalan untuk anggotanya.
      */
     public static function hafalanQuran(): void
     {
         $teacher = self::getLoggedInTeacher();
         $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        $guruNama = trim((string)($teacher['name'] ?? (class_exists('Auth') ? Auth::name() : 'Guru')));
         self::releaseSessionLock();
 
         require_once BASE_PATH . '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php';
         QuranPegawaiModel::init();
 
         $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
+        $ketuaData = QuranPegawaiModel::getKetuaManagedData($pegawaiId);
+        $memberGroupInfo = QuranPegawaiModel::getMemberGroupInfo($pegawaiId);
 
         self::render('hafalan_quran', [
-            'pageTitle' => "Setoran Hafalan Qur'an",
-            'activeTab' => 'quran',
-            'pegawaiId' => $pegawaiId,
-            'status'    => $personal['status'],
-            'target'    => $personal['target'],
-            'summary'   => $personal['summary'],
-            'records'   => $personal['records'],
+            'pageTitle'       => !empty($ketuaData['is_ketua']) ? "Grup Qur'an & Hafalan" : "Setoran Hafalan Qur'an",
+            'activeTab'       => 'quran',
+            'pegawaiId'       => $pegawaiId,
+            'guruNama'        => $guruNama,
+            'status'          => $personal['status'],
+            'target'          => $personal['target'],
+            'summary'         => $personal['summary'],
+            'records'         => $personal['records'],
+            'ketuaData'       => $ketuaData,
+            'memberGroupInfo' => $memberGroupInfo,
         ]);
     }
 
     /**
-     * API Mobile: Simpan Setoran Hafalan Pegawai langsung ke `quran_pegawai_hafalan`
+     * API Mobile: Simpan Setoran Hafalan Anggota Grup oleh Ketua Grup langsung ke `quran_pegawai_hafalan`
      */
     public static function submitHafalanQuran(): void
     {
@@ -3882,17 +3889,39 @@ class PortalGuruController
             exit;
         }
 
+        $targetPegawaiId = (int)($_POST['pegawai_id'] ?? 0);
+        if ($targetPegawaiId <= 0) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Pilih anggota grup yang menyetor hafalan terlebih dahulu.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if (!QuranPegawaiModel::canKetuaInputForPegawai($pegawaiId, $targetPegawaiId)) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Akses ditolak. Hanya Ketua Grup Qur\'an yang dapat menginput setoran hafalan untuk anggota grupnya.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
         try {
             $payload = $_POST;
-            $payload['pegawai_id'] = $pegawaiId;
+            $payload['pegawai_id'] = $targetPegawaiId;
+            if (trim((string)($payload['penyimak'] ?? '')) === '') {
+                $payload['penyimak'] = $guruNama;
+            }
             $created = QuranPegawaiModel::createSetoran($payload, $userId, 'portal_guru', $guruNama);
+            $ketuaData = QuranPegawaiModel::getKetuaManagedData($pegawaiId);
             $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
 
             echo json_encode([
                 'success' => true,
-                'message' => 'Setoran hafalan berhasil disimpan & langsung tersinkron ke Kelola Qur\'an Pegawai!',
+                'message' => 'Setoran hafalan anggota berhasil disimpan & langsung tersinkron ke Kelola Qur\'an Pegawai!',
                 'record'  => [
                     'id'             => (int)$created['id'],
+                    'pegawai_id'     => (int)$created['pegawai_id'],
+                    'pegawai_nama'   => (string)($created['pegawai_nama'] ?? '-'),
                     'tanggal'        => QuranPegawaiModel::formatTanggalIndo($created['tanggal']),
                     'tahap_status'   => (string)$created['tahap_status'],
                     'jenis_setoran'  => (string)$created['jenis_setoran'],
@@ -3908,6 +3937,7 @@ class PortalGuruController
                     'penginput'      => (string)($created['penginput_label'] ?? $guruNama),
                     'sumber'         => 'portal_guru',
                 ],
+                'members' => $ketuaData['members'],
                 'summary' => $personal['summary'],
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         } catch (Throwable $e) {
@@ -3918,7 +3948,7 @@ class PortalGuruController
     }
 
     /**
-     * API Mobile: Hapus setoran hafalan milik sendiri
+     * API Mobile: Hapus setoran hafalan anggota grup oleh Ketua Grup
      */
     public static function deleteHafalanQuran(): void
     {
@@ -3936,17 +3966,19 @@ class PortalGuruController
             echo json_encode(['success' => false, 'message' => 'Data setoran tidak ditemukan.']);
             exit;
         }
-        if ((int)$row['pegawai_id'] !== $pegawaiId) {
+        if (!QuranPegawaiModel::canKetuaInputForPegawai($pegawaiId, (int)$row['pegawai_id'])) {
             http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Anda hanya dapat menghapus setoran milik sendiri.']);
+            echo json_encode(['success' => false, 'message' => 'Hanya Ketua Grup Qur\'an yang dapat menghapus setoran hafalan anggota grupnya.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
 
         QuranPegawaiModel::deleteSetoran($id);
+        $ketuaData = QuranPegawaiModel::getKetuaManagedData($pegawaiId);
         $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
         echo json_encode([
             'success' => true,
-            'message' => 'Setoran hafalan dihapus.',
+            'message' => 'Setoran hafalan anggota dihapus.',
+            'members' => $ketuaData['members'],
             'summary' => $personal['summary'],
         ], JSON_UNESCAPED_UNICODE);
         exit;
