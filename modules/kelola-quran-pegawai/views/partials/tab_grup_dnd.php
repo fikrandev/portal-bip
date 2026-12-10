@@ -20,12 +20,11 @@ foreach ($pegawaiAll as $pa) {
     <div class="bg-gradient-to-r from-emerald-50 via-teal-50/70 to-white border border-emerald-200 rounded-3xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div class="space-y-1 text-xs">
             <div class="font-extrabold text-emerald-950 text-sm flex items-center gap-2">
-                <span>👑</span> Pengaturan Grup Qur'an (Drag &amp; Drop Ketua &amp; Anggota)
+                <span>👑</span> Pengaturan Grup Qur'an Pegawai
             </div>
             <p class="text-emerald-900/80">
-                <strong>Tarik &amp; lepas (Drag &amp; Drop)</strong> nama pegawai ke kotak <strong>Ketua Grup</strong> atau <strong>Anggota Grup</strong>.
-                Untuk membatalkan / mengeluarkan, cukup <strong>tarik kembali ke Daftar Pegawai</strong> atau klik tombol <strong>&times;</strong>.
-                Ketua yang ditunjuk otomatis menjadi penginput hafalan bagi seluruh anggotanya di <strong>Portal Mobile</strong>.
+                Buat grup baru dengan memilih <strong>Ketua Grup</strong>, lalu masukkan nama pegawai ke dalam daftar <strong>Anggota Grup</strong> (bisa tarik langsung atau klik tombol <strong>&times;</strong> untuk mengeluarkan).
+                Ketua yang ditunjuk otomatis dapat menginput setoran hafalan seluruh anggotanya melalui <strong>Portal Mobile</strong>.
             </p>
         </div>
         <?php if ($canUpdate): ?>
@@ -92,6 +91,21 @@ foreach ($pegawaiAll as $pa) {
                 <label class="block font-bold text-slate-700 mb-1">Nama Grup / Halaqoh <span class="text-rose-500">*</span></label>
                 <input type="text" name="nama_grup" id="qpGrupFormNama" required placeholder="Contoh: Halaqoh Ikhwan 1 / Grup Tahfidz SDIT"
                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
+            </div>
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Ketua Grup (Penginput Setoran Portal Mobile) <span class="text-rose-500">*</span></label>
+                <input type="text" id="qpGrupKetuaFilter" oninput="qpFilterKetuaSelect(this.value)" placeholder="Cari nama calon ketua..."
+                       class="w-full px-3 py-1.5 mb-1.5 rounded-xl border border-slate-200 bg-white text-[11px] focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                <select name="ketua_pegawai_id" id="qpGrupFormKetua" required
+                        class="w-full px-3 py-2.5 rounded-xl border border-amber-300 bg-amber-50/60 font-bold text-slate-900">
+                    <option value="">-- Pilih Ketua Grup --</option>
+                    <?php foreach ($pegawaiAll as $pa): ?>
+                        <option value="<?= (int)$pa['id'] ?>"><?= e($pa['nama_tampil']) ?> — <?= e($pa['unit_tugas'] ?? '-') ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="text-[10.5px] text-amber-800 mt-1">
+                    👑 Hanya Ketua Grup yang dipilih yang dapat menginput setoran hafalan anggota grupnya di akun Portal Mobile.
+                </p>
             </div>
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Unit (Opsional)</label>
@@ -224,7 +238,7 @@ function qpRenderGroups() {
                 <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl">🕌</div>
                 <h3 class="text-sm font-extrabold text-slate-800">Belum Ada Grup Qur'an Pegawai</h3>
                 <p class="text-xs text-slate-500 max-w-md mx-auto">
-                    Klik <strong>+ Buat Grup Qur'an Baru</strong> di atas, lalu tarik &amp; lepas (Drag &amp; Drop) nama pegawai untuk menentukan <strong>Ketua Grup</strong> dan <strong>Anggota</strong>.
+                    Klik <strong>+ Buat Grup Qur'an Baru</strong> di atas, pilih <strong>Ketua Grup</strong>, lalu tambahkan <strong>Anggota Grup</strong>.
                 </p>
             </div>
         `;
@@ -253,6 +267,13 @@ function qpRenderGroups() {
         `;
 
         const anggotaList = g.anggota || [];
+        const existingIds = new Set(anggotaList.map(a => Number(a.pegawai_id)));
+        if (g.ketua && g.ketua.pegawai_id) existingIds.add(Number(g.ketua.pegawai_id));
+        const availMemberOpts = QP_POOL_ALL
+            .filter(p => !existingIds.has(Number(p.id)))
+            .map(p => `<option value="${p.id}">${qpEsc(p.nama)} (${qpEsc(p.unit_tugas)})</option>`)
+            .join('');
+
         const anggotaHtml = anggotaList.length > 0 ? anggotaList.map(a => `
             <div draggable="${QP_CAN_UPDATE ? 'true' : 'false'}"
                  ondragstart="qpOnDragStart(event, { source: 'anggota', pegawai_id: ${a.pegawai_id}, from_grup_id: ${g.id} })"
@@ -273,7 +294,13 @@ function qpRenderGroups() {
             </div>
         `;
 
-        const editPayload = JSON.stringify({ id: g.id, nama_grup: g.nama_grup, unit: g.unit || '', keterangan: g.keterangan || '' }).replace(/"/g, '&quot;');
+        const editPayload = JSON.stringify({
+            id: g.id,
+            nama_grup: g.nama_grup,
+            ketua_pegawai_id: g.ketua ? g.ketua.pegawai_id : '',
+            unit: g.unit || '',
+            keterangan: g.keterangan || ''
+        }).replace(/"/g, '&quot;');
 
         return `
             <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
@@ -308,11 +335,21 @@ function qpRenderGroups() {
                     </div>
 
                     <!-- DROP ZONE ANGGOTA -->
-                    <div class="rounded-2xl p-2 bg-slate-50/40 border border-slate-100 transition-all qp-dropzone"
+                    <div class="rounded-2xl p-2.5 bg-slate-50/40 border border-slate-100 transition-all qp-dropzone"
                          ondragover="qpOnZoneDragOver(event, this, 'anggota')"
                          ondragleave="qpOnZoneDragLeave(this)"
                          ondrop="qpOnZoneDrop(event, this, 'anggota', ${g.id})">
-                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">Anggota Grup (${anggotaList.length})</div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Anggota Grup (${anggotaList.length})</div>
+                            ${QP_CAN_UPDATE ? `
+                            <div class="flex items-center gap-1.5">
+                                <select id="qpAddMemberSel-${g.id}" class="px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 max-w-[200px]">
+                                    <option value="">+ Pilih Anggota...</option>
+                                    ${availMemberOpts}
+                                </select>
+                                <button type="button" onclick="qpQuickAddMember(${g.id})" class="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer">Tambah</button>
+                            </div>` : ''}
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             ${anggotaHtml}
                         </div>
@@ -425,6 +462,27 @@ async function qpAssignAction(action, grupId, pegawaiId, fromGrupId) {
     }
 }
 
+function qpQuickAddMember(grupId) {
+    const sel = document.getElementById('qpAddMemberSel-' + grupId);
+    const pid = sel ? parseInt(sel.value, 10) : 0;
+    if (!pid) {
+        qpShowToast('Pilih pegawai terlebih dahulu.', true);
+        return;
+    }
+    qpAssignAction('add_anggota', grupId, pid, 0);
+}
+
+function qpFilterKetuaSelect(keyword) {
+    const sel = document.getElementById('qpGrupFormKetua');
+    if (!sel) return;
+    const q = (keyword || '').toLowerCase().trim();
+    Array.from(sel.options).forEach((opt, idx) => {
+        if (idx === 0) return;
+        const match = !q || opt.textContent.toLowerCase().includes(q) || opt.selected;
+        opt.hidden = !match;
+    });
+}
+
 function openModalGrupForm(existing) {
     const modal = document.getElementById('modalQpGrupForm');
     if (!modal) return;
@@ -433,6 +491,13 @@ function openModalGrupForm(existing) {
     document.getElementById('qpGrupFormNama').value = existing ? existing.nama_grup : '';
     document.getElementById('qpGrupFormUnit').value = existing ? (existing.unit || '') : '';
     document.getElementById('qpGrupFormKet').value = existing ? (existing.keterangan || '') : '';
+    const filterEl = document.getElementById('qpGrupKetuaFilter');
+    if (filterEl) filterEl.value = '';
+    const ketuaSel = document.getElementById('qpGrupFormKetua');
+    if (ketuaSel) {
+        ketuaSel.value = existing && existing.ketua_pegawai_id ? String(existing.ketua_pegawai_id) : '';
+        qpFilterKetuaSelect('');
+    }
     modal.classList.remove('hidden');
 }
 

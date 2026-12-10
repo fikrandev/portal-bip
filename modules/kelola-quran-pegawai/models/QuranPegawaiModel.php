@@ -1075,9 +1075,12 @@ class QuranPegawaiModel
         if ($nama === '') {
             throw new InvalidArgumentException('Nama Grup Qur\'an wajib diisi.');
         }
+        $ketuaId = (int)($post['ketua_pegawai_id'] ?? 0);
+        if ($ketuaId <= 0) {
+            throw new InvalidArgumentException('Ketua Grup wajib dipilih agar dapat menginput setoran hafalan anggota di Portal Mobile.');
+        }
         $unit = trim((string)($post['unit'] ?? ''));
         $ket  = trim((string)($post['keterangan'] ?? ''));
-        $ketuaId = !empty($post['ketua_pegawai_id']) ? (int)$post['ketua_pegawai_id'] : null;
 
         if ($id > 0) {
             self::db()->query("
@@ -1085,16 +1088,14 @@ class QuranPegawaiModel
                 SET `nama_grup` = ?, `unit` = ?, `keterangan` = ?
                 WHERE `id` = ?
             ", [$nama, $unit ?: null, $ket ?: null, $id]);
-            if ($ketuaId !== null) {
-                self::setGrupKetua($id, $ketuaId > 0 ? $ketuaId : null);
-            }
+            self::setGrupKetua($id, $ketuaId);
             return $id;
         }
 
         self::db()->query("
             INSERT INTO `quran_pegawai_grup` (`nama_grup`, `ketua_pegawai_id`, `unit`, `keterangan`, `is_active`, `created_by`)
             VALUES (?, ?, ?, ?, 1, ?)
-        ", [$nama, $ketuaId ?: null, $unit ?: null, $ket ?: null, $userId > 0 ? $userId : 1]);
+        ", [$nama, $ketuaId, $unit ?: null, $ket ?: null, $userId > 0 ? $userId : 1]);
         return (int)self::db()->lastInsertId();
     }
 
