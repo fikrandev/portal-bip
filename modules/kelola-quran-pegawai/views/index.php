@@ -31,7 +31,23 @@ $baseExportQuery = http_build_query(array_filter([
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            <?php if ($tab === 'laporan' || $tab === 'dashboard'): ?>
+            <?php if ($tab === 'riwayat'):
+                $riwayatExportQuery = http_build_query(array_filter([
+                    'pegawai_id' => $filters['pegawai_id'] ?: '',
+                    'unit'       => $filters['unit'] ?? '',
+                    'tahap'      => $filters['tahap'] ?? '',
+                    'jenis'      => $filters['jenis'] ?? '',
+                    'sumber'     => $filters['sumber'] ?? '',
+                    'start_date' => $filters['start_date'] ?? '',
+                    'end_date'   => $filters['end_date'] ?? '',
+                    'q'          => $filters['q'] ?? '',
+                ], fn($v) => $v !== ''));
+            ?>
+                <a href="<?= url('kelola-quran-pegawai/riwayat/export' . ($riwayatExportQuery ? '?' . $riwayatExportQuery : '')) ?>"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                    📥 Export Riwayat CSV
+                </a>
+            <?php elseif ($tab === 'laporan' || $tab === 'dashboard'): ?>
                 <a href="<?= url('kelola-quran-pegawai/laporan/cetak' . ($baseExportQuery ? '?' . $baseExportQuery : '')) ?>" target="_blank"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
                     🖨️ Cetak Laporan
@@ -437,7 +453,7 @@ $baseExportQuery = http_build_query(array_filter([
                                 </td>
                                 <td class="py-3 px-3 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center gap-1.5">
-                                        <a href="<?= url('kelola-quran-pegawai?tab=data&pegawai_id=' . (int)$r['pegawai_id'] . '#riwayatSetoranBox') ?>"
+                                        <a href="<?= url('kelola-quran-pegawai?tab=riwayat&pegawai_id=' . (int)$r['pegawai_id']) ?>"
                                            class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px]">Riwayat</a>
                                         <?php if ($canCreate): ?>
                                             <button type="button" onclick="openQpCreateModal(<?= (int)$r['pegawai_id'] ?>, '<?= e($r['status']) ?>')"
@@ -478,6 +494,7 @@ $baseExportQuery = http_build_query(array_filter([
                                 <th class="py-3 px-3">Juz / Surah / Ayat</th>
                                 <th class="py-3 px-3 text-center">Capaian</th>
                                 <th class="py-3 px-3">Predikat &amp; Penyimak</th>
+                                <th class="py-3 px-3">Diinput Oleh</th>
                                 <th class="py-3 px-3 text-right">Aksi</th>
                             </tr>
                         </thead>
@@ -532,6 +549,12 @@ $baseExportQuery = http_build_query(array_filter([
                                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><?= e($s['nilai_predikat']) ?></span>
                                         <div class="text-[10.5px] text-slate-500 mt-0.5">Penyimak: <?= e($s['penyimak'] ?: '-') ?></div>
                                     </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <div class="font-bold text-slate-800"><?= e($s['penginput_label'] ?? '-') ?></div>
+                                        <div class="text-[10px] text-slate-400">
+                                            <?= !empty($s['created_at']) ? date('d M Y, H:i', strtotime($s['created_at'])) : '-' ?>
+                                        </div>
+                                    </td>
                                     <td class="py-3 px-3 text-right whitespace-nowrap">
                                         <div class="inline-flex items-center gap-1.5">
                                             <?php if ($canUpdate): ?>
@@ -541,6 +564,212 @@ $baseExportQuery = http_build_query(array_filter([
                                                 <form method="POST" action="<?= url('kelola-quran-pegawai/setoran/delete') ?>" onsubmit="return confirm('Hapus catatan setoran hafalan ini?');" class="inline">
                                                     <?= CSRF::field() ?>
                                                     <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
+                                                    <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
+                                                    <button type="submit" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer">Hapus</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <?php elseif ($tab === 'riwayat'): ?>
+    <!-- ==========================================================
+         TAB 3B: RIWAYAT SETORAN HAFALAN & AUDIT SIAPA YANG MENGINPUT
+         ========================================================== -->
+    <div class="space-y-5">
+        <!-- Ringkasan Riwayat -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Total Riwayat Setoran</div>
+                <div class="text-2xl font-black text-slate-900 mt-1"><?= number_format((int)($riwayatSummary['total'] ?? 0)) ?></div>
+                <div class="text-[10.5px] text-slate-500 mt-0.5">
+                    Ziyadah: <strong><?= (int)($riwayatSummary['ziyadah'] ?? 0) ?></strong> • Muraja'ah: <strong><?= (int)($riwayatSummary['murajaah'] ?? 0) ?></strong>
+                </div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Total Ziyadah (Filter Ini)</div>
+                <div class="text-2xl font-black text-emerald-700 mt-1"><?= number_format((float)($riwayatSummary['total_hal'] ?? 0), 1) ?> <span class="text-sm">Hal</span></div>
+                <div class="text-[10.5px] text-slate-500 mt-0.5">Setara <?= number_format(((float)($riwayatSummary['total_hal'] ?? 0)) / 20, 2) ?> Juz</div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Diinput via Portal Mobile</div>
+                <div class="text-2xl font-black text-sky-700 mt-1"><?= number_format((int)($riwayatSummary['dari_mobile'] ?? 0)) ?></div>
+                <div class="text-[10.5px] text-sky-600 font-semibold mt-0.5">📱 Input langsung dari HP Guru</div>
+            </div>
+            <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-sm">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Diinput via Admin Web</div>
+                <div class="text-2xl font-black text-indigo-700 mt-1"><?= number_format((int)($riwayatSummary['dari_web'] ?? 0)) ?></div>
+                <div class="text-[10.5px] text-indigo-600 font-semibold mt-0.5">🖥️ Input manual Admin / Penguji</div>
+            </div>
+        </div>
+
+        <!-- Filter Riwayat Lengkap -->
+        <form method="GET" action="<?= url('kelola-quran-pegawai') ?>" class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 space-y-3 text-xs">
+            <input type="hidden" name="tab" value="riwayat">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-2.5">
+                <div class="xl:col-span-2">
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Cari Pegawai / Penginput / Surah</label>
+                    <input type="text" name="q" value="<?= e($filters['q']) ?>" placeholder="Nama pegawai, penginput, surah, penyimak..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Pegawai</label>
+                    <select name="pegawai_id" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                        <option value="">Semua Pegawai</option>
+                        <?php foreach ($pegawaiAll as $pa): ?>
+                            <option value="<?= (int)$pa['id'] ?>" <?= ((int)$filters['pegawai_id'] === (int)$pa['id']) ? 'selected' : '' ?>><?= e($pa['nama_tampil']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Tahap Status</label>
+                    <select name="tahap" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                        <option value="">Semua Tahap</option>
+                        <?php foreach (QuranPegawaiModel::STATUS_LIST as $st): ?>
+                            <option value="<?= e($st) ?>" <?= ($filters['tahap'] === $st) ? 'selected' : '' ?>><?= e($st) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Jenis</label>
+                    <select name="jenis" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                        <option value="">Semua</option>
+                        <option value="Ziyadah" <?= ($filters['jenis'] === 'Ziyadah') ? 'selected' : '' ?>>Ziyadah</option>
+                        <option value="Murajaah" <?= ($filters['jenis'] === 'Murajaah') ? 'selected' : '' ?>>Muraja'ah</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sumber Input</label>
+                    <select name="sumber" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                        <option value="">Semua Sumber</option>
+                        <option value="portal_guru" <?= ($filters['sumber'] === 'portal_guru') ? 'selected' : '' ?>>📱 Portal Mobile</option>
+                        <option value="web_admin" <?= ($filters['sumber'] === 'web_admin') ? 'selected' : '' ?>>🖥️ Web Admin</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Dari Tanggal</label>
+                    <input type="date" name="start_date" value="<?= e($filters['start_date']) ?>" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Sampai Tanggal</label>
+                    <input type="date" name="end_date" value="<?= e($filters['end_date']) ?>" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50">
+                </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+                <div class="text-[11px] text-slate-500">
+                    Menampilkan <strong><?= count($setoranList) ?></strong> riwayat setoran hafalan lengkap beserta identitas penginputnya.
+                </div>
+                <div class="flex items-center gap-2">
+                    <a href="<?= url('kelola-quran-pegawai?tab=riwayat') ?>" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold">Reset</a>
+                    <button type="submit" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer">Terapkan Filter</button>
+                </div>
+            </div>
+        </form>
+
+        <!-- Tabel Riwayat Setoran Lengkap -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+            <?php if (empty($setoranList)): ?>
+                <div class="p-12 text-center space-y-2">
+                    <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-xl">📖</div>
+                    <div class="text-sm font-bold text-slate-700">Belum Ada Riwayat Setoran Hafalan</div>
+                    <p class="text-xs text-slate-500">Klik <strong>+ Input Hafalan Manual</strong> di atas atau input langsung melalui Portal Guru Mobile.</p>
+                </div>
+            <?php else: ?>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left border-collapse">
+                        <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="py-3 px-3 w-10 text-center">No</th>
+                                <th class="py-3 px-3">Tanggal Setor</th>
+                                <th class="py-3 px-3">Pegawai / Guru</th>
+                                <th class="py-3 px-3">Tahap &amp; Jenis</th>
+                                <th class="py-3 px-3">Hafalan (Juz / Surah / Ayat)</th>
+                                <th class="py-3 px-3 text-center">Capaian</th>
+                                <th class="py-3 px-3">Predikat &amp; Penyimak</th>
+                                <th class="py-3 px-3">Diinput Oleh &amp; Waktu</th>
+                                <th class="py-3 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <?php foreach ($setoranList as $rIdx => $s):
+                                $editJson = htmlspecialchars(json_encode([
+                                    'id' => (int)$s['id'],
+                                    'pegawai_nama' => (string)$s['pegawai_nama'],
+                                    'tanggal' => (string)$s['tanggal'],
+                                    'tahap_status' => (string)$s['tahap_status'],
+                                    'jenis_setoran' => (string)$s['jenis_setoran'],
+                                    'juz' => (int)$s['juz'],
+                                    'surah' => (string)$s['surah'],
+                                    'ayat_mulai' => (int)$s['ayat_mulai'],
+                                    'ayat_selesai' => (int)$s['ayat_selesai'],
+                                    'jumlah_baris' => (int)$s['jumlah_baris'],
+                                    'jumlah_halaman' => (float)$s['jumlah_halaman'],
+                                    'nilai_predikat' => (string)$s['nilai_predikat'],
+                                    'penyimak' => (string)($s['penyimak'] ?? ''),
+                                    'catatan' => (string)($s['catatan'] ?? ''),
+                                ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                $isMobileSrc = (($s['sumber'] ?? '') === 'portal_guru');
+                            ?>
+                                <tr class="hover:bg-slate-50/70 align-top">
+                                    <td class="py-3 px-3 text-center text-slate-400 font-semibold"><?= $rIdx + 1 ?></td>
+                                    <td class="py-3 px-3 whitespace-nowrap font-bold text-slate-800">
+                                        <?= e(QuranPegawaiModel::formatTanggalIndo($s['tanggal'])) ?>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <div class="font-bold text-slate-900"><?= e($s['pegawai_nama']) ?></div>
+                                        <div class="text-[10.5px] text-slate-500"><?= e($s['unit_tugas'] ?: '-') ?> • NIY: <?= e($s['pegawai_niy'] ?: '-') ?></div>
+                                    </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold <?= $s['tahap_status'] === 'Training' ? 'bg-amber-50 text-amber-800 border border-amber-200' : ($s['tahap_status'] === 'Kontrak' ? 'bg-sky-50 text-sky-800 border border-sky-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200') ?>"><?= e($s['tahap_status']) ?></span>
+                                        <span class="ml-1 px-2 py-0.5 rounded-lg text-[10px] font-bold <?= $s['jenis_setoran'] === 'Ziyadah' ? 'bg-primary-50 text-primary-700 border border-primary-200' : 'bg-slate-100 text-slate-600' ?>"><?= e($s['jenis_setoran']) ?></span>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <div class="font-bold text-slate-900">Juz <?= (int)$s['juz'] ?> • QS. <?= e($s['surah']) ?></div>
+                                        <div class="text-[11px] text-slate-500">Ayat <?= (int)$s['ayat_mulai'] ?> – <?= (int)$s['ayat_selesai'] ?></div>
+                                        <?php if (!empty($s['catatan'])): ?>
+                                            <div class="text-[10.5px] italic text-slate-500 mt-0.5">"<?= e($s['catatan']) ?>"</div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="py-3 px-3 text-center whitespace-nowrap">
+                                        <div class="font-black text-emerald-700"><?= number_format((float)$s['jumlah_halaman'], 2) ?> Hal</div>
+                                        <div class="text-[10px] text-slate-400">(<?= (int)$s['jumlah_baris'] ?> baris)</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><?= e($s['nilai_predikat']) ?></span>
+                                        <div class="text-[10.5px] text-slate-500 mt-0.5">Penyimak: <?= e($s['penyimak'] ?: '-') ?></div>
+                                    </td>
+                                    <td class="py-3 px-3 whitespace-nowrap">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="w-6 h-6 rounded-full <?= $isMobileSrc ? 'bg-sky-100 text-sky-700' : 'bg-indigo-100 text-indigo-700' ?> flex items-center justify-center text-[10px] font-black shrink-0">
+                                                <?= e(mb_strtoupper(mb_substr((string)($s['penginput_label'] ?? 'A'), 0, 1))) ?>
+                                            </span>
+                                            <div>
+                                                <div class="font-bold text-slate-900 leading-tight"><?= e($s['penginput_label'] ?? '-') ?></div>
+                                                <div class="flex items-center gap-1 mt-0.5">
+                                                    <span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold <?= $isMobileSrc ? 'bg-sky-50 text-sky-700 border border-sky-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-200' ?>">
+                                                        <?= $isMobileSrc ? '📱 Portal Mobile' : '🖥️ Admin Web' ?>
+                                                    </span>
+                                                    <span class="text-[10px] text-slate-400"><?= !empty($s['created_at']) ? date('d/m/y H:i', strtotime($s['created_at'])) : '' ?></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="py-3 px-3 text-right whitespace-nowrap">
+                                        <div class="inline-flex items-center gap-1.5">
+                                            <?php if ($canUpdate): ?>
+                                                <button type="button" onclick="openQpEditModal(<?= $editJson ?>)" class="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-[11px] cursor-pointer">Edit</button>
+                                            <?php endif; ?>
+                                            <?php if ($canDelete): ?>
+                                                <form method="POST" action="<?= url('kelola-quran-pegawai/setoran/delete') ?>" onsubmit="return confirm('Hapus catatan setoran hafalan ini?');" class="inline">
+                                                    <?= CSRF::field() ?>
+                                                    <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
+                                                    <input type="hidden" name="return_tab" value="riwayat">
                                                     <button type="submit" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer">Hapus</button>
                                                 </form>
                                             <?php endif; ?>
@@ -673,6 +902,7 @@ $baseExportQuery = http_build_query(array_filter([
 
         <form method="POST" action="<?= url('kelola-quran-pegawai/setoran/store') ?>" class="p-6 space-y-3.5 text-xs max-h-[80vh] overflow-y-auto">
             <?= CSRF::field() ?>
+            <input type="hidden" name="return_tab" value="<?= e($tab === 'data' ? 'data' : 'riwayat') ?>">
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Pilih Pegawai <span class="text-rose-500">*</span></label>
                 <select name="pegawai_id" id="qpCreatePegawai" required onchange="syncQpCreateStatus()" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
@@ -786,6 +1016,7 @@ $baseExportQuery = http_build_query(array_filter([
         <form method="POST" action="<?= url('kelola-quran-pegawai/setoran/update') ?>" class="p-6 space-y-3.5 text-xs">
             <?= CSRF::field() ?>
             <input type="hidden" name="id" id="qpEditId">
+            <input type="hidden" name="return_tab" value="<?= e($tab === 'data' ? 'data' : 'riwayat') ?>">
             <div class="grid grid-cols-3 gap-3">
                 <div><label class="block font-bold text-slate-700 mb-1">Tanggal</label><input type="date" name="tanggal" id="qpEditTanggal" required class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"></div>
                 <div>

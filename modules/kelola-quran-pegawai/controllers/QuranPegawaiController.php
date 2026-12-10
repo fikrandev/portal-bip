@@ -19,7 +19,7 @@ class QuranPegawaiController
     {
         QuranPegawaiModel::init();
 
-        $tab = in_array($_GET['tab'] ?? '', ['dashboard', 'target', 'data', 'laporan'], true) ? $_GET['tab'] : 'dashboard';
+        $tab = in_array($_GET['tab'] ?? '', ['dashboard', 'target', 'data', 'riwayat', 'laporan'], true) ? $_GET['tab'] : 'dashboard';
         $unit = trim((string)($_GET['unit'] ?? ''));
         $statusFilter = in_array($_GET['status'] ?? '', QuranPegawaiModel::STATUS_LIST, true) ? $_GET['status'] : '';
         $bulan = preg_match('/^\d{4}-\d{2}$/', (string)($_GET['bulan'] ?? '')) ? (string)$_GET['bulan'] : date('Y-m');
@@ -27,6 +27,9 @@ class QuranPegawaiController
         $pegawaiFilter = (int)($_GET['pegawai_id'] ?? 0);
         $tahapFilter = in_array($_GET['tahap'] ?? '', QuranPegawaiModel::STATUS_LIST, true) ? $_GET['tahap'] : '';
         $jenisFilter = in_array($_GET['jenis'] ?? '', QuranPegawaiModel::JENIS_LIST, true) ? $_GET['jenis'] : '';
+        $sumberFilter = in_array($_GET['sumber'] ?? '', ['portal_guru', 'web_admin'], true) ? $_GET['sumber'] : '';
+        $startDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['start_date'] ?? '')) ? (string)$_GET['start_date'] : '';
+        $endDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['end_date'] ?? '')) ? (string)$_GET['end_date'] : '';
 
         $targets     = QuranPegawaiModel::getTargets();
         $unitOptions = QuranPegawaiModel::getUnitOptions();
@@ -41,8 +44,12 @@ class QuranPegawaiController
             'unit'          => $unit,
             'tahap_status'  => $tahapFilter,
             'jenis_setoran' => $jenisFilter,
+            'sumber'        => $sumberFilter,
+            'start_date'    => $startDate,
+            'end_date'      => $endDate,
             'q'             => $q,
-        ], 300);
+        ], 500);
+        $riwayatSummary = QuranPegawaiModel::getRiwayatSummary($setoranList);
 
         $canCreate = class_exists('Auth') && (Auth::isSuperAdmin() || (class_exists('RBAC') && (RBAC::hasPermission('quran_pegawai.create') || RBAC::hasPermission('quran_pegawai.view'))));
         $canUpdate = class_exists('Auth') && (Auth::isSuperAdmin() || (class_exists('RBAC') && (RBAC::hasPermission('quran_pegawai.update') || RBAC::hasPermission('quran_pegawai.view'))));
@@ -57,12 +64,16 @@ class QuranPegawaiController
             'pegawai_id' => $pegawaiFilter,
             'tahap'      => $tahapFilter,
             'jenis'      => $jenisFilter,
+            'sumber'     => $sumberFilter,
+            'start_date' => $startDate,
+            'end_date'   => $endDate,
         ];
 
         $tabTitles = [
             'dashboard' => "Dashboard Qur'an Pegawai",
             'target'    => 'Target Hafalan Pegawai',
             'data'      => 'Data Hafalan Pegawai',
+            'riwayat'   => 'Riwayat Setoran Hafalan',
             'laporan'   => 'Laporan Target Hafalan',
         ];
         $pageTitle = $tabTitles[$tab] ?? "Kelola Qur'an Pegawai";
@@ -102,10 +113,12 @@ class QuranPegawaiController
         }
         try {
             $userId = (class_exists('Auth') && Auth::id()) ? (int)Auth::id() : 1;
-            $created = QuranPegawaiModel::createSetoran($_POST, $userId, 'web_admin');
+            $userName = (class_exists('Auth') && Auth::name() && Auth::name() !== 'Guest') ? Auth::name() : 'Admin Web';
+            $created = QuranPegawaiModel::createSetoran($_POST, $userId, 'web_admin', $userName);
+            $returnTab = in_array($_POST['return_tab'] ?? '', ['data', 'riwayat'], true) ? $_POST['return_tab'] : 'riwayat';
             Response::withSuccess(
-                url('kelola-quran-pegawai?tab=data'),
-                'Setoran hafalan ' . ($created['pegawai_nama'] ?? '') . ' (QS. ' . ($created['surah'] ?? '') . ') berhasil disimpan.'
+                url('kelola-quran-pegawai?tab=' . $returnTab),
+                'Setoran hafalan ' . ($created['pegawai_nama'] ?? '') . ' (QS. ' . ($created['surah'] ?? '') . ') berhasil disimpan oleh ' . $userName . '.'
             );
         } catch (Throwable $e) {
             Response::withError(url('kelola-quran-pegawai?tab=data'), 'Gagal menyimpan hafalan: ' . $e->getMessage());
@@ -125,7 +138,8 @@ class QuranPegawaiController
         }
         try {
             QuranPegawaiModel::updateSetoran($id, $_POST);
-            Response::withSuccess(url('kelola-quran-pegawai?tab=data'), 'Data setoran hafalan berhasil diperbarui.');
+            $returnTab = in_array($_POST['return_tab'] ?? '', ['data', 'riwayat'], true) ? $_POST['return_tab'] : 'riwayat';
+            Response::withSuccess(url('kelola-quran-pegawai?tab=' . $returnTab), 'Data setoran hafalan berhasil diperbarui.');
         } catch (Throwable $e) {
             Response::withError(url('kelola-quran-pegawai?tab=data'), 'Gagal memperbarui setoran: ' . $e->getMessage());
         }
@@ -138,11 +152,63 @@ class QuranPegawaiController
             return;
         }
         $id = (int)($_POST['id'] ?? 0);
+        $returnTab = in_array($_POST['return_tab'] ?? '', ['data', 'riwayat'], true) ? $_POST['return_tab'] : 'riwayat';
         if ($id > 0 && QuranPegawaiModel::deleteSetoran($id)) {
-            Response::withSuccess(url('kelola-quran-pegawai?tab=data'), 'Data setoran hafalan berhasil dihapus.');
+            Response::withSuccess(url('kelola-quran-pegawai?tab=' . $returnTab), 'Data setoran hafalan berhasil dihapus.');
         } else {
-            Response::withError(url('kelola-quran-pegawai?tab=data'), 'Data setoran tidak ditemukan.');
+            Response::withError(url('kelola-quran-pegawai?tab=' . $returnTab), 'Data setoran tidak ditemukan.');
         }
+    }
+
+    public static function exportRiwayat(): void
+    {
+        QuranPegawaiModel::init();
+        $rows = QuranPegawaiModel::getSetoranList([
+            'pegawai_id'    => (int)($_GET['pegawai_id'] ?? 0),
+            'unit'          => trim((string)($_GET['unit'] ?? '')),
+            'tahap_status'  => in_array($_GET['tahap'] ?? '', QuranPegawaiModel::STATUS_LIST, true) ? $_GET['tahap'] : '',
+            'jenis_setoran' => in_array($_GET['jenis'] ?? '', QuranPegawaiModel::JENIS_LIST, true) ? $_GET['jenis'] : '',
+            'sumber'        => in_array($_GET['sumber'] ?? '', ['portal_guru', 'web_admin'], true) ? $_GET['sumber'] : '',
+            'start_date'    => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['start_date'] ?? '')) ? (string)$_GET['start_date'] : '',
+            'end_date'      => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_GET['end_date'] ?? '')) ? (string)$_GET['end_date'] : '',
+            'q'             => trim((string)($_GET['q'] ?? '')),
+        ], 1000);
+
+        $fname = 'riwayat_setoran_quran_pegawai_' . date('Ymd_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $fname . '"');
+        echo "\xEF\xBB\xBF";
+
+        $out = fopen('php://output', 'w');
+        fputcsv($out, [
+            'No', 'Tanggal Setor', 'NIY', 'Nama Pegawai', 'Unit', 'Tahap Status', 'Jenis Setoran',
+            'Juz', 'Surah', 'Ayat', 'Jumlah Baris', 'Jumlah Halaman', 'Predikat',
+            'Penyimak', 'Diinput Oleh', 'Sumber Input', 'Waktu Input', 'Catatan'
+        ]);
+        foreach ($rows as $i => $r) {
+            fputcsv($out, [
+                $i + 1,
+                $r['tanggal'],
+                $r['pegawai_niy'] ?: '-',
+                $r['pegawai_nama'],
+                $r['unit_tugas'] ?: '-',
+                $r['tahap_status'],
+                $r['jenis_setoran'],
+                (int)$r['juz'],
+                $r['surah'],
+                (int)$r['ayat_mulai'] . '-' . (int)$r['ayat_selesai'],
+                (int)$r['jumlah_baris'],
+                (float)$r['jumlah_halaman'],
+                $r['nilai_predikat'],
+                $r['penyimak'] ?: '-',
+                $r['penginput_label'] ?: '-',
+                ($r['sumber'] ?? '') === 'portal_guru' ? 'Portal Guru Mobile' : 'Web Admin',
+                $r['created_at'] ?? '-',
+                $r['catatan'] ?: '-',
+            ]);
+        }
+        fclose($out);
+        exit;
     }
 
     public static function exportLaporan(): void

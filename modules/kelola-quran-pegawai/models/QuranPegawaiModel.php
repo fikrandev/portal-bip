@@ -69,7 +69,7 @@ class QuranPegawaiModel
         }
         self::$initialized = true;
 
-        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('quran_pegawai', 'v1');
+        $hasStamp = class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('quran_pegawai', 'v2');
         if ($hasStamp) {
             return;
         }
@@ -111,6 +111,7 @@ class QuranPegawaiModel
                     `catatan` TEXT DEFAULT NULL,
                     `sumber` ENUM('portal_guru','web_admin') NOT NULL DEFAULT 'web_admin',
                     `created_by` INT(11) DEFAULT NULL,
+                    `diinput_oleh_nama` VARCHAR(150) DEFAULT NULL,
                     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` DATETIME NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     PRIMARY KEY (`id`),
@@ -121,6 +122,14 @@ class QuranPegawaiModel
                     KEY `idx_qph_sumber` (`sumber`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
+
+            // Migrasi idempoten kolom diinput_oleh_nama pada tabel yang sudah ada
+            try {
+                $cols = $pdo->query("SHOW COLUMNS FROM `quran_pegawai_hafalan`")->fetchAll(PDO::FETCH_COLUMN);
+                if (!in_array('diinput_oleh_nama', $cols, true)) {
+                    $pdo->exec("ALTER TABLE `quran_pegawai_hafalan` ADD COLUMN `diinput_oleh_nama` VARCHAR(150) DEFAULT NULL AFTER `created_by`");
+                }
+            } catch (Throwable $e) {}
 
             // Seed default target hafalan berbeda untuk Training, Kontrak, Tetap
             $defaults = [
@@ -139,7 +148,7 @@ class QuranPegawaiModel
             self::ensurePermissions();
 
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('quran_pegawai', 'v1');
+                SecurityHelper::markSchemaStamp('quran_pegawai', 'v2');
             }
         } catch (Throwable $e) {
             error_log('QuranPegawaiModel init error: ' . $e->getMessage());
@@ -333,7 +342,7 @@ class QuranPegawaiModel
         }
     }
 
-    public static function createSetoran(array $data, int $userId = 1, string $sumber = 'web_admin'): array
+    public static function createSetoran(array $data, int $userId = 1, string $sumber = 'web_admin', string $diinputOlehNama = ''): array
     {
         self::init();
         $pegawaiId = (int)($data['pegawai_id'] ?? 0);
@@ -391,17 +400,27 @@ class QuranPegawaiModel
         $penyimak = trim((string)($data['penyimak'] ?? ''));
         $catatan = trim((string)($data['catatan'] ?? ''));
         $sumberNorm = ($sumber === 'portal_guru') ? 'portal_guru' : 'web_admin';
+        $penginputNama = trim($diinputOlehNama);
+        if ($penginputNama === '') {
+            if ($sumberNorm === 'portal_guru') {
+                $penginputNama = trim((string)($peg['nama'] ?? 'Guru'));
+            } elseif (class_exists('Auth') && Auth::name() && Auth::name() !== 'Guest') {
+                $penginputNama = trim((string)Auth::name());
+            } else {
+                $penginputNama = 'Admin Web';
+            }
+        }
 
         self::db()->query("
             INSERT INTO `quran_pegawai_hafalan` (
                 `pegawai_id`, `tanggal`, `tahap_status`, `jenis_setoran`, `juz`, `surah`,
                 `ayat_mulai`, `ayat_selesai`, `jumlah_baris`, `jumlah_halaman`,
-                `nilai_predikat`, `penyimak`, `catatan`, `sumber`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                `nilai_predikat`, `penyimak`, `catatan`, `sumber`, `created_by`, `diinput_oleh_nama`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
             $pegawaiId, $tanggal, $tahap, $jenis, $juz, $surah,
             $ayatMulai, $ayatSelesai, $baris, $halaman,
-            $predikat, $penyimak ?: null, $catatan ?: null, $sumberNorm, $userId > 0 ? $userId : 1,
+            $predikat, $penyimak ?: null, $catatan ?: null, $sumberNorm, $userId > 0 ? $userId : 1, $penginputNama,
         ]);
 
         $newId = (int)self::db()->lastInsertId();
@@ -470,9 +489,11 @@ class QuranPegawaiModel
         self::init();
         $row = self::db()->find("
             SELECT h.*, p.nama AS pegawai_nama, p.niy AS pegawai_niy, p.unit_tugas, p.jabatan,
-                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS pegawai_status_raw
+                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS pegawai_status_raw,
+                   COALESCE(NULLIF(TRIM(h.diinput_oleh_nama), ''), u.full_name, CASE WHEN h.sumber = 'portal_guru' THEN p.nama ELSE 'Admin Web' END) AS penginput_label
             FROM `quran_pegawai_hafalan` h
             JOIN `pegawai` p ON p.id = h.pegawai_id
+            LEFT JOIN `users` u ON u.id = h.created_by
             WHERE h.id = ?
             LIMIT 1
         ", [$id]);
@@ -480,9 +501,9 @@ class QuranPegawaiModel
     }
 
     /**
-     * Ambil daftar riwayat setoran hafalan (dengan filter)
+     * Ambil daftar riwayat setoran hafalan lengkap beserta siapa yang menginput
      */
-    public static function getSetoranList(array $filters = [], int $limit = 300): array
+    public static function getSetoranList(array $filters = [], int $limit = 500): array
     {
         self::init();
         $where = ["p.is_active = 1"];
@@ -511,23 +532,37 @@ class QuranPegawaiModel
             $where[] = "h.jenis_setoran = ?";
             $params[] = $filters['jenis_setoran'];
         }
+        if (!empty($filters['sumber']) && in_array($filters['sumber'], ['portal_guru', 'web_admin'], true)) {
+            $where[] = "h.sumber = ?";
+            $params[] = $filters['sumber'];
+        }
         if (!empty($filters['bulan']) && preg_match('/^\d{4}-\d{2}$/', (string)$filters['bulan'])) {
             $where[] = "DATE_FORMAT(h.tanggal, '%Y-%m') = ?";
             $params[] = $filters['bulan'];
         }
+        if (!empty($filters['start_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$filters['start_date'])) {
+            $where[] = "h.tanggal >= ?";
+            $params[] = $filters['start_date'];
+        }
+        if (!empty($filters['end_date']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$filters['end_date'])) {
+            $where[] = "h.tanggal <= ?";
+            $params[] = $filters['end_date'];
+        }
         if (!empty($filters['q'])) {
             $like = '%' . trim((string)$filters['q']) . '%';
-            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR h.surah LIKE ? OR h.penyimak LIKE ?)";
-            array_push($params, $like, $like, $like, $like);
+            $where[] = "(p.nama LIKE ? OR p.niy LIKE ? OR h.surah LIKE ? OR h.penyimak LIKE ? OR COALESCE(h.diinput_oleh_nama, '') LIKE ? OR COALESCE(u.full_name, '') LIKE ?)";
+            array_push($params, $like, $like, $like, $like, $like, $like);
         }
 
         $limit = max(1, min(1000, $limit));
         $rows = self::db()->findAll("
             SELECT h.*, p.nama AS pegawai_nama, p.gelar AS pegawai_gelar, p.niy AS pegawai_niy,
                    p.unit_tugas, p.jabatan,
-                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS pegawai_status_raw
+                   COALESCE(NULLIF(p.status_kerja, ''), NULLIF(p.status_pegawai, ''), 'Tetap') AS pegawai_status_raw,
+                   COALESCE(NULLIF(TRIM(h.diinput_oleh_nama), ''), u.full_name, CASE WHEN h.sumber = 'portal_guru' THEN p.nama ELSE 'Admin Web' END) AS penginput_label
             FROM `quran_pegawai_hafalan` h
             JOIN `pegawai` p ON p.id = h.pegawai_id
+            LEFT JOIN `users` u ON u.id = h.created_by
             WHERE " . implode(' AND ', $where) . "
             ORDER BY h.tanggal DESC, h.id DESC
             LIMIT {$limit}
@@ -538,6 +573,40 @@ class QuranPegawaiModel
         }
         unset($r);
         return $rows;
+    }
+
+    /**
+     * Ringkasan KPI untuk halaman Riwayat Setoran Hafalan
+     */
+    public static function getRiwayatSummary(array $setoranRows): array
+    {
+        $total = count($setoranRows);
+        $ziyadah = 0;
+        $murajaah = 0;
+        $dariMobile = 0;
+        $dariWeb = 0;
+        $totalHal = 0.0;
+        foreach ($setoranRows as $r) {
+            if (($r['jenis_setoran'] ?? '') === 'Ziyadah') {
+                $ziyadah++;
+                $totalHal += (float)($r['jumlah_halaman'] ?? 0);
+            } else {
+                $murajaah++;
+            }
+            if (($r['sumber'] ?? '') === 'portal_guru') {
+                $dariMobile++;
+            } else {
+                $dariWeb++;
+            }
+        }
+        return [
+            'total'       => $total,
+            'ziyadah'     => $ziyadah,
+            'murajaah'    => $murajaah,
+            'dari_mobile' => $dariMobile,
+            'dari_web'    => $dariWeb,
+            'total_hal'   => round($totalHal, 2),
+        ];
     }
 
     /**
@@ -847,9 +916,13 @@ class QuranPegawaiModel
         ", [$pegawaiId]);
 
         $records = self::db()->findAll("
-            SELECT * FROM `quran_pegawai_hafalan`
-            WHERE pegawai_id = ?
-            ORDER BY tanggal DESC, id DESC
+            SELECT h.*,
+                   COALESCE(NULLIF(TRIM(h.diinput_oleh_nama), ''), u.full_name, CASE WHEN h.sumber = 'portal_guru' THEN p.nama ELSE 'Admin Web' END) AS penginput_label
+            FROM `quran_pegawai_hafalan` h
+            JOIN `pegawai` p ON p.id = h.pegawai_id
+            LEFT JOIN `users` u ON u.id = h.created_by
+            WHERE h.pegawai_id = ?
+            ORDER BY h.tanggal DESC, h.id DESC
             LIMIT 80
         ", [$pegawaiId]);
 

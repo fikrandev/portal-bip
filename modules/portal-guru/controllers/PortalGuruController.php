@@ -3870,6 +3870,7 @@ class PortalGuruController
         $teacher = self::getLoggedInTeacher();
         $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
         $userId = (int)($teacher['user_id'] ?? (class_exists('Auth') ? Auth::id() : 1));
+        $guruNama = trim((string)($teacher['name'] ?? (class_exists('Auth') ? Auth::name() : 'Guru')));
         self::releaseSessionLock();
 
         header('Content-Type: application/json; charset=utf-8');
@@ -3884,7 +3885,7 @@ class PortalGuruController
         try {
             $payload = $_POST;
             $payload['pegawai_id'] = $pegawaiId;
-            $created = QuranPegawaiModel::createSetoran($payload, $userId, 'portal_guru');
+            $created = QuranPegawaiModel::createSetoran($payload, $userId, 'portal_guru', $guruNama);
             $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
 
             echo json_encode([
@@ -3904,6 +3905,7 @@ class PortalGuruController
                     'nilai_predikat' => (string)$created['nilai_predikat'],
                     'penyimak'       => (string)($created['penyimak'] ?? ''),
                     'catatan'        => (string)($created['catatan'] ?? ''),
+                    'penginput'      => (string)($created['penginput_label'] ?? $guruNama),
                     'sumber'         => 'portal_guru',
                 ],
                 'summary' => $personal['summary'],

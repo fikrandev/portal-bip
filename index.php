@@ -815,6 +815,7 @@ $router->post('/kelola-quran-pegawai/target/save', [QuranPegawaiController::clas
 $router->post('/kelola-quran-pegawai/setoran/store', [QuranPegawaiController::class, 'storeSetoran'], [Middleware::permissionRequired(['quran_pegawai.create', 'quran_pegawai.view'])]);
 $router->post('/kelola-quran-pegawai/setoran/update', [QuranPegawaiController::class, 'updateSetoran'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 $router->post('/kelola-quran-pegawai/setoran/delete', [QuranPegawaiController::class, 'deleteSetoran'], [Middleware::permissionRequired(['quran_pegawai.delete', 'quran_pegawai.view'])]);
+$router->get('/kelola-quran-pegawai/riwayat/export', [QuranPegawaiController::class, 'exportRiwayat'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/export', [QuranPegawaiController::class, 'exportLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/cetak', [QuranPegawaiController::class, 'cetakLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 // -- Kelola Cuti Pegawai --

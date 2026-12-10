@@ -153,9 +153,11 @@ $surahJson  = json_encode(array_values(QuranPegawaiModel::SURAH_LIST), JSON_UNES
                         </div>
                     <?php endif; ?>
 
-                    <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-50">
-                        <span><?= e(QuranPegawaiModel::formatTanggalIndo($r['tanggal'])) ?> • <?= ($r['sumber'] ?? '') === 'portal_guru' ? '📱 Portal Mobile' : '🖥️ Input Admin' ?></span>
-                        <button type="button" onclick="deleteMobHafalan(<?= (int)$r['id'] ?>, this)" class="text-rose-500 font-bold cursor-pointer">Hapus</button>
+                    <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-50 gap-2">
+                        <span class="truncate">
+                            <?= e(QuranPegawaiModel::formatTanggalIndo($r['tanggal'])) ?> • Diinput: <strong class="text-slate-600"><?= e($r['penginput_label'] ?? '-') ?></strong> (<?= ($r['sumber'] ?? '') === 'portal_guru' ? '📱 Mobile' : '🖥️ Admin' ?>)
+                        </span>
+                        <button type="button" onclick="deleteMobHafalan(<?= (int)$r['id'] ?>, this)" class="text-rose-500 font-bold cursor-pointer shrink-0">Hapus</button>
                     </div>
                 </div>
             <?php endforeach; endif; ?>
@@ -363,9 +365,9 @@ async function submitMobHafalan(btn) {
                     </div>
                 </div>
                 ${(rec.penyimak || rec.catatan) ? `<div class="bg-slate-50 rounded-2xl px-3 py-2 text-[11px] text-slate-600 space-y-0.5">${rec.penyimak ? `<div>Penyimak: <strong class="text-slate-800">${hfEsc(rec.penyimak)}</strong></div>` : ''}${rec.catatan ? `<div class="italic">"${hfEsc(rec.catatan)}"</div>` : ''}</div>` : ''}
-                <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-50">
-                    <span>${hfEsc(rec.tanggal)} • 📱 Portal Mobile</span>
-                    <button type="button" onclick="deleteMobHafalan(${rec.id}, this)" class="text-rose-500 font-bold cursor-pointer">Hapus</button>
+                <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-50 gap-2">
+                    <span class="truncate">${hfEsc(rec.tanggal)} • Diinput: <strong class="text-slate-600">${hfEsc(rec.penginput || 'Saya')}</strong> (📱 Mobile)</span>
+                    <button type="button" onclick="deleteMobHafalan(${rec.id}, this)" class="text-rose-500 font-bold cursor-pointer shrink-0">Hapus</button>
                 </div>
             `;
             list.prepend(card);
