@@ -305,39 +305,7 @@ $semesterLabel = ($item['semester'] === 'Ganjil') ? 'I (Ganjil)' : 'II (Genap)';
         <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_terpadu_print.php'; ?>
 
         <!-- PENILAIAN TERPADU -->
-        <table class="bordered">
-            <tr>
-                <td colspan="5" class="bg-yellow-header">Penilaian Terpadu</td>
-            </tr>
-            <tr class="bg-yellow text-center" style="font-size: 10pt;">
-                <th style="width: 18%; padding: 4px;">Ranah</th>
-                <th style="width: 26%; padding: 4px;">Tujuan Pembelajaran</th>
-                <th style="width: 18%; padding: 4px;">AfL</th>
-                <th style="width: 18%; padding: 4px;">AaL</th>
-                <th style="width: 20%; padding: 4px;">AoL</th>
-            </tr>
-            <tr>
-                <td class="table-cell-pad text-bold">Attitude / Sikap</td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_sikap_tp'] ?? 'Berakhlak mulia & mandiri') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_sikap_afl'] ?? ($konten['asesmen_formatif'] ?? 'Observasi')) ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_sikap_aal'] ?? 'Penilaian Diri') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_sikap_aol'] ?? 'Jurnal Catatan') ?></td>
-            </tr>
-            <tr>
-                <td class="table-cell-pad text-bold">Skill / Keterampilan</td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_skill_tp'] ?? 'Mengomunikasikan hasil kerja') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_skill_afl'] ?? 'Unjuk Kerja') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_skill_aal'] ?? 'Checklist Tugas') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_skill_aol'] ?? 'Rubrik LKPD') ?></td>
-            </tr>
-            <tr>
-                <td class="table-cell-pad text-bold">Knowledge / Pengetahuan</td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_knowledge_tp'] ?? 'Memahami konsep materi') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_knowledge_afl'] ?? 'Tanya Jawab') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_knowledge_aal'] ?? 'Kuis Mandiri') ?></td>
-                <td class="table-cell-pad"><?= e($konten['penilaian_knowledge_aol'] ?? ($konten['asesmen_sumatif'] ?? 'Tes Tertulis')) ?></td>
-            </tr>
-        </table>
+        <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_penilaian_print.php'; ?>
 
         <!-- PENERAPAN INTROFLEX -->
         <table class="bordered">

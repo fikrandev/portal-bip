@@ -1736,4 +1736,66 @@ class PerangkatModel
         }
         return array_values($clean);
     }
+
+    /**
+     * Daftar kolom penilaian yang bisa di-X (AfL, AaL, AoL).
+     */
+    public static function getPenilaianColsMeta(): array
+    {
+        return [
+            'afl' => 'Assessment for Learning (AfL)',
+            'aal' => 'Assessment as Learning (AaL)',
+            'aol' => 'Assessment of Learning (AoL)',
+        ];
+    }
+
+    /**
+     * Daftar baris ranah penilaian yang bisa di-X (Sikap, Keterampilan, Pengetahuan).
+     */
+    public static function getPenilaianRowsMeta(): array
+    {
+        return [
+            'sikap'     => 'Sikap / Attitude',
+            'skill'     => 'Keterampilan / Skill',
+            'knowledge' => 'Pengetahuan / Knowledge',
+        ];
+    }
+
+    /**
+     * Normalisasi daftar kolom penilaian (afl/aal/aol) yang disembunyikan.
+     */
+    public static function normalizePenilaianHiddenCols($raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $allowed = array_keys(self::getPenilaianColsMeta());
+        $clean = [];
+        foreach ($raw as $val) {
+            $k = trim((string)$val);
+            if ($k !== '' && in_array($k, $allowed, true)) {
+                $clean[$k] = $k;
+            }
+        }
+        return array_values($clean);
+    }
+
+    /**
+     * Normalisasi daftar baris ranah penilaian (sikap/skill/knowledge) yang disembunyikan.
+     */
+    public static function normalizePenilaianHiddenRows($raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $allowed = array_keys(self::getPenilaianRowsMeta());
+        $clean = [];
+        foreach ($raw as $val) {
+            $k = trim((string)$val);
+            if ($k !== '' && in_array($k, $allowed, true)) {
+                $clean[$k] = $k;
+            }
+        }
+        return array_values($clean);
+    }
 }

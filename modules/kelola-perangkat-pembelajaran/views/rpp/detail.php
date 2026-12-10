@@ -418,9 +418,49 @@ $kktpRows = $konten['kktp_rows'] ?? [];
         <?php endif; ?>
 
         <!-- PENILAIAN TERPADU -->
+        <?php
+        $penHiddenCols = array_flip(PerangkatModel::normalizePenilaianHiddenCols($konten['penilaian_hidden_cols'] ?? []));
+        $penHiddenRows = array_flip(PerangkatModel::normalizePenilaianHiddenRows($konten['penilaian_hidden_rows'] ?? []));
+        $penCols = array_values(array_filter([
+            ['key' => 'afl', 'label' => 'Assessment for Learning (AfL)'],
+            ['key' => 'aal', 'label' => 'Assessment as Learning (AaL)'],
+            ['key' => 'aol', 'label' => 'Assessment of Learning (AoL)'],
+        ], function ($c) use ($penHiddenCols) { return !isset($penHiddenCols[$c['key']]); }));
+        $penRows = array_values(array_filter([
+            [
+                'key' => 'sikap',
+                'label' => 'Sikap / Attitude',
+                'cls' => 'font-bold text-amber-900 bg-amber-50/40',
+                'tp' => $konten['penilaian_sikap_tp'] ?? '-',
+                'afl' => $konten['penilaian_sikap_afl'] ?? ($konten['asesmen_formatif'] ?? '-'),
+                'aal' => $konten['penilaian_sikap_aal'] ?? '-',
+                'aol' => $konten['penilaian_sikap_aol'] ?? '-',
+            ],
+            [
+                'key' => 'skill',
+                'label' => 'Keterampilan / Skill',
+                'cls' => 'font-bold text-primary-900 bg-primary-50/40',
+                'tp' => $konten['penilaian_skill_tp'] ?? '-',
+                'afl' => $konten['penilaian_skill_afl'] ?? '-',
+                'aal' => $konten['penilaian_skill_aal'] ?? '-',
+                'aol' => $konten['penilaian_skill_aol'] ?? '-',
+            ],
+            [
+                'key' => 'knowledge',
+                'label' => 'Pengetahuan / Knowledge',
+                'cls' => 'font-bold text-primary-900 bg-primary-50/40',
+                'tp' => $konten['penilaian_knowledge_tp'] ?? '-',
+                'afl' => $konten['penilaian_knowledge_afl'] ?? '-',
+                'aal' => $konten['penilaian_knowledge_aal'] ?? '-',
+                'aol' => $konten['penilaian_knowledge_aol'] ?? ($konten['asesmen_sumatif'] ?? '-'),
+            ],
+        ], function ($r) use ($penHiddenRows) { return !isset($penHiddenRows[$r['key']]); }));
+        $penTitleCols = array_map(function ($c) { return strtoupper($c['key'] === 'afl' ? 'AfL' : ($c['key'] === 'aal' ? 'AaL' : 'AoL')); }, $penCols);
+        ?>
+        <?php if (!empty($penRows)): ?>
         <div class="space-y-2">
             <div class="bg-yellow-300 text-slate-900 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-wider border border-yellow-400">
-                Penilaian Terpadu (AfL, AaL, AoL)
+                Penilaian Terpadu<?= !empty($penCols) ? ' (' . implode(', ', array_map(function ($c) { return $c['key'] === 'afl' ? 'AfL' : ($c['key'] === 'aal' ? 'AaL' : 'AoL'); }, $penCols)) . ')' : '' ?>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-xs text-left border-collapse border border-slate-200 rounded-2xl overflow-hidden">
@@ -428,37 +468,26 @@ $kktpRows = $konten['kktp_rows'] ?? [];
                         <tr>
                             <th class="py-2.5 px-3 border border-slate-200 w-28">Ranah</th>
                             <th class="py-2.5 px-3 border border-slate-200">Tujuan Pembelajaran</th>
-                            <th class="py-2.5 px-3 border border-slate-200">Assessment for Learning (AfL)</th>
-                            <th class="py-2.5 px-3 border border-slate-200">Assessment as Learning (AaL)</th>
-                            <th class="py-2.5 px-3 border border-slate-200">Assessment of Learning (AoL)</th>
+                            <?php foreach ($penCols as $pc): ?>
+                                <th class="py-2.5 px-3 border border-slate-200"><?= e($pc['label']) ?></th>
+                            <?php endforeach; ?>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        <tr>
-                            <td class="py-2.5 px-3 border border-slate-200 font-bold text-amber-900 bg-amber-50/40">Sikap / Attitude</td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_sikap_tp'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_sikap_afl'] ?? ($konten['asesmen_formatif'] ?? '-')) ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_sikap_aal'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_sikap_aol'] ?? '-') ?></td>
-                        </tr>
-                        <tr>
-                            <td class="py-2.5 px-3 border border-slate-200 font-bold text-primary-900 bg-primary-50/40">Keterampilan / Skill</td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_skill_tp'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_skill_afl'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_skill_aal'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_skill_aol'] ?? '-') ?></td>
-                        </tr>
-                        <tr>
-                            <td class="py-2.5 px-3 border border-slate-200 font-bold text-primary-900 bg-primary-50/40">Pengetahuan / Knowledge</td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_knowledge_tp'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_knowledge_afl'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_knowledge_aal'] ?? '-') ?></td>
-                            <td class="py-2.5 px-3 border border-slate-200"><?= e($konten['penilaian_knowledge_aol'] ?? ($konten['asesmen_sumatif'] ?? '-')) ?></td>
-                        </tr>
+                        <?php foreach ($penRows as $pr): ?>
+                            <tr>
+                                <td class="py-2.5 px-3 border border-slate-200 <?= $pr['cls'] ?>"><?= e($pr['label']) ?></td>
+                                <td class="py-2.5 px-3 border border-slate-200"><?= e($pr['tp']) ?></td>
+                                <?php foreach ($penCols as $pc): ?>
+                                    <td class="py-2.5 px-3 border border-slate-200"><?= e($pr[$pc['key']]) ?></td>
+                                <?php endforeach; ?>
+                            </tr>
+                        <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
         </div>
+        <?php endif; ?>
 
         <!-- PENERAPAN INTROFLEX -->
         <div class="space-y-2">

@@ -259,48 +259,7 @@ if (empty($kktpRows)) {
 
         <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_terpadu_form.php'; ?>
 
-        <!-- IX. PENILAIAN TERPADU -->
-        <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">
-            <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-3 flex items-center gap-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-primary-600"></span> IX. Penilaian Terpadu (AfL, AaL, AoL)
-            </h2>
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs text-left border-collapse">
-                    <thead class="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                        <tr>
-                            <th class="py-2.5 px-3 w-28">Ranah</th>
-                            <th class="py-2.5 px-3">Tujuan Pembelajaran</th>
-                            <th class="py-2.5 px-3">Assessment for Learning (AfL)</th>
-                            <th class="py-2.5 px-3">Assessment as Learning (AaL)</th>
-                            <th class="py-2.5 px-3">Assessment of Learning (AoL)</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                        <tr>
-                            <td class="py-2.5 px-3 font-bold text-amber-900 bg-amber-50/40">Sikap / Attitude</td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_sikap_tp" value="<?= old('penilaian_sikap_tp', $konten['penilaian_sikap_tp'] ?? 'Berakhlak mulia & mandiri') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_sikap_afl" value="<?= old('penilaian_sikap_afl', $konten['penilaian_sikap_afl'] ?? ($konten['asesmen_formatif'] ?? 'Observasi selama diskusi')) ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_sikap_aal" value="<?= old('penilaian_sikap_aal', $konten['penilaian_sikap_aal'] ?? 'Penilaian diri / teman sejawat') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_sikap_aol" value="<?= old('penilaian_sikap_aol', $konten['penilaian_sikap_aol'] ?? 'Jurnal catatan guru') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                        </tr>
-                        <tr>
-                            <td class="py-2.5 px-3 font-bold text-primary-900 bg-primary-50/40">Keterampilan / Skill</td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_skill_tp" value="<?= old('penilaian_skill_tp', $konten['penilaian_skill_tp'] ?? 'Mengomunikasikan hasil karya') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_skill_afl" value="<?= old('penilaian_skill_afl', $konten['penilaian_skill_afl'] ?? 'Unjuk kerja saat presentasi') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_skill_aal" value="<?= old('penilaian_skill_aal', $konten['penilaian_skill_aal'] ?? 'Checklist kriteria tugas') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_skill_aol" value="<?= old('penilaian_skill_aol', $konten['penilaian_skill_aol'] ?? 'Rubrik penilaian LKPD') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                        </tr>
-                        <tr>
-                            <td class="py-2.5 px-3 font-bold text-primary-900 bg-primary-50/40">Pengetahuan / Knowledge</td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_knowledge_tp" value="<?= old('penilaian_knowledge_tp', $konten['penilaian_knowledge_tp'] ?? 'Memahami materi pokok') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_knowledge_afl" value="<?= old('penilaian_knowledge_afl', $konten['penilaian_knowledge_afl'] ?? 'Tanya jawab interaktif') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_knowledge_aal" value="<?= old('penilaian_knowledge_aal', $konten['penilaian_knowledge_aal'] ?? 'Kuis latihan mandiri') ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                            <td class="py-2.5 px-3"><input type="text" name="penilaian_knowledge_aol" value="<?= old('penilaian_knowledge_aol', $konten['penilaian_knowledge_aol'] ?? ($konten['asesmen_sumatif'] ?? 'Tes formatif / sumatif')) ?>" class="w-full px-2 py-1 rounded border border-slate-200 text-xs"></td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <?php include BASE_PATH . '/modules/kelola-perangkat-pembelajaran/views/partials/rpp_penilaian_form.php'; ?>
 
         <!-- X. PENERAPAN INTROFLEX (JSIT) -->
         <div class="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm space-y-4">

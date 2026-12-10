@@ -3590,7 +3590,7 @@ class PerangkatController
                 if ($existing && !empty($existing['konten_json'])) {
                     $existingJson = json_decode($existing['konten_json'], true);
                     if (is_array($existingJson)) {
-                        foreach (['media_youtube', 'media_images', 'media_links', 'terpadu_hidden_steps'] as $mediaKey) {
+                        foreach (['media_youtube', 'media_images', 'media_links', 'terpadu_hidden_steps', 'penilaian_hidden_cols', 'penilaian_hidden_rows'] as $mediaKey) {
                             if (!empty($existingJson[$mediaKey]) && is_array($existingJson[$mediaKey])) {
                                 $rppKonten[$mediaKey] = $existingJson[$mediaKey];
                             }
@@ -3701,6 +3701,8 @@ class PerangkatController
 
         $mediaAttachments = PerangkatModel::collectRppMediaAttachments($_POST, $_FILES, []);
         $terpaduHiddenSteps = PerangkatModel::normalizeTerpaduHiddenSteps($_POST['terpadu_hidden_steps'] ?? []);
+        $penilaianHiddenCols = PerangkatModel::normalizePenilaianHiddenCols($_POST['penilaian_hidden_cols'] ?? []);
+        $penilaianHiddenRows = PerangkatModel::normalizePenilaianHiddenRows($_POST['penilaian_hidden_rows'] ?? []);
 
         $kontenJson = [
             'rpp_group_id' => $targetGroupId ?: null,
@@ -3727,6 +3729,8 @@ class PerangkatController
             'media_images' => $mediaAttachments['media_images'],
             'media_links' => $mediaAttachments['media_links'],
             'terpadu_hidden_steps' => $terpaduHiddenSteps,
+            'penilaian_hidden_cols' => $penilaianHiddenCols,
+            'penilaian_hidden_rows' => $penilaianHiddenRows,
             'opener_waktu' => trim($_POST['opener_waktu'] ?? '10 Menit'),
             'opener_kegiatan' => trim($_POST['opener_kegiatan'] ?? ''),
             'telaah_waktu' => trim($_POST['telaah_waktu'] ?? '20 Menit'),
@@ -3883,6 +3887,8 @@ class PerangkatController
         $targetGroupId = !empty($_POST['rpp_group_id']) ? (int)$_POST['rpp_group_id'] : ($oldKonten['rpp_group_id'] ?? 0);
         $mediaAttachments = PerangkatModel::collectRppMediaAttachments($_POST, $_FILES, is_array($oldKonten) ? $oldKonten : []);
         $terpaduHiddenSteps = PerangkatModel::normalizeTerpaduHiddenSteps($_POST['terpadu_hidden_steps'] ?? []);
+        $penilaianHiddenCols = PerangkatModel::normalizePenilaianHiddenCols($_POST['penilaian_hidden_cols'] ?? []);
+        $penilaianHiddenRows = PerangkatModel::normalizePenilaianHiddenRows($_POST['penilaian_hidden_rows'] ?? []);
 
         $kontenJson = [
             'rpp_group_id' => $targetGroupId ?: ($oldKonten['rpp_group_id'] ?? null),
@@ -3911,6 +3917,8 @@ class PerangkatController
             'media_images' => $mediaAttachments['media_images'],
             'media_links' => $mediaAttachments['media_links'],
             'terpadu_hidden_steps' => $terpaduHiddenSteps,
+            'penilaian_hidden_cols' => $penilaianHiddenCols,
+            'penilaian_hidden_rows' => $penilaianHiddenRows,
             'opener_waktu' => trim($_POST['opener_waktu'] ?? '10 Menit'),
             'opener_kegiatan' => trim($_POST['opener_kegiatan'] ?? ''),
             'telaah_waktu' => trim($_POST['telaah_waktu'] ?? '20 Menit'),
