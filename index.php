@@ -246,6 +246,7 @@ spl_autoload_register(static function (string $class): void {
         'IzinGuruController'        => '/modules/kelola-izin-guru/controllers/IzinGuruController.php',
         'IzinPegawaiModel'          => '/modules/kelola-izin-guru/models/IzinPegawaiModel.php',
         'BukuAngkatanSiswaController'=> '/modules/kelola-buku-angkatan-siswa/controllers/BukuAngkatanSiswaController.php',
+        'BukuAngkatanSiswaModel'     => '/modules/kelola-buku-angkatan-siswa/models/BukuAngkatanSiswaModel.php',
         'SarprasController'         => '/modules/kelola-sarpras/controllers/SarprasController.php',
         'JurnalGuruAdminController' => '/modules/kelola-jurnal-guru/controllers/JurnalGuruAdminController.php',
         'JurnalStaffAdminController' => '/modules/kelola-jurnal-staff/controllers/JurnalStaffAdminController.php',
@@ -1072,7 +1073,15 @@ $router->post('/kelola-izin-guru/hierarki/reset', [IzinGuruController::class, 'r
 $router->get('/kelola-izin-guru/cetak/{id}', [IzinGuruController::class, 'cetakSurat'], [Middleware::personalOrPermissionRequired(['izin_guru.view', 'izin_guru.approve', 'izin_guru.dashboard'])]);
 $router->get('/kelola-izin-guru/export', [IzinGuruController::class, 'exportCsv'], [Middleware::permissionRequired(['izin_guru.view', 'izin_guru.approve'])]);
 
-$router->get('/kelola-buku-angkatan-siswa', [BukuAngkatanSiswaController::class, 'index'], [Middleware::permissionRequired('buku_angkatan.view')]);
+// -- Kelola Buku Angkatan Siswa (Biodata 2 Lembar + Foto, Riwayat Pendidikan & Wali Kelas, Rekap Nilai Mapel) --
+$router->get('/kelola-buku-angkatan-siswa', [BukuAngkatanSiswaController::class, 'index'], [Middleware::permissionRequired(['buku_angkatan.view', 'buku_angkatan.update'])]);
+$router->get('/kelola-buku-angkatan-siswa/detail/{id}', [BukuAngkatanSiswaController::class, 'detail'], [Middleware::permissionRequired(['buku_angkatan.view', 'buku_angkatan.update'])]);
+$router->post('/kelola-buku-angkatan-siswa/profil/save/{id}', [BukuAngkatanSiswaController::class, 'saveProfil'], [Middleware::permissionRequired(['buku_angkatan.update', 'buku_angkatan.view'])]);
+$router->post('/kelola-buku-angkatan-siswa/riwayat-pendidikan/store/{id}', [BukuAngkatanSiswaController::class, 'addRiwayatPendidikan'], [Middleware::permissionRequired(['buku_angkatan.update', 'buku_angkatan.view'])]);
+$router->post('/kelola-buku-angkatan-siswa/riwayat-pendidikan/delete/{id}', [BukuAngkatanSiswaController::class, 'deleteRiwayatPendidikan'], [Middleware::permissionRequired(['buku_angkatan.update', 'buku_angkatan.view'])]);
+$router->post('/kelola-buku-angkatan-siswa/riwayat-nilai/store/{id}', [BukuAngkatanSiswaController::class, 'addRiwayatNilai'], [Middleware::permissionRequired(['buku_angkatan.update', 'buku_angkatan.view'])]);
+$router->post('/kelola-buku-angkatan-siswa/riwayat-nilai/delete/{id}', [BukuAngkatanSiswaController::class, 'deleteRiwayatNilai'], [Middleware::permissionRequired(['buku_angkatan.update', 'buku_angkatan.view'])]);
+$router->get('/kelola-buku-angkatan-siswa/cetak/{id}', [BukuAngkatanSiswaController::class, 'cetak'], [Middleware::permissionRequired(['buku_angkatan.cetak', 'buku_angkatan.view'])]);
 
 // -- Kelola Sarpras (Sarana & Prasarana) --
 $router->get('/kelola-sarpras', [SarprasController::class, 'index'], [[Middleware::class, 'authRequired']]);
