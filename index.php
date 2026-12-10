@@ -237,6 +237,7 @@ spl_autoload_register(static function (string $class): void {
         'QuranSiswaController'      => '/modules/kelola-quran-siswa/controllers/QuranSiswaController.php',
         'UjianController'           => '/modules/kelola-ujian/controllers/UjianController.php',
         'QuranPegawaiController'    => '/modules/kelola-quran-pegawai/controllers/QuranPegawaiController.php',
+        'QuranPegawaiModel'         => '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php',
         'CutiController'            => '/modules/kelola-cuti/controllers/CutiController.php',
         'KpiController'             => '/modules/kelola-kpi/controllers/KpiController.php',
         'IbadahGuruController'      => '/modules/kelola-ibadah-guru/controllers/IbadahGuruController.php',
@@ -808,7 +809,14 @@ $router->post('/kelola-quran-siswa/setoran/delete/{id}', [QuranSiswaController::
 $router->get('/kelola-quran-siswa/cetak', [QuranSiswaController::class, 'cetakRekap'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);
 $router->get('/kelola-quran-siswa/export', [QuranSiswaController::class, 'exportExcel'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);
 $router->get('/kelola-ujian', [UjianController::class, 'index'], [Middleware::permissionRequired('ujian.view')]);
-$router->get('/kelola-quran-pegawai', [QuranPegawaiController::class, 'index'], [Middleware::permissionRequired('quran_pegawai.view')]);
+// -- Kelola Qur'an Pegawai (Dashboard Grafik, Target Training/Kontrak/Tetap, Data Hafalan, Laporan Target & Sync Mobile) --
+$router->get('/kelola-quran-pegawai', [QuranPegawaiController::class, 'index'], [Middleware::permissionRequired(['quran_pegawai.view', 'quran_pegawai.create', 'quran_pegawai.update'])]);
+$router->post('/kelola-quran-pegawai/target/save', [QuranPegawaiController::class, 'saveTarget'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/setoran/store', [QuranPegawaiController::class, 'storeSetoran'], [Middleware::permissionRequired(['quran_pegawai.create', 'quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/setoran/update', [QuranPegawaiController::class, 'updateSetoran'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
+$router->post('/kelola-quran-pegawai/setoran/delete', [QuranPegawaiController::class, 'deleteSetoran'], [Middleware::permissionRequired(['quran_pegawai.delete', 'quran_pegawai.view'])]);
+$router->get('/kelola-quran-pegawai/laporan/export', [QuranPegawaiController::class, 'exportLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
+$router->get('/kelola-quran-pegawai/laporan/cetak', [QuranPegawaiController::class, 'cetakLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 // -- Kelola Cuti Pegawai --
 $router->get('/kelola-cuti', [CutiController::class, 'index'], [Middleware::permissionRequired('cuti.pengajuan.view')]);
 $router->post('/kelola-cuti/pengajuan/store', [CutiController::class, 'storePengajuan'], [Middleware::permissionRequired('cuti.pengajuan.create')]);
@@ -1285,6 +1293,9 @@ $router->get('/mobile/buat-tugas', [PortalGuruController::class, 'buatTugas'], [
 $router->get('/mobile/pesan-kelas', [PortalGuruController::class, 'pesanKelas'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/bank-soal', [PortalGuruController::class, 'bankSoal'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/quran', [PortalGuruController::class, 'quran'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/hafalan-quran', [PortalGuruController::class, 'hafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/hafalan-quran/submit', [PortalGuruController::class, 'submitHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/hafalan-quran/delete', [PortalGuruController::class, 'deleteHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/dzikir', [PortalGuruController::class, 'dzikir'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/tasbih', [PortalGuruController::class, 'tasbih'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/tasbih/simpan-kategori', [PortalGuruController::class, 'simpanKategoriTasbih'], [[PortalGuruAuthController::class, 'authRequired']]);

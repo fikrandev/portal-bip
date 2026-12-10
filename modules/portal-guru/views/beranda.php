@@ -385,29 +385,37 @@ if ($hourNow < 11) {
     <div class="pt-1">
         <h3 class="text-sm font-bold text-slate-800 tracking-tight mb-3 px-1">Akses Cepat</h3>
         
-        <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 grid grid-cols-3 gap-3">
+        <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 grid grid-cols-4 gap-2">
             <!-- 1: Al-Qur'an Digital -->
-            <a href="<?= url('mobile/quran') ?>" class="flex flex-col items-center gap-2 p-2.5 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
+            <a href="<?= url('mobile/quran') ?>" class="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
                 <div class="w-11 h-11 rounded-2xl bg-primary-600 text-white flex items-center justify-center shadow-sm shadow-primary-500/20 text-lg">
                     📖
                 </div>
-                <span class="text-xs font-bold text-slate-800 text-center leading-tight">Al-Qur'an<br>Digital</span>
+                <span class="text-[11px] font-bold text-slate-800 text-center leading-tight">Al-Qur'an<br>Digital</span>
             </a>
 
-            <!-- 2: Dzikir Al-Ma'tsurat -->
-            <a href="<?= url('mobile/dzikir') ?>" class="flex flex-col items-center gap-2 p-2.5 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
+            <!-- 2: Setoran Hafalan Qur'an -->
+            <a href="<?= url('mobile/hafalan-quran') ?>" class="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-emerald-50/70 transition-all press-bounce">
+                <div class="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/20 text-lg">
+                    📝
+                </div>
+                <span class="text-[11px] font-bold text-slate-800 text-center leading-tight">Hafalan<br>Qur'an</span>
+            </a>
+
+            <!-- 3: Dzikir Al-Ma'tsurat -->
+            <a href="<?= url('mobile/dzikir') ?>" class="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
                 <div class="w-11 h-11 rounded-2xl bg-primary-600 text-white flex items-center justify-center shadow-sm shadow-primary-500/20 text-lg">
                     📿
                 </div>
-                <span class="text-xs font-bold text-slate-800 text-center leading-tight">Dzikir<br>Al-Ma'tsurat</span>
+                <span class="text-[11px] font-bold text-slate-800 text-center leading-tight">Dzikir<br>Ma'tsurat</span>
             </a>
 
-            <!-- 3: Tasbih Digital -->
-            <a href="<?= url('mobile/tasbih') ?>" class="flex flex-col items-center gap-2 p-2.5 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
+            <!-- 4: Tasbih Digital -->
+            <a href="<?= url('mobile/tasbih') ?>" class="flex flex-col items-center gap-1.5 p-2 rounded-2xl hover:bg-primary-50/70 transition-all press-bounce">
                 <div class="w-11 h-11 rounded-2xl bg-primary-600 text-white flex items-center justify-center shadow-sm shadow-primary-500/20 text-lg">
                     ✨
                 </div>
-                <span class="text-xs font-bold text-slate-800 text-center leading-tight">Tasbih<br>Digital</span>
+                <span class="text-[11px] font-bold text-slate-800 text-center leading-tight">Tasbih<br>Digital</span>
             </a>
         </div>
     </div>

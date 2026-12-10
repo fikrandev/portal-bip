@@ -3837,6 +3837,120 @@ class PortalGuruController
     }
 
     /**
+     * Setoran & Progres Hafalan Al-Qur'an Pegawai (Portal Guru Mobile)
+     * Terhubung real-time ke Modul Kelola Qur'an Pegawai di Portal Web.
+     */
+    public static function hafalanQuran(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        self::releaseSessionLock();
+
+        require_once BASE_PATH . '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php';
+        QuranPegawaiModel::init();
+
+        $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
+
+        self::render('hafalan_quran', [
+            'pageTitle' => "Setoran Hafalan Qur'an",
+            'activeTab' => 'quran',
+            'pegawaiId' => $pegawaiId,
+            'status'    => $personal['status'],
+            'target'    => $personal['target'],
+            'summary'   => $personal['summary'],
+            'records'   => $personal['records'],
+        ]);
+    }
+
+    /**
+     * API Mobile: Simpan Setoran Hafalan Pegawai langsung ke `quran_pegawai_hafalan`
+     */
+    public static function submitHafalanQuran(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        $userId = (int)($teacher['user_id'] ?? (class_exists('Auth') ? Auth::id() : 1));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php';
+
+        if ($pegawaiId <= 0) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Akun pegawai tidak terdeteksi.']);
+            exit;
+        }
+
+        try {
+            $payload = $_POST;
+            $payload['pegawai_id'] = $pegawaiId;
+            $created = QuranPegawaiModel::createSetoran($payload, $userId, 'portal_guru');
+            $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
+
+            echo json_encode([
+                'success' => true,
+                'message' => 'Setoran hafalan berhasil disimpan & langsung tersinkron ke Kelola Qur\'an Pegawai!',
+                'record'  => [
+                    'id'             => (int)$created['id'],
+                    'tanggal'        => QuranPegawaiModel::formatTanggalIndo($created['tanggal']),
+                    'tahap_status'   => (string)$created['tahap_status'],
+                    'jenis_setoran'  => (string)$created['jenis_setoran'],
+                    'juz'            => (int)$created['juz'],
+                    'surah'          => (string)$created['surah'],
+                    'ayat_mulai'     => (int)$created['ayat_mulai'],
+                    'ayat_selesai'   => (int)$created['ayat_selesai'],
+                    'jumlah_baris'   => (int)$created['jumlah_baris'],
+                    'jumlah_halaman' => (float)$created['jumlah_halaman'],
+                    'nilai_predikat' => (string)$created['nilai_predikat'],
+                    'penyimak'       => (string)($created['penyimak'] ?? ''),
+                    'catatan'        => (string)($created['catatan'] ?? ''),
+                    'sumber'         => 'portal_guru',
+                ],
+                'summary' => $personal['summary'],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
+     * API Mobile: Hapus setoran hafalan milik sendiri
+     */
+    public static function deleteHafalanQuran(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php';
+
+        $id = (int)($_POST['id'] ?? 0);
+        $row = $id > 0 ? QuranPegawaiModel::findSetoranById($id) : null;
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Data setoran tidak ditemukan.']);
+            exit;
+        }
+        if ((int)$row['pegawai_id'] !== $pegawaiId) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Anda hanya dapat menghapus setoran milik sendiri.']);
+            exit;
+        }
+
+        QuranPegawaiModel::deleteSetoran($id);
+        $personal = QuranPegawaiModel::getMobilePersonalData($pegawaiId);
+        echo json_encode([
+            'success' => true,
+            'message' => 'Setoran hafalan dihapus.',
+            'summary' => $personal['summary'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
      * Pengajuan Izin Guru (Izin Tidak Masuk & Izin Keluar/Tidak Mengajar)
      */
     public static function izin(): void
