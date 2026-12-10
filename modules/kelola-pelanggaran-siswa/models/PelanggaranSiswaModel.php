@@ -715,7 +715,7 @@ class PelanggaranSiswaModel
         self::init();
         $row = self::db()->find("
             SELECT p.*,
-                   COALESCE(NULLIF(TRIM(p.guru_pencatat_nama), ''), pg.nama_lengkap, u.full_name, 'Guru / Admin') AS pencatat_label
+                   COALESCE(NULLIF(TRIM(p.guru_pencatat_nama), ''), pg.nama, u.full_name, 'Guru / Admin') AS pencatat_label
             FROM `pelanggaran_siswa` p
             LEFT JOIN `pegawai` pg ON pg.id = p.guru_pencatat_id
             LEFT JOIN `users` u ON u.id = p.guru_pencatat_id
@@ -795,7 +795,7 @@ class PelanggaranSiswaModel
 
         return self::db()->findAll("
             SELECT p.*,
-                   COALESCE(NULLIF(TRIM(p.guru_pencatat_nama), ''), pg.nama_lengkap, u.full_name, 'Guru / Admin') AS pencatat_label
+                   COALESCE(NULLIF(TRIM(p.guru_pencatat_nama), ''), pg.nama, u.full_name, 'Guru / Admin') AS pencatat_label
             FROM `pelanggaran_siswa` p
             LEFT JOIN `pegawai` pg ON pg.id = p.guru_pencatat_id
             LEFT JOIN `users` u ON u.id = p.guru_pencatat_id
