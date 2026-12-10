@@ -40,6 +40,7 @@ class BukuAngkatanSiswaController
         ob_start();
         include MODULES_PATH . '/kelola-buku-angkatan-siswa/views/index.php';
         $content = ob_get_clean();
+        $customSidebar = MODULES_PATH . '/kelola-buku-angkatan-siswa/views/sidebar.php';
         include TEMPLATES_PATH . '/layouts/app.php';
     }
 
@@ -73,6 +74,7 @@ class BukuAngkatanSiswaController
         ob_start();
         include MODULES_PATH . '/kelola-buku-angkatan-siswa/views/detail.php';
         $content = ob_get_clean();
+        $customSidebar = MODULES_PATH . '/kelola-buku-angkatan-siswa/views/sidebar.php';
         include TEMPLATES_PATH . '/layouts/app.php';
     }
 

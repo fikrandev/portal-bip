@@ -57,6 +57,7 @@ class PelanggaranSiswaController
         ob_start();
         include MODULES_PATH . '/kelola-pelanggaran-siswa/views/index.php';
         $content = ob_get_clean();
+        $customSidebar = MODULES_PATH . '/kelola-pelanggaran-siswa/views/sidebar.php';
         include TEMPLATES_PATH . '/layouts/app.php';
     }
 
