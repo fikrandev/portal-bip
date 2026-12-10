@@ -3678,6 +3678,165 @@ class PortalGuruController
     }
 
     /**
+     * Pencatatan Pelanggaran Siswa (Terhubung langsung ke Modul Kelola Pelanggaran Siswa)
+     */
+    public static function pelanggaranSiswa(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        require_once BASE_PATH . '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php';
+        PelanggaranSiswaModel::init();
+
+        $teacherUnit = PelanggaranSiswaModel::normalizeUnit($teacher['unit'] ?? ($teacher['unit_tugas'] ?? ''));
+        if (!in_array($teacherUnit, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+            $teacherUnit = '';
+        }
+
+        $classes = PelanggaranSiswaModel::getKelasOptions($teacherUnit);
+        if (empty($classes)) {
+            $classes = PelanggaranSiswaModel::getKelasOptions('');
+        }
+
+        $data = PelanggaranSiswaModel::getMobileFeed($teacherUnit ?: null, 80);
+
+        self::render('pelanggaran_siswa', [
+            'pageTitle'   => 'Catatan Pelanggaran Siswa',
+            'activeTab'   => 'pelanggaran',
+            'summary'     => $data['summary'],
+            'records'     => $data['records'],
+            'classes'     => $classes,
+            'teacherUnit' => $teacherUnit,
+            'myPegawaiId' => (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0)),
+        ]);
+    }
+
+    /**
+     * API Mobile: Live Search Siswa untuk Pencatatan Pelanggaran
+     */
+    public static function searchSiswaPelanggaran(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        require_once BASE_PATH . '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php';
+
+        $q     = trim((string)($_GET['q'] ?? ''));
+        $kelas = trim((string)($_GET['kelas'] ?? ''));
+        $unit  = trim((string)($_GET['unit'] ?? ''));
+        if ($unit === '') {
+            $tu = PelanggaranSiswaModel::normalizeUnit($teacher['unit'] ?? ($teacher['unit_tugas'] ?? ''));
+            if (in_array($tu, ['PAUD', 'SD', 'SMP', 'SMA'], true)) {
+                $unit = $tu;
+            }
+        }
+
+        try {
+            $items = PelanggaranSiswaModel::searchSiswa($q, $unit, $kelas, 35);
+            echo json_encode(['success' => true, 'items' => $items], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'items' => [], 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
+     * API Mobile: Simpan Catatan Pelanggaran Siswa langsung ke tabel `pelanggaran_siswa`
+     */
+    public static function submitPelanggaranSiswa(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['user_id'] ?? Auth::id() ?? 1));
+        $guruNama = trim((string)($teacher['name'] ?? Auth::name() ?? 'Guru'));
+        $teacherUnit = trim((string)($teacher['unit'] ?? ($teacher['unit_tugas'] ?? '')));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php';
+
+        try {
+            $payload = $_POST;
+            if (empty($payload['unit']) && $teacherUnit !== '') {
+                $payload['unit'] = $teacherUnit;
+            }
+            $fotoFile = $_FILES['foto_bukti'] ?? null;
+            $created = PelanggaranSiswaModel::create($payload, $pegawaiId, $guruNama, 'portal_guru', $fotoFile);
+            $tuNorm = PelanggaranSiswaModel::normalizeUnit($teacherUnit);
+            $feed = PelanggaranSiswaModel::getMobileFeed(in_array($tuNorm, ['PAUD', 'SD', 'SMP', 'SMA'], true) ? $tuNorm : null, 1);
+
+            echo json_encode([
+                'success' => true,
+                'message' => 'Pelanggaran siswa berhasil dicatat & langsung terhubung ke Modul Kelola Pelanggaran Siswa!',
+                'record'  => [
+                    'id'           => (int)$created['id'],
+                    'kode'         => (string)$created['kode_pelanggaran'],
+                    'studentName'  => (string)$created['nama_siswa'],
+                    'nisn'         => (string)($created['nisn'] ?: '-'),
+                    'class'        => (string)$created['kelas'],
+                    'unit'         => (string)($created['unit'] ?: ''),
+                    'date'         => PelanggaranSiswaModel::formatTanggalIndo($created['tanggal']),
+                    'time'         => substr((string)$created['waktu'], 0, 5) . ' WITA',
+                    'kategori'     => (string)$created['kategori'],
+                    'jenis'        => (string)$created['jenis_pelanggaran'],
+                    'poin'         => (int)$created['poin'],
+                    'lokasi'       => (string)($created['lokasi'] ?? ''),
+                    'kronologi'    => (string)($created['kronologi'] ?? ''),
+                    'tindakan'     => (string)$created['tindakan_pembinaan'],
+                    'status'       => (string)$created['status'],
+                    'fotoBukti'    => !empty($created['foto_bukti']) ? url($created['foto_bukti']) : '',
+                    'recordedBy'   => (string)($created['pencatat_label'] ?? $guruNama),
+                    'recordedById' => (int)($created['guru_pencatat_id'] ?? $pegawaiId),
+                    'sumber'       => 'portal_guru',
+                ],
+                'summary' => $feed['summary'],
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
+     * API Mobile: Hapus catatan pelanggaran milik sendiri (atau admin)
+     */
+    public static function deletePelanggaranSiswa(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['user_id'] ?? Auth::id() ?? 0));
+        $isAdmin = class_exists('Auth') && (Auth::isSuperAdmin() || (class_exists('RBAC') && RBAC::hasPermission('pelanggaran_siswa.delete')));
+        self::releaseSessionLock();
+
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php';
+
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'ID catatan tidak valid.']);
+            exit;
+        }
+        $row = PelanggaranSiswaModel::findById($id);
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode(['success' => false, 'message' => 'Catatan tidak ditemukan.']);
+            exit;
+        }
+        if (!$isAdmin && (int)$row['guru_pencatat_id'] !== $pegawaiId) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Anda hanya dapat menghapus catatan yang Anda buat sendiri.']);
+            exit;
+        }
+
+        PelanggaranSiswaModel::delete($id);
+        echo json_encode(['success' => true, 'message' => 'Catatan pelanggaran berhasil dihapus.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    /**
      * Pengajuan Izin Guru (Izin Tidak Masuk & Izin Keluar/Tidak Mengajar)
      */
     public static function izin(): void

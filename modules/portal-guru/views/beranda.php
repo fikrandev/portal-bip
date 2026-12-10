@@ -442,39 +442,50 @@ if ($hourNow < 11) {
             </a>
         </div>
         <?php else: ?>
-        <!-- Guru Pengajar (Terlambat Siswa, Izin Guru, Cuti Guru) -->
-        <div class="grid grid-cols-3 gap-2.5">
+        <!-- Guru Pengajar (Terlambat Siswa, Pelanggaran Siswa, Izin Guru, Cuti Guru) -->
+        <div class="grid grid-cols-2 gap-2.5">
             
             <!-- Item 1: Keterlambatan Siswa -->
-            <a href="<?= url('mobile/keterlambatan-siswa') ?>" class="bg-white rounded-3xl p-3 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
-                <div class="w-11 h-11 rounded-2xl bg-primary-50 text-primary-600 border border-primary-100/80 flex items-center justify-center text-lg font-bold shadow-2xs">
+            <a href="<?= url('mobile/keterlambatan-siswa') ?>" class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
+                <div class="w-11 h-11 rounded-2xl bg-rose-50 text-rose-600 border border-rose-100/80 flex items-center justify-center text-lg font-bold shadow-2xs">
                     ⏳
                 </div>
                 <div>
-                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Terlambat<br>Siswa</h4>
-                    <span class="text-[10px] font-semibold text-primary-600">Catat Jam</span>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Terlambat Siswa</h4>
+                    <span class="text-[10px] font-semibold text-rose-600">Catat Jam Datang</span>
                 </div>
             </a>
 
-            <!-- Item 2: Pengajuan Izin -->
-            <a href="<?= url('mobile/izin') ?>" class="bg-white rounded-3xl p-3 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
+            <!-- Item 2: Pelanggaran Siswa -->
+            <a href="<?= url('mobile/pelanggaran-siswa') ?>" class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-100 hover:border-amber-200 flex flex-col items-center text-center gap-2 press-bounce">
+                <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-100/80 flex items-center justify-center text-lg font-bold shadow-2xs">
+                    ⚠️
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Pelanggaran Siswa</h4>
+                    <span class="text-[10px] font-semibold text-amber-600">Catat Poin &amp; Pembinaan</span>
+                </div>
+            </a>
+
+            <!-- Item 3: Pengajuan Izin -->
+            <a href="<?= url('mobile/izin') ?>" class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
                 <div class="w-11 h-11 rounded-2xl bg-primary-50 text-primary-600 border border-primary-100/80 flex items-center justify-center text-lg font-bold shadow-2xs">
                     📄
                 </div>
                 <div>
-                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Pengajuan<br>Izin Guru</h4>
-                    <span class="text-[10px] font-semibold text-primary-600">Sakit / Dinas</span>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Pengajuan Izin Guru</h4>
+                    <span class="text-[10px] font-semibold text-primary-600">Sakit / Dinas Luar</span>
                 </div>
             </a>
 
-            <!-- Item 3: Pengajuan Cuti -->
-            <a href="<?= url('mobile/cuti') ?>" class="bg-white rounded-3xl p-3 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
+            <!-- Item 4: Pengajuan Cuti -->
+            <a href="<?= url('mobile/cuti') ?>" class="bg-white rounded-3xl p-3.5 shadow-sm border border-slate-100 hover:border-primary-200 flex flex-col items-center text-center gap-2 press-bounce">
                 <div class="w-11 h-11 rounded-2xl bg-primary-50 text-primary-600 border border-primary-100/80 flex items-center justify-center text-lg font-bold shadow-2xs">
                     🏖️
                 </div>
                 <div>
-                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Pengajuan<br>Cuti Guru</h4>
-                    <span class="text-[10px] font-semibold text-primary-600">Sisa 10 Hari</span>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Pengajuan Cuti Guru</h4>
+                    <span class="text-[10px] font-semibold text-primary-600">Cuti Tahunan / Khusus</span>
                 </div>
             </a>
 

@@ -242,6 +242,7 @@ spl_autoload_register(static function (string $class): void {
         'IbadahGuruController'      => '/modules/kelola-ibadah-guru/controllers/IbadahGuruController.php',
         'SpmbController'            => '/modules/kelola-spmb/controllers/SpmbController.php',
         'PelanggaranSiswaController'=> '/modules/kelola-pelanggaran-siswa/controllers/PelanggaranSiswaController.php',
+        'PelanggaranSiswaModel'     => '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php',
         'IzinGuruController'        => '/modules/kelola-izin-guru/controllers/IzinGuruController.php',
         'IzinPegawaiModel'          => '/modules/kelola-izin-guru/models/IzinPegawaiModel.php',
         'BukuAngkatanSiswaController'=> '/modules/kelola-buku-angkatan-siswa/controllers/BukuAngkatanSiswaController.php',
@@ -1050,7 +1051,14 @@ $router->post('/kelola-spmb/observasi-siswa/nilai/reset/{id}', [SpmbController::
 $router->get('/kelola-spmb/observasi-siswa/cetak/{id}', [SpmbController::class, 'observasiSiswaCetakSingle'], [Middleware::permissionRequired(['spmb.observasi_siswa.view', 'spmb.observasi_siswa.cetak', 'spmb.observasi_siswa.nilai'])]);
 $router->get('/kelola-spmb/observasi-siswa/cetak-semua', [SpmbController::class, 'observasiSiswaCetakAll'], [Middleware::permissionRequired(['spmb.observasi_siswa.view', 'spmb.observasi_siswa.cetak', 'spmb.observasi_siswa.nilai'])]);
 $router->get('/kelola-spmb/observasi-siswa/infografis-data', [SpmbController::class, 'observasiSiswaInfografisData'], [Middleware::permissionRequired(['spmb.observasi_siswa.view', 'spmb.observasi_siswa.cetak', 'spmb.observasi_siswa.nilai'])]);
-$router->get('/kelola-pelanggaran-siswa', [PelanggaranSiswaController::class, 'index'], [Middleware::permissionRequired('pelanggaran_siswa.view')]);
+// -- Kelola Pelanggaran Siswa (Group Kesiswaan — Terhubung Real-Time ke Portal Guru Mobile) --
+$router->get('/kelola-pelanggaran-siswa', [PelanggaranSiswaController::class, 'index'], [Middleware::permissionRequired(['pelanggaran_siswa.view', 'pelanggaran_siswa.create'])]);
+$router->post('/kelola-pelanggaran-siswa/store', [PelanggaranSiswaController::class, 'store'], [Middleware::permissionRequired('pelanggaran_siswa.create')]);
+$router->post('/kelola-pelanggaran-siswa/update', [PelanggaranSiswaController::class, 'update'], [Middleware::permissionRequired('pelanggaran_siswa.update')]);
+$router->post('/kelola-pelanggaran-siswa/delete', [PelanggaranSiswaController::class, 'delete'], [Middleware::permissionRequired('pelanggaran_siswa.delete')]);
+$router->get('/kelola-pelanggaran-siswa/api/search-siswa', [PelanggaranSiswaController::class, 'apiSearchSiswa'], [Middleware::permissionRequired(['pelanggaran_siswa.view', 'pelanggaran_siswa.create', 'pelanggaran_siswa.update'])]);
+$router->get('/kelola-pelanggaran-siswa/export', [PelanggaranSiswaController::class, 'export'], [Middleware::permissionRequired(['pelanggaran_siswa.export', 'pelanggaran_siswa.view'])]);
+$router->get('/kelola-pelanggaran-siswa/cetak', [PelanggaranSiswaController::class, 'cetak'], [Middleware::permissionRequired(['pelanggaran_siswa.export', 'pelanggaran_siswa.view'])]);
 
 // -- Kelola Izin Pegawai (Dashboard Harian, Izin Tidak Masuk & Keluar Kelas, Approval Berhierarki) --
 $router->get('/kelola-izin-guru', [IzinGuruController::class, 'index'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
@@ -1280,6 +1288,10 @@ $router->get('/mobile/keterlambatan-siswa', [PortalGuruController::class, 'keter
 $router->get('/mobile/keterlambatan-siswa/search-siswa', [PortalGuruController::class, 'searchSiswaKeterlambatan'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/keterlambatan-siswa/submit', [PortalGuruController::class, 'submitKeterlambatanSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/keterlambatan-siswa/delete', [PortalGuruController::class, 'deleteKeterlambatanSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/pelanggaran-siswa', [PortalGuruController::class, 'pelanggaranSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/pelanggaran-siswa/search-siswa', [PortalGuruController::class, 'searchSiswaPelanggaran'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/pelanggaran-siswa/submit', [PortalGuruController::class, 'submitPelanggaranSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/pelanggaran-siswa/delete', [PortalGuruController::class, 'deletePelanggaranSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/izin', [PortalGuruController::class, 'izin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/izin/submit', [PortalGuruController::class, 'submitIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/cuti', [PortalGuruController::class, 'cuti'], [[PortalGuruAuthController::class, 'authRequired']]);
