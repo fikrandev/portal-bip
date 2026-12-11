@@ -158,10 +158,15 @@ $noRek = trim((string)($p['no_rekening'] ?? ''));
             <!-- Upload Foto Profil -->
             <div class="flex flex-col sm:flex-row sm:items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
                 <div class="flex-1">
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Perbarui Foto Profil (Opsional)</label>
-                    <input type="file" name="foto" accept=".png,.jpg,.jpeg,.webp" onchange="previewProfilPhoto(this)"
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <label for="ps-foto-input" class="block text-xs font-bold text-slate-700">Perbarui Foto Profil (Bisa Crop &amp; Sesuaikan)</label>
+                        <button type="button" id="btn-recrop-profil" class="hidden px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer">
+                            ✂️ Sesuaikan / Crop Ulang
+                        </button>
+                    </div>
+                    <input type="file" id="ps-foto-input" name="foto" accept="image/png,image/jpeg,image/jpg,image/webp"
                            class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 cursor-pointer">
-                    <p class="text-[11px] text-slate-400 mt-1">Format JPG/PNG/WEBP, maksimal 4 MB.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Format JPG/PNG/WEBP. Setelah memilih foto, editor crop otomatis terbuka untuk mengatur posisi, zoom, putar, dan rasio.</p>
                 </div>
             </div>
 
@@ -522,5 +527,26 @@ function addPsSkillRow() {
         <button type="button" onclick="this.closest('.ps-skill-row').remove()" class="sm:col-span-1 px-2 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold cursor-pointer">✕</button>
     `;
     wrap.appendChild(row);
+}
+</script>
+
+<?php include __DIR__ . '/partials/photo_cropper_modal.php'; ?>
+
+<script>
+if (window.BipPhotoCropper) {
+    window.BipPhotoCropper.attach({
+        inputId: 'ps-foto-input',
+        recropBtnId: 'btn-recrop-profil',
+        defaultRatio: 1,
+        onCropped: function(dataUrl) {
+            const img = document.getElementById('ps-avatar-preview');
+            const fb = document.getElementById('ps-avatar-fallback');
+            if (img) {
+                img.src = dataUrl;
+                img.classList.remove('hidden');
+            }
+            if (fb) fb.classList.add('hidden');
+        }
+    });
 }
 </script>

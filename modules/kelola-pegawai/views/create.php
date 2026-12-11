@@ -26,7 +26,7 @@
         <?= CSRF::field() ?>
         
         <!-- Hidden Real File Input for Cropper -->
-        <input type="file" id="foto-input" name="foto" accept="image/png, image/jpeg, image/jpg" class="hidden">
+        <input type="file" id="foto-input" name="foto" accept="image/png, image/jpeg, image/jpg, image/webp" class="hidden">
 
         <!-- 1. Data Pribadi & Kontak -->
         <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 sm:p-8">
@@ -40,13 +40,16 @@
                 </div>
 
                 <!-- Foto Profile Trigger -->
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2.5">
                     <div class="w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center flex-shrink-0" id="foto-preview-container">
                         <svg class="w-6 h-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
                     </div>
                     <label for="foto-input" class="px-3 py-1.5 bg-primary-50 hover:bg-primary-100 text-primary-700 text-xs font-bold rounded-lg cursor-pointer transition-colors">
-                        Unggah Foto
+                        📷 Unggah Foto
                     </label>
+                    <button type="button" id="btn-recrop-create" class="hidden px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-lg cursor-pointer transition-colors">
+                        ✂️ Sesuaikan
+                    </button>
                 </div>
             </div>
 
@@ -588,27 +591,8 @@
     </form>
 </div>
 
-<!-- ================= CROPPER JS MODAL ================= -->
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" />
-<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
-
-<div id="cropper-modal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm">
-    <div class="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col">
-        <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-            <h3 class="font-bold text-slate-800 text-sm">Sesuaikan Posisi & Ukuran Foto</h3>
-            <button type="button" onclick="closeCropper()" class="text-slate-400 hover:text-slate-600 p-1">
-                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
-        <div class="p-6 bg-slate-100 flex justify-center items-center h-[380px]">
-            <img id="cropper-image" src="" class="max-h-full max-w-full">
-        </div>
-        <div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-white">
-            <button type="button" onclick="closeCropper()" class="px-5 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">Batal</button>
-            <button type="button" id="btn-save-cropper" class="px-5 py-2.5 text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors shadow-md">Terapkan Foto</button>
-        </div>
-    </div>
-</div>
+<!-- ================= INTERACTIVE PHOTO CROPPER MODAL ================= -->
+<?php include __DIR__ . '/partials/photo_cropper_modal.php'; ?>
 
 <script>
 // Logic Salin KTP ke Domisili
@@ -751,66 +735,18 @@ document.getElementById('btn-add-skill')?.addEventListener('click', function() {
     tbody.appendChild(tr);
 });
 
-// Photo Cropper
-let cropper = null;
-const fotoInput = document.getElementById('foto-input');
-const cropperModal = document.getElementById('cropper-modal');
-const cropperImage = document.getElementById('cropper-image');
-const previewContainer = document.getElementById('foto-preview-container');
-
-fotoInput?.addEventListener('change', function(e) {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-        const url = URL.createObjectURL(files[0]);
-        cropperImage.src = url;
-        cropperModal.classList.remove('hidden');
-
-        if (cropper) { cropper.destroy(); }
-        cropper = new Cropper(cropperImage, {
-            aspectRatio: 1,
-            viewMode: 2,
-            dragMode: 'move',
-            autoCropArea: 0.9,
-            restore: false,
-            guides: true,
-            center: true,
-            highlight: false,
-            cropBoxMovable: true,
-            cropBoxResizable: true,
-            toggleDragModeOnDblclick: false,
-        });
-    }
-});
-
-function closeCropper() {
-    cropperModal.classList.add('hidden');
-    if (cropper) {
-        cropper.destroy();
-        cropper = null;
-    }
-}
-
-document.getElementById('btn-save-cropper')?.addEventListener('click', function() {
-    if (!cropper) return;
-    
-    const canvas = cropper.getCroppedCanvas({
-        width: 400,
-        height: 400,
-        fillColor: '#fff',
-        imageSmoothingEnabled: true,
-        imageSmoothingQuality: 'high',
+// Interactive Photo Cropper
+if (window.BipPhotoCropper) {
+    window.BipPhotoCropper.attach({
+        inputId: 'foto-input',
+        recropBtnId: 'btn-recrop-create',
+        defaultRatio: 1,
+        onCropped: function(dataUrl) {
+            const previewContainer = document.getElementById('foto-preview-container');
+            if (previewContainer) {
+                previewContainer.innerHTML = `<img src="${dataUrl}" class="w-full h-full object-cover rounded-xl">`;
+            }
+        }
     });
-    
-    if (previewContainer) {
-        previewContainer.innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.9)}" class="w-full h-full object-cover rounded-xl">`;
-    }
-    
-    canvas.toBlob(function(blob) {
-        const file = new File([blob], 'pegawai_photo.jpg', { type: "image/jpeg", lastModified: new Date().getTime() });
-        const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(file);
-        fotoInput.files = dataTransfer.files;
-        closeCropper();
-    }, 'image/jpeg', 0.9);
-});
+}
 </script>

@@ -47,9 +47,12 @@ if (!empty($tglMasuk)) {
                                 </span>
                             <?php endif; ?>
                         </div>
-                        <label for="foto-input" class="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center cursor-pointer shadow-md transition-all text-xs" title="Ganti Foto" style="width: 28px; height: 28px;">
+                        <label for="foto-input" class="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-amber-500 hover:bg-amber-600 text-white flex items-center justify-center cursor-pointer shadow-md transition-all text-xs" title="Ganti &amp; Crop Foto" style="width: 28px; height: 28px;">
                             📷
                         </label>
+                        <button type="button" id="btn-recrop-edit" class="hidden absolute -top-2 -right-2 w-7 h-7 rounded-full bg-sky-500 hover:bg-sky-600 text-white flex items-center justify-center cursor-pointer shadow-md transition-all text-xs" title="Sesuaikan / Crop Ulang Foto" style="width: 26px; height: 26px;">
+                            ✂️
+                        </button>
                     </div>
 
                     <!-- Informasi Identitas Utama -->
@@ -133,7 +136,7 @@ if (!empty($tglMasuk)) {
         <input type="hidden" name="active_tab" id="active-tab-input" value="tab-pribadi">
         
         <!-- Real File Input -->
-        <input type="file" id="foto-input" name="foto" accept="image/png, image/jpeg, image/jpg" class="hidden">
+        <input type="file" id="foto-input" name="foto" accept="image/png, image/jpeg, image/jpg, image/webp" class="hidden">
 
         <!-- ================= TAB 1: DATA PRIBADI ================= -->
         <div id="tab-pribadi" class="tab-content">
@@ -1049,6 +1052,9 @@ if (!empty($tglMasuk)) {
     </form>
 </div>
 
+<!-- ================= INTERACTIVE PHOTO CROPPER MODAL ================= -->
+<?php include __DIR__ . '/partials/photo_cropper_modal.php'; ?>
+
 <!-- ================= JAVASCRIPT LOGIC ================= -->
 <script>
 // Tab Switcher Logic
@@ -1109,18 +1115,20 @@ document.getElementById('btn-copy-ktp')?.addEventListener('click', function() {
     setTimeout(() => { btn.innerHTML = originalText; }, 2000);
 });
 
-// Photo Preview
-const fotoInput = document.getElementById('foto-input');
-const bannerPreview = document.getElementById('foto-banner-preview');
-fotoInput?.addEventListener('change', function(e) {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-        const url = URL.createObjectURL(files[0]);
-        if (bannerPreview) {
-            bannerPreview.innerHTML = `<img src="${url}" class="w-full h-full object-cover">`;
+// Interactive Photo Cropper (Crop & Sesuaikan sebelum Upload)
+if (window.BipPhotoCropper) {
+    window.BipPhotoCropper.attach({
+        inputId: 'foto-input',
+        recropBtnId: 'btn-recrop-edit',
+        defaultRatio: 1,
+        onCropped: function(dataUrl) {
+            const bannerPreview = document.getElementById('foto-banner-preview');
+            if (bannerPreview) {
+                bannerPreview.innerHTML = `<img src="${dataUrl}" class="w-full h-full object-cover">`;
+            }
         }
-    }
-});
+    });
+}
 
 // Form Submit Handler with Loading State & Validation
 const formEditPegawai = document.getElementById('form-edit-pegawai');
