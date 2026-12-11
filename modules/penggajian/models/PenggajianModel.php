@@ -452,6 +452,7 @@ class PenggajianModel
                        TRIM(COALESCE(mu.nama, '')) AS unit_nama,
                        TRIM(COALESCE(pp.wali_kelas_nama, '')) AS wali_kelas_nama
                 FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
                 LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
                 LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 WHERE " . implode(' AND ', $where) . "
@@ -545,13 +546,19 @@ class PenggajianModel
         $where = ["p.is_active = 1"];
         $params = [];
 
-        $colPUnit   = "NULLIF(TRIM(CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
-        $colPenUnit = "NULLIF(TRIM(CONVERT(pen.unit_nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), '')";
-        $unitExpr   = "COALESCE({$colPenUnit}, {$colPUnit}, (_utf8mb4'Yayasan' COLLATE utf8mb4_unicode_ci))";
-        $paramExpr  = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+        $unitExpr  = "TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci)";
+        $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
 
-        if ($unitFilter !== null && $unitFilter !== '') {
-            $where[] = "LOWER({$unitExpr}) = LOWER({$paramExpr})";
+        if ($unitFilter !== null && trim($unitFilter) !== '') {
+            $where[] = "EXISTS (
+                SELECT 1
+                FROM `pegawai_penugasan` ppf
+                INNER JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id AND pgf.is_active = 1
+                INNER JOIN `master_unit_tugas` muf ON muf.id = ppf.unit_tugas_id
+                WHERE ppf.pegawai_id = p.id
+                  AND ppf.status = 'Aktif'
+                  AND LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr})
+            )";
             $params[] = trim($unitFilter);
         }
         if ($search !== null && trim($search) !== '') {
@@ -575,15 +582,17 @@ class PenggajianModel
                    COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
                    {$unitExpr} AS unit_tugas_efektif
             FROM `pegawai` p
-            LEFT JOIN (
+            INNER JOIN (
                 SELECT pp.pegawai_id,
                        GROUP_CONCAT(DISTINCT mj.nama ORDER BY pp.id ASC SEPARATOR ', ') AS jabatan_all,
                        MAX(mj.kategori) AS jabatan_kategori,
-                       MAX(mu.nama) AS unit_nama
+                       GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all
                 FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
-                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
                 GROUP BY pp.pegawai_id
             ) pen ON pen.pegawai_id = p.id
             WHERE " . implode(' AND ', $where) . "
@@ -740,13 +749,44 @@ class PenggajianModel
 
     public static function getUnitsList(): array
     {
-        $rows = self::db()->findAll("
-            SELECT DISTINCT COALESCE(NULLIF(TRIM(unit_tugas), ''), 'Yayasan') AS unit_nama
-            FROM `pegawai`
-            WHERE is_active = 1
-            ORDER BY unit_nama ASC
-        ");
-        $units = array_values(array_filter(array_map(fn($r) => trim((string)$r['unit_nama']), $rows)));
+        $units = [];
+        $seen = [];
+        try {
+            $rows = self::db()->findAll("
+                SELECT DISTINCT TRIM(mu.nama) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                ORDER BY mu.id ASC, unit_nama ASC
+            ");
+            foreach ($rows as $r) {
+                $u = trim((string)($r['unit_nama'] ?? ''));
+                if ($u !== '' && !isset($seen[strtolower($u)])) {
+                    $seen[strtolower($u)] = true;
+                    $units[] = $u;
+                }
+            }
+        } catch (Throwable $e) {}
+
+        try {
+            $masterRows = self::db()->findAll("
+                SELECT TRIM(nama) AS unit_nama
+                FROM `master_unit_tugas`
+                WHERE nama IS NOT NULL AND TRIM(nama) != ''
+                ORDER BY id ASC, nama ASC
+            ");
+            foreach ($masterRows as $r) {
+                $u = trim((string)($r['unit_nama'] ?? ''));
+                if ($u !== '' && !isset($seen[strtolower($u)])) {
+                    $seen[strtolower($u)] = true;
+                    $units[] = $u;
+                }
+            }
+        } catch (Throwable $e) {}
+
         if (empty($units)) {
             $units = ['Yayasan', 'PAUD', 'SD', 'SMP', 'SMA'];
         }
@@ -1068,17 +1108,19 @@ class PenggajianModel
             SELECT p.id, p.nama, p.gelar, p.niy, p.jabatan, p.jenis_pegawai,
                    COALESCE(NULLIF(TRIM(pen.jabatan_all), ''), NULLIF(TRIM(p.jabatan), ''), '') AS jabatan_efektif,
                    COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
-                   COALESCE(NULLIF(TRIM(pen.unit_nama), ''), NULLIF(TRIM(p.unit_tugas), ''), 'Yayasan') AS unit_tugas_efektif
+                   COALESCE(NULLIF(TRIM(pen.unit_all), ''), 'Belum Ditugaskan') AS unit_tugas_efektif
             FROM `pegawai` p
             LEFT JOIN (
                 SELECT pp.pegawai_id,
                        GROUP_CONCAT(DISTINCT mj.nama ORDER BY pp.id ASC SEPARATOR ', ') AS jabatan_all,
                        MAX(mj.kategori) AS jabatan_kategori,
-                       MAX(mu.nama) AS unit_nama
+                       GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all
                 FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
-                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                 WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
                 GROUP BY pp.pegawai_id
             ) pen ON pen.pegawai_id = p.id
             WHERE p.id = ? LIMIT 1
@@ -1276,7 +1318,7 @@ class PenggajianModel
                 'jabatan'              => $jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'),
                 'jabatan_list'         => $jabList,
                 'jenis_pegawai'        => self::normalizeJenisPegawaiLabel($peg, $kat),
-                'unit_tugas'           => $peg['unit_tugas_efektif'] ?: 'Yayasan',
+                'unit_tugas'           => $peg['unit_tugas_efektif'] ?: 'Belum Ditugaskan',
                 'kategori'             => $kat,
                 'has_custom'           => $hasCustom,
                 'has_rule_match'       => $hasRuleMatch,
@@ -1656,6 +1698,7 @@ class PenggajianModel
         $countTotal = 0;
         $countGuru = 0;
         $countStaff = 0;
+        $pulledPegawaiIds = [];
 
         foreach ($pegList as $peg) {
             $pid = (int)$peg['id'];
@@ -1663,6 +1706,7 @@ class PenggajianModel
             if ($katFilter !== 'semua' && $kat !== $katFilter) {
                 continue;
             }
+            $pulledPegawaiIds[] = $pid;
 
             $ab = $absenByPegawai[$pid] ?? [];
             $namaPlainKey = strtolower(trim((string)($peg['nama'] ?? '')));
@@ -1709,7 +1753,7 @@ class PenggajianModel
                 $namaFull,
                 $peg['niy'] ?: null,
                 $jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'),
-                $peg['unit_tugas_efektif'] ?: 'Yayasan',
+                $peg['unit_tugas_efektif'] ?: 'Belum Ditugaskan',
                 $kat,
                 $stats['hari_kerja'],
                 $stats['hadir'],
@@ -1741,6 +1785,20 @@ class PenggajianModel
             else $countStaff++;
         }
 
+        // Bersihkan baris draft (belum dibayar) untuk pegawai yang tidak lagi memiliki penugasan aktif sesuai filter grup
+        if (!empty($pulledPegawaiIds)) {
+            $phKeep = implode(',', array_fill(0, count($pulledPegawaiIds), '?'));
+            self::db()->query(
+                "DELETE FROM `penggajian_detail` WHERE grup_id = ? AND status_bayar = 'belum' AND pegawai_id NOT IN ({$phKeep})",
+                array_merge([$grupId], $pulledPegawaiIds)
+            );
+        } else {
+            self::db()->query(
+                "DELETE FROM `penggajian_detail` WHERE grup_id = ? AND status_bayar = 'belum'",
+                [$grupId]
+            );
+        }
+
         self::db()->query("UPDATE `penggajian_grup` SET last_pulled_at = NOW(), updated_at = NOW() WHERE id = ?", [$grupId]);
 
         return [
@@ -1768,19 +1826,21 @@ class PenggajianModel
 
         $upd = self::db()->getConnection()->prepare("
             UPDATE `penggajian_detail`
-            SET jabatan = ?, rincian_json = ?, total_pendapatan = ?, total_potongan = ?, gaji_bersih = ?, updated_at = NOW()
+            SET jabatan = ?, unit_tugas = ?, rincian_json = ?, total_pendapatan = ?, total_potongan = ?, gaji_bersih = ?, updated_at = NOW()
             WHERE id = ?
         ");
 
         $updated = 0;
         foreach ($rows as $r) {
             $pid = (int)$r['pegawai_id'];
-            $peg = $pegMap[$pid] ?? ['id' => $pid, 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System'];
+            $peg = $pegMap[$pid] ?? ['id' => $pid, 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System', 'unit_tugas_efektif' => 'Belum Ditugaskan'];
             $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain']);
             $jabList = self::extractPegawaiJabatanList($peg);
             $jabDisp = !empty($jabList) ? implode(', ', $jabList) : ($r['jabatan'] ?: ($r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System'));
+            $unitDisp = trim((string)($peg['unit_tugas_efektif'] ?? '')) ?: 'Belum Ditugaskan';
             $upd->execute([
                 $jabDisp,
+                $unitDisp,
                 json_encode($calc['rincian'], JSON_UNESCAPED_UNICODE),
                 $calc['total_pendapatan'],
                 $calc['total_potongan'],
@@ -1797,41 +1857,74 @@ class PenggajianModel
         self::init();
         $where = ["d.grup_id = ?"];
         $params = [$grupId];
+        $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+
+        // Hanya tampilkan pegawai yang sudah memiliki penugasan aktif (kecuali baris yang sudah terlanjur dibayar)
+        $where[] = "(pen.unit_all IS NOT NULL OR d.status_bayar = 'sudah')";
 
         if (!empty($filters['kategori']) && in_array($filters['kategori'], ['guru', 'staff'], true)) {
             $where[] = "d.kategori_pegawai = ?";
             $params[] = $filters['kategori'];
         }
         if (!empty($filters['unit_nama'])) {
-            $where[] = "LOWER(CONVERT(d.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci) = LOWER(CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci)";
+            $where[] = "EXISTS (
+                SELECT 1
+                FROM `pegawai_penugasan` ppf
+                INNER JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id AND pgf.is_active = 1
+                INNER JOIN `master_unit_tugas` muf ON muf.id = ppf.unit_tugas_id
+                WHERE ppf.pegawai_id = d.pegawai_id
+                  AND ppf.status = 'Aktif'
+                  AND LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr})
+            )";
             $params[] = trim((string)$filters['unit_nama']);
         }
         if (!empty($filters['search'])) {
             $like = '%' . trim((string)$filters['search']) . '%';
-            $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
             $where[] = "(
                 CONVERT(d.nama_pegawai USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
                 OR CONVERT(d.niy USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
                 OR CONVERT(d.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
-                OR CONVERT(d.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR COALESCE(NULLIF(TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), (_utf8mb4'Belum Ditugaskan' COLLATE utf8mb4_unicode_ci)) LIKE {$paramExpr}
             )";
             array_push($params, $like, $like, $like, $like);
         }
 
+        $penJoin = "
+            LEFT JOIN (
+                SELECT pp.pegawai_id,
+                       GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = d.pegawai_id
+        ";
+        $unitLiveExpr = "COALESCE(NULLIF(TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), (_utf8mb4'Belum Ditugaskan' COLLATE utf8mb4_unicode_ci))";
+
         try {
             $rows = self::db()->findAll("
-                SELECT d.*, p.no_rekening, COALESCE(NULLIF(TRIM(p.nama_bank), ''), 'BSI (Bank Syariah Indonesia)') AS nama_bank
+                SELECT d.*,
+                       {$unitLiveExpr} AS unit_tugas,
+                       p.no_rekening,
+                       COALESCE(NULLIF(TRIM(p.nama_bank), ''), 'BSI (Bank Syariah Indonesia)') AS nama_bank
                 FROM `penggajian_detail` d
+                {$penJoin}
                 LEFT JOIN `pegawai` p ON p.id = d.pegawai_id
                 WHERE " . implode(' AND ', $where) . "
-                ORDER BY d.kategori_pegawai ASC, d.unit_tugas ASC, d.nama_pegawai ASC
+                ORDER BY d.kategori_pegawai ASC, {$unitLiveExpr} ASC, d.nama_pegawai ASC
             ", $params);
         } catch (Throwable $e) {
             $rows = self::db()->findAll("
-                SELECT d.*, NULL AS no_rekening, 'BSI (Bank Syariah Indonesia)' AS nama_bank
+                SELECT d.*,
+                       {$unitLiveExpr} AS unit_tugas,
+                       NULL AS no_rekening,
+                       'BSI (Bank Syariah Indonesia)' AS nama_bank
                 FROM `penggajian_detail` d
+                {$penJoin}
                 WHERE " . implode(' AND ', $where) . "
-                ORDER BY d.kategori_pegawai ASC, d.unit_tugas ASC, d.nama_pegawai ASC
+                ORDER BY d.kategori_pegawai ASC, {$unitLiveExpr} ASC, d.nama_pegawai ASC
             ", $params);
         }
 
@@ -2065,9 +2158,9 @@ class PenggajianModel
         $byUnit = [];
         $byKat = ['guru' => ['count' => 0, 'total' => 0.0], 'staff' => ['count' => 0, 'total' => 0.0]];
         if ($latestGrup) {
-            $rows = self::db()->findAll("SELECT unit_tugas, kategori_pegawai, gaji_bersih FROM `penggajian_detail` WHERE grup_id = ?", [(int)$latestGrup['id']]);
+            $rows = self::getDetailListForGrup((int)$latestGrup['id']);
             foreach ($rows as $r) {
-                $u = $r['unit_tugas'] ?: 'Yayasan';
+                $u = $r['unit_tugas'] ?: 'Belum Ditugaskan';
                 $k = $r['kategori_pegawai'] === 'guru' ? 'guru' : 'staff';
                 if (!isset($byUnit[$u])) $byUnit[$u] = ['unit' => $u, 'count' => 0, 'total' => 0.0];
                 $byUnit[$u]['count']++;

@@ -1448,7 +1448,7 @@ function openPegawaiKomponenModal(pegId) {
             const p = res.pegawai || {};
             const jabs = Array.isArray(res.jabatan_list) ? res.jabatan_list : [];
             document.getElementById('mpk_title').textContent = 'Referensi Gaji: ' + (p.nama || '');
-            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Yayasan'} • Jenis: ${(res.jenis_pegawai || (res.kategori === 'guru' ? 'Guru' : 'Support System')).toUpperCase()}`;
+            document.getElementById('mpk_sub').textContent = `${p.unit_tugas_efektif || 'Belum Ditugaskan'} • Jenis: ${(res.jenis_pegawai || (res.kategori === 'guru' ? 'Guru' : 'Support System')).toUpperCase()}`;
 
             const badgeBox = document.getElementById('mpk_jabatan_badges');
             if (badgeBox) {
