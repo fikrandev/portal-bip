@@ -14,6 +14,15 @@ $bendahara = is_array($bendaharaYayasan ?? null) ? $bendaharaYayasan : [];
 $bendaharaNama = trim((string)($bendahara['nama'] ?? ''));
 $bendaharaNiy  = trim((string)($bendahara['niy'] ?? ''));
 $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayasan';
+
+$riwayatJabatan = is_array($detail['riwayat_jabatan'] ?? null) ? $detail['riwayat_jabatan'] : [];
+$hasMidChange   = !empty($detail['has_mid_change']);
+$showJabHistory = !empty($riwayatJabatan) && ($hasMidChange || count($riwayatJabatan) > 1);
+$fmtDateIndo = static function (?string $d): string {
+    if (!$d) return '-';
+    $ts = strtotime($d);
+    return $ts ? date('d/m/Y', $ts) : $d;
+};
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -40,6 +49,16 @@ $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayas
         .meta-row { display: flex; gap: 6px; }
         .meta-row .lbl { width: 115px; color: #64748b; }
         .meta-row .val { font-weight: 700; }
+        .jab-box { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+        .jab-box-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; color: #92400e; margin-bottom: 6px; }
+        table.jab-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+        table.jab-tbl th { text-align: left; font-size: 10px; text-transform: uppercase; color: #92400e; border-bottom: 1px solid #fde68a; padding: 4px 5px; }
+        table.jab-tbl td { padding: 5px; border-bottom: 1px solid #fef3c7; color: #451a03; }
+        table.jab-tbl tr:last-child td { border-bottom: 0; }
+        .jab-pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 800; }
+        .jab-pill-old { background: #fee2e2; color: #991b1b; }
+        .jab-pill-new { background: #d1fae5; color: #065f46; }
+        .item-sub { font-size: 10.5px; color: #64748b; margin-top: 2px; font-weight: 500; }
         .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 16px; }
         table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
         table.tbl th { text-align: left; font-size: 11px; text-transform: uppercase; color: #475569; border-bottom: 2px solid #cbd5e1; padding: 6px 4px; }
@@ -60,6 +79,7 @@ $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayas
             .toolbar { display: none !important; }
             .sheet { box-shadow: none; border-radius: 0; padding: 10mm 12mm; max-width: 100%; min-height: 140mm; }
             .meta { background: rgba(248, 250, 252, 0.72); }
+            .jab-box { background: rgba(255, 251, 235, 0.85); }
             .net-box { background: rgba(236, 253, 245, 0.82); margin-bottom: 24px; }
             .sign { display: flex !important; }
             .print-watermark {
@@ -122,6 +142,53 @@ $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayas
         <div class="meta-row"><span class="lbl">Nama Bank</span><span class="val">: <?= e(!empty($detail['nama_bank']) ? $detail['nama_bank'] : 'BSI (Bank Syariah Indonesia)') ?></span></div>
     </div>
 
+    <?php if ($showJabHistory): ?>
+    <div class="jab-box">
+        <div class="jab-box-title">
+            <?= $hasMidChange ? 'Riwayat Perubahan Jabatan dalam Periode (Prorata Penugasan Pegawai)' : 'Rincian Jabatan Melekat dalam Periode (Penugasan Pegawai)' ?>
+        </div>
+        <table class="jab-tbl">
+            <thead>
+                <tr>
+                    <th>Jabatan</th>
+                    <th>Unit</th>
+                    <th>Periode Efektif</th>
+                    <th>TMT / Tgl Selesai SK</th>
+                    <th style="text-align:right;">Proporsi Hari</th>
+                    <th style="text-align:center;">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($riwayatJabatan as $sg):
+                    $isOld = in_array(strtolower((string)($sg['status'] ?? '')), ['selesai', 'berakhir', 'nonaktif', 'pindah'], true);
+                    $pctHari = !empty($sg['total_hari']) ? round(((int)$sg['hari'] / (int)$sg['total_hari']) * 100, 1) : 100.0;
+                    $tmtStr = !empty($sg['tmt_mulai']) ? $fmtDateIndo($sg['tmt_mulai']) : '-';
+                    $tstStr = !empty($sg['tst_selesai']) ? $fmtDateIndo($sg['tst_selesai']) : 'Sekarang';
+                ?>
+                <tr>
+                    <td><strong><?= e($sg['jabatan'] ?? '-') ?></strong></td>
+                    <td><?= e($sg['unit'] ?: ($detail['unit_tugas'] ?: '-')) ?></td>
+                    <td style="font-family:monospace;white-space:nowrap;">
+                        <?= e($fmtDateIndo($sg['eff_start'] ?? null)) ?> s/d <?= e($fmtDateIndo($sg['eff_end'] ?? null)) ?>
+                    </td>
+                    <td style="font-size:10.5px;white-space:nowrap;">
+                        Mulai: <strong><?= e($tmtStr) ?></strong> &bull; Selesai: <strong><?= e($tstStr) ?></strong>
+                    </td>
+                    <td style="text-align:right;font-family:monospace;white-space:nowrap;">
+                        <strong><?= (int)($sg['hari'] ?? 0) ?>/<?= (int)($sg['total_hari'] ?? 0) ?> hr</strong> (<?= number_format($pctHari, 1, ',', '.') ?>%)
+                    </td>
+                    <td style="text-align:center;">
+                        <span class="jab-pill <?= $isOld ? 'jab-pill-old' : 'jab-pill-new' ?>">
+                            <?= e($sg['status'] ?? 'Aktif') ?>
+                        </span>
+                    </td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+
     <div class="cols">
         <div>
             <table class="tbl">
@@ -132,12 +199,22 @@ $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayas
                 <?php else: foreach ($pendapatan as $it): ?>
                     <?php
                         $isPctItem = (($it['basis_hitung'] ?? '') === 'persen_jurnal_staff');
-                        $qtyDisp = $isPctItem
-                            ? (rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%')
-                            : number_format((float)$it['qty'], 0, ',', '.');
+                        $isProItem = !empty($it['is_prorata']) && (int)($it['total_hari'] ?? 0) > 0;
+                        if ($isProItem) {
+                            $qtyDisp = number_format((float)$it['qty'], 0, ',', '.') . '/' . (int)$it['total_hari'] . ' hr';
+                        } elseif ($isPctItem) {
+                            $qtyDisp = rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%';
+                        } else {
+                            $qtyDisp = number_format((float)$it['qty'], 0, ',', '.');
+                        }
                     ?>
                     <tr>
-                        <td><strong><?= e($it['nama']) ?></strong></td>
+                        <td>
+                            <strong><?= e($it['nama']) ?></strong>
+                            <?php if (!empty($it['periode_jabatan'])): ?>
+                                <div class="item-sub">Periode: <?= e($it['periode_jabatan']) ?><?= $isProItem ? ' (Prorata)' : '' ?></div>
+                            <?php endif; ?>
+                        </td>
                         <td class="num"><?= $qtyDisp ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
                         <td class="num">Rp <?= number_format((float)$it['subtotal'], 0, ',', '.') ?></td>
                     </tr>
@@ -165,12 +242,22 @@ $bendaharaJab  = trim((string)($bendahara['jabatan'] ?? '')) ?: 'Bendahara Yayas
                 <?php else: foreach ($potongan as $it): ?>
                     <?php
                         $isPctItem = (($it['basis_hitung'] ?? '') === 'persen_jurnal_staff');
-                        $qtyDisp = $isPctItem
-                            ? (rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%')
-                            : number_format((float)$it['qty'], 0, ',', '.');
+                        $isProItem = !empty($it['is_prorata']) && (int)($it['total_hari'] ?? 0) > 0;
+                        if ($isProItem) {
+                            $qtyDisp = number_format((float)$it['qty'], 0, ',', '.') . '/' . (int)$it['total_hari'] . ' hr';
+                        } elseif ($isPctItem) {
+                            $qtyDisp = rtrim(rtrim(number_format((float)$it['qty'], 1, ',', '.'), '0'), ',') . '%';
+                        } else {
+                            $qtyDisp = number_format((float)$it['qty'], 0, ',', '.');
+                        }
                     ?>
                     <tr>
-                        <td><strong><?= e($it['nama']) ?></strong></td>
+                        <td>
+                            <strong><?= e($it['nama']) ?></strong>
+                            <?php if (!empty($it['periode_jabatan'])): ?>
+                                <div class="item-sub">Periode: <?= e($it['periode_jabatan']) ?><?= $isProItem ? ' (Prorata)' : '' ?></div>
+                            <?php endif; ?>
+                        </td>
                         <td class="num"><?= $qtyDisp ?> x <?= number_format((float)$it['tarif'], 0, ',', '.') ?></td>
                         <td class="num">Rp <?= number_format((float)$it['subtotal'], 0, ',', '.') ?></td>
                     </tr>

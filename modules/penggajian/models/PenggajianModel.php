@@ -176,6 +176,10 @@ class PenggajianModel
             if (empty($chkPersen)) {
                 $pdo->exec("ALTER TABLE `penggajian_detail` ADD COLUMN `jurnal_staff_persen` DECIMAL(5,1) NOT NULL DEFAULT 0.0 AFTER `jurnal_staff_selesai`");
             }
+            $chkRiwJab = $pdo->query("SHOW COLUMNS FROM `penggajian_detail` LIKE 'riwayat_jabatan_json'")->fetchAll();
+            if (empty($chkRiwJab)) {
+                $pdo->exec("ALTER TABLE `penggajian_detail` ADD COLUMN `riwayat_jabatan_json` LONGTEXT DEFAULT NULL AFTER `rincian_json`");
+            }
             $colBasis = $pdo->query("SHOW COLUMNS FROM `penggajian_jenis` LIKE 'basis_hitung'")->fetch(PDO::FETCH_ASSOC);
             if ($colBasis && (stripos((string)($colBasis['Type'] ?? ''), 'per_pic_guru') === false || stripos((string)($colBasis['Type'] ?? ''), 'persen_jurnal_staff') === false)) {
                 $pdo->exec("ALTER TABLE `penggajian_jenis` MODIFY COLUMN `basis_hitung` ENUM('tetap','per_hadir','per_hadir_tepat','per_terlambat','per_alpa','per_jp_guru','per_sesi_guru','per_pic_guru','per_sesi_staff','persen_jurnal_staff') NOT NULL DEFAULT 'tetap'");
@@ -502,6 +506,363 @@ class PenggajianModel
             unset($map[$pid]['seen']);
         }
         return $map;
+    }
+
+    private static function cleanIsoDate(mixed $val): ?string
+    {
+        $s = trim((string)($val ?? ''));
+        if ($s === '' || $s === '0000-00-00' || str_starts_with($s, '0000-00-00')) {
+            return null;
+        }
+        $ts = strtotime($s);
+        return $ts ? date('Y-m-d', $ts) : null;
+    }
+
+    /**
+     * Ambil seluruh riwayat penugasan jabatan pegawai yang beririsan dengan rentang periode gaji ($startDate s/d $endDate).
+     * Mendeteksi otomatis perubahan jabatan di tengah periode (jabatan lama selesai pada tst_selesai, jabatan baru mulai pada tmt_mulai,
+     * maupun penambahan/berakhirnya amanah tambahan di tengah bulan) lengkap dengan proporsi hari (prorata).
+     *
+     * @return array<int, array{has_mid_change: bool, total_hari: int, segments: array<int, array>, jabatan_ringkas: string, unit_ringkas: string}>
+     */
+    public static function getPegawaiPeriodPenugasanMap(string $startDate, string $endDate, ?array $pegawaiIds = null): array
+    {
+        $startClean = self::cleanIsoDate($startDate) ?? date('Y-m-01');
+        $endClean   = self::cleanIsoDate($endDate) ?? date('Y-m-t');
+        if ($startClean > $endClean) {
+            [$startClean, $endClean] = [$endClean, $startClean];
+        }
+        $totalDays = max(1, (int)round((strtotime($endClean) - strtotime($startClean)) / 86400) + 1);
+
+        $where = ["LOWER(COALESCE(pp.status, '')) NOT IN ('batal', 'dibatalkan', 'cancel')"];
+        $params = [];
+        if ($pegawaiIds !== null) {
+            $cleanIds = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+            if (empty($cleanIds)) {
+                return [];
+            }
+            $ph = implode(',', array_fill(0, count($cleanIds), '?'));
+            $where[] = "pp.pegawai_id IN ({$ph})";
+            $params = $cleanIds;
+        }
+
+        try {
+            $rows = self::db()->findAll("
+                SELECT pp.id AS penugasan_id,
+                       pp.pegawai_id,
+                       pp.status AS penugasan_status,
+                       pp.tmt_mulai,
+                       pp.tst_selesai,
+                       TRIM(COALESCE(pp.wali_kelas_nama, '')) AS wali_kelas_nama,
+                       pg.is_active AS grup_is_active,
+                       pg.nama_grup AS penugasan_grup_nama,
+                       pg.tmt_mulai AS grup_tmt_mulai,
+                       pg.tst_selesai AS grup_tst_selesai,
+                       TRIM(COALESCE(mj.nama, '')) AS jabatan_nama,
+                       LOWER(TRIM(COALESCE(mj.kategori, ''))) AS jabatan_kategori,
+                       TRIM(COALESCE(mu.nama, '')) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `penugasan_grup` pg ON pg.id = pp.grup_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY pp.pegawai_id ASC, COALESCE(pp.tmt_mulai, pg.tmt_mulai, '1970-01-01') ASC, pp.id ASC
+            ", $params);
+        } catch (Throwable $e) {
+            return [];
+        }
+
+        $grouped = [];
+        foreach ($rows as $r) {
+            $pid = (int)$r['pegawai_id'];
+            if ($pid <= 0) {
+                continue;
+            }
+            $stRaw = trim((string)($r['penugasan_status'] ?? 'Aktif'));
+            $isAktifRow = (strcasecmp($stRaw, 'Aktif') === 0) && ((int)($r['grup_is_active'] ?? 0) === 1);
+
+            $rawStart = self::cleanIsoDate($r['tmt_mulai'] ?? null) ?? self::cleanIsoDate($r['grup_tmt_mulai'] ?? null);
+            $rawEnd   = self::cleanIsoDate($r['tst_selesai'] ?? null);
+
+            if ($rawEnd === null && !$isAktifRow) {
+                $rawEnd = self::cleanIsoDate($r['grup_tst_selesai'] ?? null);
+                if ($rawEnd === null) {
+                    continue;
+                }
+            }
+
+            if ($rawStart !== null && $rawStart > $endClean) {
+                continue;
+            }
+            if ($rawEnd !== null && $rawEnd < $startClean) {
+                continue;
+            }
+
+            $effStart = ($rawStart !== null && $rawStart > $startClean) ? $rawStart : $startClean;
+            $effEnd   = ($rawEnd !== null && $rawEnd < $endClean) ? $rawEnd : $endClean;
+            if ($effStart > $effEnd) {
+                continue;
+            }
+
+            $segDays = max(1, (int)round((strtotime($effEnd) - strtotime($effStart)) / 86400) + 1);
+            $isProrata = ($segDays < $totalDays);
+
+            $jabsOnRow = [];
+            $jabNama = trim((string)($r['jabatan_nama'] ?? ''));
+            if ($jabNama !== '') {
+                $jabsOnRow[] = $jabNama;
+            }
+            $waliKelas = trim((string)($r['wali_kelas_nama'] ?? ''));
+            if ($waliKelas !== '' && strcasecmp($jabNama, 'Wali Kelas') !== 0) {
+                $jabsOnRow[] = 'Wali Kelas';
+            }
+            if (empty($jabsOnRow)) {
+                continue;
+            }
+
+            $uNama = trim((string)($r['unit_nama'] ?? ''));
+            $statusLabel = ($rawEnd !== null && $rawEnd <= $endClean && !$isAktifRow)
+                ? ($stRaw !== '' ? $stRaw : 'Selesai')
+                : (($rawEnd !== null && $rawEnd < $endClean) ? 'Berakhir' : ($isAktifRow ? 'Aktif' : $stRaw));
+
+            foreach ($jabsOnRow as $jName) {
+                $dedupKey = strtolower($jName) . '|' . $effStart . '|' . $effEnd;
+                if (isset($grouped[$pid]['seen'][$dedupKey])) {
+                    continue;
+                }
+                $grouped[$pid]['seen'][$dedupKey] = true;
+                $grouped[$pid]['segments'][] = [
+                    'penugasan_id' => (int)$r['penugasan_id'],
+                    'jabatan'      => $jName,
+                    'unit'         => $uNama,
+                    'kategori'     => trim((string)($r['jabatan_kategori'] ?? '')),
+                    'status'       => $statusLabel,
+                    'tmt_mulai'    => $rawStart,
+                    'tst_selesai'  => $rawEnd,
+                    'eff_start'    => $effStart,
+                    'eff_end'      => $effEnd,
+                    'hari'         => $segDays,
+                    'total_hari'   => $totalDays,
+                    'rasio'        => round($segDays / $totalDays, 6),
+                    'is_prorata'   => $isProrata,
+                ];
+            }
+        }
+
+        $result = [];
+        foreach ($grouped as $pid => $info) {
+            $segs = $info['segments'] ?? [];
+            usort($segs, static function (array $a, array $b): int {
+                $c1 = strcmp($a['eff_start'], $b['eff_start']);
+                if ($c1 !== 0) return $c1;
+                $c2 = strcmp($a['eff_end'], $b['eff_end']);
+                if ($c2 !== 0) return $c2;
+                return strcasecmp($a['jabatan'], $b['jabatan']);
+            });
+
+            $hasMidChange = false;
+            $unitSeen = [];
+            $unitsArr = [];
+            foreach ($segs as $sg) {
+                if (!empty($sg['is_prorata'])) {
+                    $hasMidChange = true;
+                }
+                if ($sg['unit'] !== '' && !isset($unitSeen[strtolower($sg['unit'])])) {
+                    $unitSeen[strtolower($sg['unit'])] = true;
+                    $unitsArr[] = $sg['unit'];
+                }
+            }
+
+            if ($hasMidChange) {
+                $parts = [];
+                foreach ($segs as $sg) {
+                    $d1 = date('d/m', strtotime($sg['eff_start']));
+                    $d2 = date('d/m', strtotime($sg['eff_end']));
+                    $parts[] = $sg['is_prorata']
+                        ? ($sg['jabatan'] . " ({$d1}–{$d2})")
+                        : $sg['jabatan'];
+                }
+                $jabRingkas = implode(' → ', $parts);
+            } else {
+                $jSeen = [];
+                $jArr = [];
+                foreach ($segs as $sg) {
+                    $k = strtolower($sg['jabatan']);
+                    if (!isset($jSeen[$k])) {
+                        $jSeen[$k] = true;
+                        $jArr[] = $sg['jabatan'];
+                    }
+                }
+                $jabRingkas = implode(', ', $jArr);
+            }
+
+            $result[$pid] = [
+                'has_mid_change'  => $hasMidChange,
+                'total_hari'      => $totalDays,
+                'segments'        => $segs,
+                'jabatan_ringkas' => $jabRingkas,
+                'unit_ringkas'    => implode(', ', $unitsArr),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Ambil daftar pegawai yang berhak masuk ke grup penggajian pada rentang periode tertentu:
+     * mencakup pegawai yang punya penugasan aktif saat ini MAUPUN yang penugasannya selesai di dalam periode gaji.
+     */
+    public static function getPegawaiForPayrollPeriod(string $startDate, string $endDate, ?string $unitFilter = null): array
+    {
+        $startClean = self::cleanIsoDate($startDate) ?? date('Y-m-01');
+        $endClean   = self::cleanIsoDate($endDate) ?? date('Y-m-t');
+        if ($startClean > $endClean) {
+            [$startClean, $endClean] = [$endClean, $startClean];
+        }
+
+        $where = ["p.is_active = 1"];
+        $params = [$endClean, $startClean, $startClean, $endClean, $startClean, $endClean];
+        $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+
+        if ($unitFilter !== null && trim($unitFilter) !== '') {
+            $where[] = "EXISTS (
+                SELECT 1
+                FROM `pegawai_penugasan` ppf
+                LEFT JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id
+                INNER JOIN `master_unit_tugas` muf ON muf.id = ppf.unit_tugas_id
+                WHERE ppf.pegawai_id = p.id
+                  AND LOWER(COALESCE(ppf.status, '')) NOT IN ('batal', 'dibatalkan', 'cancel')
+                  AND (
+                      (ppf.status = 'Aktif' AND pgf.is_active = 1 AND (ppf.tmt_mulai IS NULL OR ppf.tmt_mulai <= ?) AND (ppf.tst_selesai IS NULL OR ppf.tst_selesai >= ?))
+                      OR (ppf.tst_selesai IS NOT NULL AND ppf.tst_selesai BETWEEN ? AND ?)
+                  )
+                  AND LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr})
+            )";
+            array_push($params, $endClean, $startClean, $startClean, $endClean, trim($unitFilter));
+        }
+
+        $sql = "
+            SELECT p.id, p.nama, p.gelar, p.niy, p.jabatan, p.jenis_pegawai, p.status_kerja,
+                   COALESCE(
+                       NULLIF(TRIM(CONVERT(pen.jabatan_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       NULLIF(TRIM(CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       (_utf8mb4'' COLLATE utf8mb4_unicode_ci)
+                   ) AS jabatan_efektif,
+                   COALESCE(pen.jabatan_kategori, '') AS jabatan_kategori,
+                   TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci) AS unit_tugas_efektif
+            FROM `pegawai` p
+            INNER JOIN (
+                SELECT pp.pegawai_id,
+                       GROUP_CONCAT(DISTINCT mj.nama ORDER BY pp.id ASC SEPARATOR ', ') AS jabatan_all,
+                       MAX(mj.kategori) AS jabatan_kategori,
+                       GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `penugasan_grup` pg ON pg.id = pp.grup_id
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE LOWER(COALESCE(pp.status, '')) NOT IN ('batal', 'dibatalkan', 'cancel')
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                  AND (
+                      (pp.status = 'Aktif' AND pg.is_active = 1 AND (pp.tmt_mulai IS NULL OR pp.tmt_mulai <= ?) AND (pp.tst_selesai IS NULL OR pp.tst_selesai >= ?))
+                      OR (pp.tst_selesai IS NOT NULL AND pp.tst_selesai BETWEEN ? AND ?)
+                      OR (pg.is_active = 0 AND pg.tst_selesai IS NOT NULL AND pg.tst_selesai BETWEEN ? AND ?)
+                  )
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY p.nama ASC
+        ";
+
+        $rows = self::db()->findAll($sql, $params);
+        if (empty($rows)) {
+            return [];
+        }
+
+        $ids = array_map(static fn($r) => (int)$r['id'], $rows);
+        $attachedMap = self::getPegawaiAttachedJabatansMap($ids);
+        foreach ($rows as &$r) {
+            $pid = (int)$r['id'];
+            $att = $attachedMap[$pid] ?? null;
+            $jabList = self::extractPegawaiJabatanList($r, $att);
+            $r['jabatan_list'] = $jabList;
+            if (!empty($jabList)) {
+                $r['jabatan_efektif'] = implode(', ', $jabList);
+            }
+            if ($att && !empty($att['kategori'])) {
+                $r['jabatan_kategori'] = $att['kategori'];
+            }
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /**
+     * Ambil statistik variabel (kehadiran & jurnal) khusus untuk sub-rentang tanggal jabatan tertentu
+     * ketika pegawai mengalami perubahan jabatan di tengah periode.
+     */
+    private static function getPegawaiSegmentVariableStats(
+        int $pegawaiId,
+        string $pegawaiNama,
+        string $segStart,
+        string $segEnd,
+        string $kategoriPegawai
+    ): array {
+        $st = [
+            'hadir'             => 0,
+            'hadir_tepat_waktu' => 0,
+            'terlambat'         => 0,
+            'alpa'              => 0,
+            'jurnal_guru_sesi'  => 0,
+            'jurnal_guru_jp'    => 0,
+            'jurnal_staff_sesi' => 0,
+        ];
+
+        try {
+            $ab = self::db()->find("
+                SELECT
+                    SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('hadir','terlambat','tepat waktu','dinas luar','tugas luar') THEN 1 ELSE 0 END) AS hadir,
+                    SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('hadir','tepat waktu') THEN 1 ELSE 0 END) AS tepat,
+                    SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'terlambat' THEN 1 ELSE 0 END) AS telat,
+                    SUM(CASE WHEN LOWER(COALESCE(status,'')) IN ('alpa','alpha','tanpa keterangan') THEN 1 ELSE 0 END) AS alpa
+                FROM `absen_pegawai_log`
+                WHERE pegawai_id = ? AND tanggal BETWEEN ? AND ?
+            ", [$pegawaiId, $segStart, $segEnd]);
+            if ($ab) {
+                $st['hadir']             = (int)($ab['hadir'] ?? 0);
+                $st['hadir_tepat_waktu'] = (int)($ab['tepat'] ?? 0);
+                $st['terlambat']         = (int)($ab['telat'] ?? 0);
+                $st['alpa']              = (int)($ab['alpa'] ?? 0);
+            }
+        } catch (Throwable $e) {}
+
+        if ($kategoriPegawai === 'guru') {
+            try {
+                $jg = self::db()->find("
+                    SELECT COUNT(*) AS sesi,
+                           COALESCE(SUM(CASE WHEN jumlah_jp IS NULL OR jumlah_jp <= 0 THEN 1 ELSE jumlah_jp END), 0) AS jp
+                    FROM `jurnal_mengajar`
+                    WHERE tanggal BETWEEN ? AND ?
+                      AND (guru_id = ? OR (guru_id IS NULL AND LOWER(TRIM(nama_guru)) = LOWER(TRIM(?))))
+                ", [$segStart, $segEnd, $pegawaiId, $pegawaiNama]);
+                if ($jg) {
+                    $st['jurnal_guru_sesi'] = (int)($jg['sesi'] ?? 0);
+                    $st['jurnal_guru_jp']   = (int)($jg['jp'] ?? 0);
+                }
+            } catch (Throwable $e) {}
+        } else {
+            try {
+                $js = self::db()->find("
+                    SELECT COUNT(*) AS sesi
+                    FROM `jurnal_staff`
+                    WHERE pegawai_id = ? AND tanggal BETWEEN ? AND ?
+                ", [$pegawaiId, $segStart, $segEnd]);
+                if ($js) {
+                    $st['jurnal_staff_sesi'] = (int)($js['sesi'] ?? 0);
+                }
+            } catch (Throwable $e) {}
+        }
+
+        return $st;
     }
 
     /**
@@ -1422,7 +1783,8 @@ class PenggajianModel
     }
 
     /**
-     * Hitung komponen gaji pegawai dari statistik absen + jurnal sesuai referensi pegawai / aturan jenis+jabatan / default global
+     * Hitung komponen gaji pegawai dari statistik absen + jurnal sesuai referensi pegawai / aturan jenis+jabatan / default global.
+     * Mendukung perhitungan otomatis PRORATA & rincian terpisah apabila terjadi perubahan jabatan di tengah periode (berdasarkan Penugasan Pegawai).
      */
     private static function computePegawaiRincian(
         array $peg,
@@ -1431,16 +1793,157 @@ class PenggajianModel
         array $jenisList,
         array $savedMap,
         array $aturanIndex = [],
-        float $penyesuaian = 0.0
+        float $penyesuaian = 0.0,
+        ?array $periodPenugasan = null
     ): array {
         $items = [];
         $totPendapatan = 0.0;
         $totPotongan = 0.0;
 
+        $hasMidChange = !empty($periodPenugasan['has_mid_change']) && !empty($periodPenugasan['segments']);
+        $periodSegs   = $hasMidChange ? $periodPenugasan['segments'] : [];
+        $jpLabel      = strtolower(self::normalizeJenisPegawaiLabel($peg, $kategoriPegawai));
+        $segStatsCache = [];
+
         foreach ($jenisList as $j) {
             $jid = (int)$j['id'];
             $targetMatch = ($j['target_kategori'] === 'semua' || $j['target_kategori'] === $kategoriPegawai);
             $hasCustom = isset($savedMap[$jid]);
+            $basis = $j['basis_hitung'];
+            $isPercentBasis = ($basis === 'persen_jurnal_staff');
+
+            // Mode khusus Perubahan Jabatan di Tengah Periode (berbasis aturan jabatan & tanggal tmt_mulai / tst_selesai)
+            if (!$hasCustom && $hasMidChange && !empty($aturanIndex[$jid])) {
+                $segMatched = [];
+                $hadInactiveSegRule = false;
+                foreach ($periodSegs as $sg) {
+                    $jabKey = strtolower(trim((string)$sg['jabatan']));
+                    if ($jabKey === '') continue;
+                    $rule = null;
+                    if ($jpLabel !== '' && isset($aturanIndex[$jid][$jpLabel][$jabKey])) {
+                        $rule = $aturanIndex[$jid][$jpLabel][$jabKey];
+                    } elseif (isset($aturanIndex[$jid]['semua'][$jabKey])) {
+                        $rule = $aturanIndex[$jid]['semua'][$jabKey];
+                    }
+                    if ($rule !== null) {
+                        if ((int)$rule['is_active'] === 1) {
+                            $segMatched[] = [
+                                'seg'     => $sg,
+                                'nominal' => (float)$rule['nominal'],
+                            ];
+                        } else {
+                            $hadInactiveSegRule = true;
+                        }
+                    }
+                }
+
+                if (!empty($segMatched)) {
+                    foreach ($segMatched as $sm) {
+                        $sg = $sm['seg'];
+                        $jabTarif = (float)$sm['nominal'];
+                        $dStart = date('d/m/Y', strtotime($sg['eff_start']));
+                        $dEnd   = date('d/m/Y', strtotime($sg['eff_end']));
+                        $periodeStr = "{$dStart} - {$dEnd}";
+
+                        if ($basis === 'tetap') {
+                            $isPro = !empty($sg['is_prorata']);
+                            $totHari = max(1, (int)$sg['total_hari']);
+                            $hariPro = max(1, (int)$sg['hari']);
+                            $qtyVal  = $isPro ? $hariPro : 1;
+                            $subtotal = $isPro
+                                ? round($jabTarif * ($hariPro / $totHari), 0)
+                                : round($jabTarif, 2);
+
+                            if ($j['kategori'] === 'potongan') {
+                                $totPotongan += $subtotal;
+                            } else {
+                                $totPendapatan += $subtotal;
+                            }
+                            $items[] = [
+                                'jenis_gaji_id'   => $jid,
+                                'kode'            => $j['kode'],
+                                'nama'            => $j['nama'] . ' (' . $sg['jabatan'] . ')',
+                                'jabatan'         => $sg['jabatan'],
+                                'periode_jabatan' => $periodeStr,
+                                'is_prorata'      => $isPro,
+                                'hari_prorata'    => $hariPro,
+                                'total_hari'      => $totHari,
+                                'kategori'        => $j['kategori'],
+                                'basis_hitung'    => $basis,
+                                'qty'             => $qtyVal,
+                                'tarif'           => $jabTarif,
+                                'subtotal'        => $subtotal,
+                            ];
+                        } else {
+                            // Variabel (hadir / telat / alpa / jurnal) dipisah per rentang tanggal jabatan jika prorata
+                            $segQty = 0;
+                            if (!empty($sg['is_prorata']) && in_array($basis, ['per_hadir', 'per_hadir_tepat', 'per_terlambat', 'per_alpa', 'per_sesi_guru', 'per_jp_guru', 'per_sesi_staff'], true)) {
+                                $cKey = $sg['eff_start'] . '|' . $sg['eff_end'];
+                                if (!isset($segStatsCache[$cKey])) {
+                                    $segStatsCache[$cKey] = self::getPegawaiSegmentVariableStats(
+                                        (int)($peg['id'] ?? $peg['pegawai_id'] ?? 0),
+                                        (string)($peg['nama'] ?? ''),
+                                        $sg['eff_start'],
+                                        $sg['eff_end'],
+                                        $kategoriPegawai
+                                    );
+                                }
+                                $sSt = $segStatsCache[$cKey];
+                                $segQty = match ($basis) {
+                                    'per_hadir'       => (int)$sSt['hadir'],
+                                    'per_hadir_tepat' => (int)$sSt['hadir_tepat_waktu'],
+                                    'per_terlambat'   => (int)$sSt['terlambat'],
+                                    'per_alpa'        => (int)$sSt['alpa'],
+                                    'per_sesi_guru'   => (int)$sSt['jurnal_guru_sesi'],
+                                    'per_jp_guru'     => (int)$sSt['jurnal_guru_jp'],
+                                    'per_sesi_staff'  => (int)$sSt['jurnal_staff_sesi'],
+                                    default           => 0,
+                                };
+                            } else {
+                                $segQty = match ($basis) {
+                                    'per_hadir'           => (int)($stats['hadir'] ?? 0),
+                                    'per_hadir_tepat'     => (int)($stats['hadir_tepat_waktu'] ?? 0),
+                                    'per_terlambat'       => (int)($stats['terlambat'] ?? 0),
+                                    'per_alpa'            => (int)($stats['alpa'] ?? 0),
+                                    'per_jp_guru'         => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_jp'] ?? 0) : 0,
+                                    'per_sesi_guru'       => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_sesi'] ?? 0) : 0,
+                                    'per_pic_guru'        => ($kategoriPegawai === 'guru') ? (int)($stats['jurnal_guru_pic'] ?? 0) : 0,
+                                    'per_sesi_staff'      => ($kategoriPegawai === 'staff') ? (int)($stats['jurnal_staff_sesi'] ?? 0) : 0,
+                                    'persen_jurnal_staff' => ($kategoriPegawai === 'staff') ? round(min(100.0, max(0.0, (float)($stats['jurnal_staff_persen'] ?? 0))), 1) : 0.0,
+                                    default               => 1,
+                                };
+                            }
+
+                            $subtotal = $isPercentBasis
+                                ? round($jabTarif * ($segQty / 100.0), 2)
+                                : round($segQty * $jabTarif, 2);
+                            if ($j['kategori'] === 'potongan') {
+                                $totPotongan += $subtotal;
+                            } else {
+                                $totPendapatan += $subtotal;
+                            }
+                            $items[] = [
+                                'jenis_gaji_id'   => $jid,
+                                'kode'            => $j['kode'],
+                                'nama'            => $j['nama'] . ' (' . $sg['jabatan'] . ')',
+                                'jabatan'         => $sg['jabatan'],
+                                'periode_jabatan' => $periodeStr,
+                                'is_prorata'      => false,
+                                'kategori'        => $j['kategori'],
+                                'basis_hitung'    => $basis,
+                                'qty'             => $segQty,
+                                'tarif'           => $jabTarif,
+                                'subtotal'        => $subtotal,
+                            ];
+                        }
+                    }
+                    continue;
+                }
+                if ($hadInactiveSegRule) {
+                    continue;
+                }
+            }
+
             $defRule = self::resolveDefaultKomponenForPegawai($peg, $kategoriPegawai, $j, $aturanIndex);
 
             $isActive = $hasCustom ? ((int)$savedMap[$jid]['is_active'] === 1) : $defRule['is_active'];
@@ -1451,8 +1954,6 @@ class PenggajianModel
                 continue;
             }
 
-            $basis = $j['basis_hitung'];
-            $isPercentBasis = ($basis === 'persen_jurnal_staff');
             $qty = match ($basis) {
                 'tetap'               => 1,
                 'per_hadir'           => (int)($stats['hadir'] ?? 0),
@@ -1642,8 +2143,10 @@ class PenggajianModel
             }
         } catch (Throwable $e) {}
 
-        // 4. Ambil Daftar Pegawai & Referensi Gaji
-        $pegList = self::getPegawaiActiveList($unitFilter !== '' ? $unitFilter : null);
+        // 4. Ambil Daftar Pegawai (termasuk yang selesai penugasan di tengah periode) & Riwayat Penugasan Periode
+        $pegList = self::getPegawaiForPayrollPeriod($startDate, $endDate, $unitFilter !== '' ? $unitFilter : null);
+        $pegIdsAll = array_map(static fn($p) => (int)$p['id'], $pegList);
+        $periodPenMap = !empty($pegIdsAll) ? self::getPegawaiPeriodPenugasanMap($startDate, $endDate, $pegIdsAll) : [];
         $jenisList = self::getJenisList(true);
         $aturanIndex = self::buildDefaultAturanIndex();
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
@@ -1664,9 +2167,9 @@ class PenggajianModel
                 `grup_id`, `pegawai_id`, `nama_pegawai`, `niy`, `jabatan`, `unit_tugas`, `kategori_pegawai`,
                 `hari_kerja`, `hadir`, `hadir_tepat_waktu`, `terlambat`, `izin`, `sakit`, `cuti`, `tugas_luar`, `alpa`,
                 `jurnal_guru_sesi`, `jurnal_guru_pic`, `jurnal_guru_jp`, `jurnal_staff_sesi`, `jurnal_staff_selesai`, `jurnal_staff_persen`,
-                `rincian_json`, `total_pendapatan`, `total_potongan`, `penyesuaian_lain`, `gaji_bersih`,
+                `rincian_json`, `riwayat_jabatan_json`, `total_pendapatan`, `total_potongan`, `penyesuaian_lain`, `gaji_bersih`,
                 `catatan`, `status_bayar`, `paid_at`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 `nama_pegawai` = VALUES(`nama_pegawai`),
                 `niy` = VALUES(`niy`),
@@ -1689,6 +2192,7 @@ class PenggajianModel
                 `jurnal_staff_selesai` = VALUES(`jurnal_staff_selesai`),
                 `jurnal_staff_persen` = VALUES(`jurnal_staff_persen`),
                 `rincian_json` = VALUES(`rincian_json`),
+                `riwayat_jabatan_json` = VALUES(`riwayat_jabatan_json`),
                 `total_pendapatan` = VALUES(`total_pendapatan`),
                 `total_potongan` = VALUES(`total_potongan`),
                 `gaji_bersih` = VALUES(`gaji_bersih`),
@@ -1741,19 +2245,28 @@ class PenggajianModel
 
             $ex = $existingMap[$pid] ?? null;
             $penyesuaian = $ex ? (float)$ex['penyesuaian_lain'] : 0.0;
-            $calc = self::computePegawaiRincian($peg, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, $penyesuaian);
+            $perPen = $periodPenMap[$pid] ?? null;
+            $calc = self::computePegawaiRincian($peg, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, $penyesuaian, $perPen);
 
             $gelar = trim((string)($peg['gelar'] ?? ''));
             $namaFull = trim($peg['nama'] . ($gelar !== '' && stripos($peg['nama'], $gelar) === false ? ', ' . $gelar : ''));
-            $jabEff = trim((string)($peg['jabatan_efektif'] ?? ($peg['jabatan'] ?? '')));
+            $jabEff = ($perPen && !empty($perPen['jabatan_ringkas']))
+                ? $perPen['jabatan_ringkas']
+                : trim((string)($peg['jabatan_efektif'] ?? ($peg['jabatan'] ?? '')));
+            $unitEff = ($perPen && !empty($perPen['unit_ringkas']))
+                ? $perPen['unit_ringkas']
+                : ($peg['unit_tugas_efektif'] ?: 'Belum Ditugaskan');
+            $riwayatJabJson = ($perPen && !empty($perPen['segments']))
+                ? json_encode($perPen['segments'], JSON_UNESCAPED_UNICODE)
+                : null;
 
             $stmtUpsert->execute([
                 $grupId,
                 $pid,
                 $namaFull,
                 $peg['niy'] ?: null,
-                $jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'),
-                $peg['unit_tugas_efektif'] ?: 'Belum Ditugaskan',
+                mb_substr($jabEff ?: ($kat === 'guru' ? 'Guru' : 'Support System'), 0, 120),
+                mb_substr($unitEff, 0, 100),
                 $kat,
                 $stats['hari_kerja'],
                 $stats['hadir'],
@@ -1771,6 +2284,7 @@ class PenggajianModel
                 $jsSelesai,
                 $jsPersen,
                 json_encode($calc['rincian'], JSON_UNESCAPED_UNICODE),
+                $riwayatJabJson,
                 $calc['total_pendapatan'],
                 $calc['total_potongan'],
                 $penyesuaian,
@@ -1811,13 +2325,19 @@ class PenggajianModel
     public static function recalculateGrup(int $grupId): int
     {
         self::init();
+        $grup = self::getGrupById($grupId);
+        $startDate = $grup['periode_awal'] ?? date('Y-m-01');
+        $endDate   = $grup['periode_akhir'] ?? date('Y-m-t');
         $rows = self::db()->findAll("SELECT * FROM `penggajian_detail` WHERE grup_id = ?", [$grupId]);
         $jenisList = self::getJenisList(true);
         $aturanIndex = self::buildDefaultAturanIndex();
         $pegMap = [];
-        foreach (self::getPegawaiActiveList() as $p) {
+        foreach (self::getPegawaiForPayrollPeriod($startDate, $endDate) as $p) {
             $pegMap[(int)$p['id']] = $p;
         }
+        $rowPegIds = array_map(static fn($r) => (int)$r['pegawai_id'], $rows);
+        $periodPenMap = !empty($rowPegIds) ? self::getPegawaiPeriodPenugasanMap($startDate, $endDate, $rowPegIds) : [];
+
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
         $savedByPeg = [];
         foreach ($allSaved as $sr) {
@@ -1826,22 +2346,31 @@ class PenggajianModel
 
         $upd = self::db()->getConnection()->prepare("
             UPDATE `penggajian_detail`
-            SET jabatan = ?, unit_tugas = ?, rincian_json = ?, total_pendapatan = ?, total_potongan = ?, gaji_bersih = ?, updated_at = NOW()
+            SET jabatan = ?, unit_tugas = ?, rincian_json = ?, riwayat_jabatan_json = ?, total_pendapatan = ?, total_potongan = ?, gaji_bersih = ?, updated_at = NOW()
             WHERE id = ?
         ");
 
         $updated = 0;
         foreach ($rows as $r) {
             $pid = (int)$r['pegawai_id'];
-            $peg = $pegMap[$pid] ?? ['id' => $pid, 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System', 'unit_tugas_efektif' => 'Belum Ditugaskan'];
-            $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain']);
+            $peg = $pegMap[$pid] ?? ['id' => $pid, 'nama' => $r['nama_pegawai'], 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System', 'unit_tugas_efektif' => 'Belum Ditugaskan'];
+            $perPen = $periodPenMap[$pid] ?? null;
+            $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain'], $perPen);
             $jabList = self::extractPegawaiJabatanList($peg);
-            $jabDisp = !empty($jabList) ? implode(', ', $jabList) : ($r['jabatan'] ?: ($r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System'));
-            $unitDisp = trim((string)($peg['unit_tugas_efektif'] ?? '')) ?: 'Belum Ditugaskan';
+            $jabDisp = ($perPen && !empty($perPen['jabatan_ringkas']))
+                ? $perPen['jabatan_ringkas']
+                : (!empty($jabList) ? implode(', ', $jabList) : ($r['jabatan'] ?: ($r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System')));
+            $unitDisp = ($perPen && !empty($perPen['unit_ringkas']))
+                ? $perPen['unit_ringkas']
+                : (trim((string)($peg['unit_tugas_efektif'] ?? '')) ?: 'Belum Ditugaskan');
+            $riwayatJabJson = ($perPen && !empty($perPen['segments']))
+                ? json_encode($perPen['segments'], JSON_UNESCAPED_UNICODE)
+                : null;
             $upd->execute([
-                $jabDisp,
-                $unitDisp,
+                mb_substr($jabDisp, 0, 120),
+                mb_substr($unitDisp, 0, 100),
                 json_encode($calc['rincian'], JSON_UNESCAPED_UNICODE),
+                $riwayatJabJson,
                 $calc['total_pendapatan'],
                 $calc['total_potongan'],
                 $calc['gaji_bersih'],
@@ -1855,28 +2384,40 @@ class PenggajianModel
     public static function getDetailListForGrup(int $grupId, array $filters = []): array
     {
         self::init();
+        $grup = self::getGrupById($grupId);
+        $startDate = self::cleanIsoDate($grup['periode_awal'] ?? null) ?? date('Y-m-01');
+        $endDate   = self::cleanIsoDate($grup['periode_akhir'] ?? null) ?? date('Y-m-t');
+        if ($startDate > $endDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
+        $joinParams = [$endDate, $startDate, $startDate, $endDate];
         $where = ["d.grup_id = ?"];
-        $params = [$grupId];
+        $whereParams = [$grupId];
         $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
 
-        // Hanya tampilkan pegawai yang sudah memiliki penugasan aktif (kecuali baris yang sudah terlanjur dibayar)
+        // Hanya tampilkan pegawai yang memiliki penugasan aktif / beririsan dengan periode gaji (kecuali baris yang sudah terlanjur dibayar)
         $where[] = "(pen.unit_all IS NOT NULL OR d.status_bayar = 'sudah')";
 
         if (!empty($filters['kategori']) && in_array($filters['kategori'], ['guru', 'staff'], true)) {
             $where[] = "d.kategori_pegawai = ?";
-            $params[] = $filters['kategori'];
+            $whereParams[] = $filters['kategori'];
         }
         if (!empty($filters['unit_nama'])) {
             $where[] = "EXISTS (
                 SELECT 1
                 FROM `pegawai_penugasan` ppf
-                INNER JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id AND pgf.is_active = 1
+                LEFT JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id
                 INNER JOIN `master_unit_tugas` muf ON muf.id = ppf.unit_tugas_id
                 WHERE ppf.pegawai_id = d.pegawai_id
-                  AND ppf.status = 'Aktif'
+                  AND LOWER(COALESCE(ppf.status, '')) NOT IN ('batal', 'dibatalkan', 'cancel')
+                  AND (
+                      (ppf.status = 'Aktif' AND pgf.is_active = 1 AND (ppf.tmt_mulai IS NULL OR ppf.tmt_mulai <= ?) AND (ppf.tst_selesai IS NULL OR ppf.tst_selesai >= ?))
+                      OR (ppf.tst_selesai IS NOT NULL AND ppf.tst_selesai BETWEEN ? AND ?)
+                  )
                   AND LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr})
             )";
-            $params[] = trim((string)$filters['unit_nama']);
+            array_push($whereParams, $endDate, $startDate, $startDate, $endDate, trim((string)$filters['unit_nama']));
         }
         if (!empty($filters['search'])) {
             $like = '%' . trim((string)$filters['search']) . '%';
@@ -1886,7 +2427,7 @@ class PenggajianModel
                 OR CONVERT(d.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
                 OR COALESCE(NULLIF(TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), (_utf8mb4'Belum Ditugaskan' COLLATE utf8mb4_unicode_ci)) LIKE {$paramExpr}
             )";
-            array_push($params, $like, $like, $like, $like);
+            array_push($whereParams, $like, $like, $like, $like);
         }
 
         $penJoin = "
@@ -1894,14 +2435,19 @@ class PenggajianModel
                 SELECT pp.pegawai_id,
                        GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all
                 FROM `pegawai_penugasan` pp
-                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                LEFT JOIN `penugasan_grup` pg ON pg.id = pp.grup_id
                 INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
-                WHERE pp.status = 'Aktif'
+                WHERE LOWER(COALESCE(pp.status, '')) NOT IN ('batal', 'dibatalkan', 'cancel')
                   AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                  AND (
+                      (pp.status = 'Aktif' AND pg.is_active = 1 AND (pp.tmt_mulai IS NULL OR pp.tmt_mulai <= ?) AND (pp.tst_selesai IS NULL OR pp.tst_selesai >= ?))
+                      OR (pp.tst_selesai IS NOT NULL AND pp.tst_selesai BETWEEN ? AND ?)
+                  )
                 GROUP BY pp.pegawai_id
             ) pen ON pen.pegawai_id = d.pegawai_id
         ";
         $unitLiveExpr = "COALESCE(NULLIF(TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), (_utf8mb4'Belum Ditugaskan' COLLATE utf8mb4_unicode_ci))";
+        $params = array_merge($joinParams, $whereParams);
 
         try {
             $rows = self::db()->findAll("
@@ -1931,7 +2477,17 @@ class PenggajianModel
         foreach ($rows as &$r) {
             $dec = json_decode((string)($r['rincian_json'] ?? '[]'), true);
             $r['rincian'] = is_array($dec) ? $dec : [];
+            $decRiw = json_decode((string)($r['riwayat_jabatan_json'] ?? '[]'), true);
+            $r['riwayat_jabatan'] = is_array($decRiw) ? $decRiw : [];
+            $r['has_mid_change'] = false;
+            foreach ($r['riwayat_jabatan'] as $sg) {
+                if (!empty($sg['is_prorata'])) {
+                    $r['has_mid_change'] = true;
+                    break;
+                }
+            }
         }
+        unset($r);
         return $rows;
     }
 
@@ -1959,6 +2515,21 @@ class PenggajianModel
         if (!$row) return null;
         $dec = json_decode((string)($row['rincian_json'] ?? '[]'), true);
         $row['rincian'] = is_array($dec) ? $dec : [];
+        $decRiw = json_decode((string)($row['riwayat_jabatan_json'] ?? '[]'), true);
+        $row['riwayat_jabatan'] = is_array($decRiw) ? $decRiw : [];
+        if (empty($row['riwayat_jabatan']) && !empty($row['periode_awal']) && !empty($row['periode_akhir'])) {
+            $perMap = self::getPegawaiPeriodPenugasanMap($row['periode_awal'], $row['periode_akhir'], [(int)$row['pegawai_id']]);
+            if (!empty($perMap[(int)$row['pegawai_id']]['segments'])) {
+                $row['riwayat_jabatan'] = $perMap[(int)$row['pegawai_id']]['segments'];
+            }
+        }
+        $row['has_mid_change'] = false;
+        foreach ($row['riwayat_jabatan'] as $sg) {
+            if (!empty($sg['is_prorata'])) {
+                $row['has_mid_change'] = true;
+                break;
+            }
+        }
         return $row;
     }
 
@@ -1981,13 +2552,19 @@ class PenggajianModel
                 $basisHitung = trim((string)($it['basis_hitung'] ?? 'tetap'));
                 $qty = max(0, (float)($it['qty'] ?? 1));
                 $tarif = self::parseRupiahInput($it['tarif'] ?? 0);
-                $sub = ($basisHitung === 'persen_jurnal_staff')
-                    ? round($tarif * ($qty / 100.0), 2)
-                    : round($qty * $tarif, 2);
+                $isProrata = !empty($it['is_prorata']) && (int)($it['total_hari'] ?? 0) > 0;
+                $totalHari = (int)($it['total_hari'] ?? 0);
+                if ($isProrata && $totalHari > 0) {
+                    $sub = round($tarif * ($qty / $totalHari), 0);
+                } elseif ($basisHitung === 'persen_jurnal_staff') {
+                    $sub = round($tarif * ($qty / 100.0), 2);
+                } else {
+                    $sub = round($qty * $tarif, 2);
+                }
                 if ($kat === 'potongan') $totPot += $sub;
                 else $totPend += $sub;
 
-                $newRincian[] = [
+                $itemRow = [
                     'jenis_gaji_id' => (int)($it['jenis_gaji_id'] ?? 0),
                     'kode'          => trim((string)($it['kode'] ?? 'CUSTOM')),
                     'nama'          => $nama,
@@ -1997,6 +2574,18 @@ class PenggajianModel
                     'tarif'         => $tarif,
                     'subtotal'      => $sub,
                 ];
+                if (!empty($it['jabatan'])) {
+                    $itemRow['jabatan'] = trim((string)$it['jabatan']);
+                }
+                if (!empty($it['periode_jabatan'])) {
+                    $itemRow['periode_jabatan'] = trim((string)$it['periode_jabatan']);
+                }
+                if ($isProrata && $totalHari > 0) {
+                    $itemRow['is_prorata']   = true;
+                    $itemRow['hari_prorata'] = (int)round($qty);
+                    $itemRow['total_hari']   = $totalHari;
+                }
+                $newRincian[] = $itemRow;
             }
         } else {
             $newRincian = $detail['rincian'];

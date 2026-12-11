@@ -392,7 +392,14 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
                                 <tr class="hover:bg-slate-50/70">
                                     <td class="py-3 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
                                     <td class="py-3 px-3">
-                                        <div class="font-extrabold text-slate-900"><?= e($d['nama_pegawai']) ?></div>
+                                        <div class="font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                            <span><?= e($d['nama_pegawai']) ?></span>
+                                            <?php if (!empty($d['has_mid_change'])): ?>
+                                                <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300" title="Terjadi perubahan jabatan di tengah periode (dihitung prorata dari Penugasan Pegawai)">
+                                                    🔄 Prorata Jabatan
+                                                </span>
+                                            <?php endif; ?>
+                                        </div>
                                         <div class="text-[11px] text-slate-500">
                                             <span class="px-1.5 py-0.5 rounded bg-slate-100 font-semibold text-slate-700"><?= e($d['unit_tugas'] ?: '-') ?></span>
                                             &bull; <?= e($d['jabatan'] ?: '-') ?>
@@ -945,6 +952,8 @@ $fmtRp = static fn($v) => 'Rp ' . number_format((float)$v, 0, ',', '.');
 
             <div id="mdg_stats_bar" class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200"></div>
 
+            <div id="mdg_riwayat_jabatan" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5"></div>
+
             <div class="space-y-2">
                 <div class="flex items-center justify-between">
                     <span class="font-extrabold text-slate-800">Komponen Pendapatan &amp; Potongan</span>
@@ -1358,6 +1367,47 @@ function openDetailGajiModal(d) {
         <div><span class="text-slate-400">${isGuru ? 'Jurnal Guru:' : 'Jurnal Support:'}</span> <strong class="${isGuru ? 'text-sky-700' : 'text-violet-700'}">${isGuru ? `${d.jurnal_guru_sesi} PIC (${d.jurnal_guru_pic || 0} Kls • ${d.jurnal_guru_jp} JP)` : `${jsPctLabel}% (${d.jurnal_staff_sesi} sesi)`}</strong></div>
     `;
 
+    const riwBox = document.getElementById('mdg_riwayat_jabatan');
+    const riwList = Array.isArray(d.riwayat_jabatan) ? d.riwayat_jabatan : [];
+    const fmtD = (iso) => {
+        if (!iso || iso.length < 10) return '-';
+        const p = iso.slice(0, 10).split('-');
+        return `${p[2]}/${p[1]}/${p[0]}`;
+    };
+    if (riwBox) {
+        if (riwList.length > 0 && (d.has_mid_change || riwList.length > 1)) {
+            const escR = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            riwBox.innerHTML = `
+                <div class="text-[11px] font-extrabold text-amber-900 uppercase tracking-wide">
+                    🔄 ${d.has_mid_change ? 'Perubahan Jabatan Tengah Periode (Prorata Penugasan Pegawai)' : 'Jabatan Melekat pada Periode Ini'}
+                </div>
+                <div class="space-y-1">
+                    ${riwList.map(sg => {
+                        const isOld = ['selesai','berakhir','nonaktif','pindah'].includes(String(sg.status || '').toLowerCase());
+                        const badgeCls = isOld ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800';
+                        const pct = sg.total_hari ? ((sg.hari / sg.total_hari) * 100).toFixed(1).replace('.', ',') : '100,0';
+                        return `
+                            <div class="flex flex-wrap items-center justify-between gap-2 bg-white/80 px-2.5 py-1.5 rounded-lg border border-amber-200/80 text-[11px]">
+                                <div>
+                                    <strong class="text-slate-900">${escR(sg.jabatan)}</strong>
+                                    <span class="text-slate-500">(${escR(sg.unit || d.unit_tugas || '-')})</span>
+                                    <span class="ml-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${badgeCls}">${escR(sg.status || 'Aktif')}</span>
+                                </div>
+                                <div class="font-mono text-[10.5px] text-amber-900">
+                                    ${fmtD(sg.eff_start)} s/d ${fmtD(sg.eff_end)} &bull; <strong>${sg.hari}/${sg.total_hari} hr</strong> (${pct}%)
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+            riwBox.classList.remove('hidden');
+        } else {
+            riwBox.innerHTML = '';
+            riwBox.classList.add('hidden');
+        }
+    }
+
     const wrap = document.getElementById('mdg_items_wrap');
     wrap.innerHTML = '';
     mdgRowIdx = 0;
@@ -1384,12 +1434,19 @@ function addDetailItemRow(it = {}) {
     const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     const basis = String(it.basis_hitung || 'tetap');
     const isPct = (basis === 'persen_jurnal_staff');
+    const isPro = Boolean(it.is_prorata) && parseInt(it.total_hari || 0, 10) > 0;
+    const totalHari = parseInt(it.total_hari || 0, 10);
     row.innerHTML = `
         <input type="hidden" name="items[${idx}][jenis_gaji_id]" value="${esc(it.jenis_gaji_id || 0)}">
         <input type="hidden" name="items[${idx}][kode]" value="${esc(it.kode || 'CUSTOM')}">
         <input type="hidden" name="items[${idx}][basis_hitung]" value="${esc(basis)}" class="mdg-basis">
+        <input type="hidden" name="items[${idx}][jabatan]" value="${esc(it.jabatan || '')}">
+        <input type="hidden" name="items[${idx}][periode_jabatan]" value="${esc(it.periode_jabatan || '')}">
+        <input type="hidden" name="items[${idx}][is_prorata]" value="${isPro ? '1' : '0'}" class="mdg-prorata">
+        <input type="hidden" name="items[${idx}][total_hari]" value="${totalHari}" class="mdg-total-hari">
         <div class="col-span-4">
             <input type="text" name="items[${idx}][nama]" value="${esc(it.nama || '')}" placeholder="Nama Komponen" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold">
+            ${it.periode_jabatan ? `<div class="text-[10px] text-amber-700 font-semibold mt-0.5 px-1">📅 ${esc(it.periode_jabatan)}${isPro ? ' • Prorata' : ''}</div>` : ''}
         </div>
         <div class="col-span-2">
             <select name="items[${idx}][kategori]" onchange="recalcModalDetailTotal()" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-bold mdg-kat">
@@ -1399,8 +1456,8 @@ function addDetailItemRow(it = {}) {
         </div>
         <div class="col-span-2">
             <div class="relative">
-                <input type="number" step="${isPct ? '0.1' : '1'}" name="items[${idx}][qty]" value="${esc(it.qty ?? 1)}" oninput="recalcModalDetailTotal()" class="w-full px-2 ${isPct ? 'pr-6' : ''} py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-qty">
-                ${isPct ? '<span class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-extrabold text-violet-700 pointer-events-none">%</span>' : ''}
+                <input type="number" step="${isPct ? '0.1' : '1'}" name="items[${idx}][qty]" value="${esc(it.qty ?? 1)}" oninput="recalcModalDetailTotal()" class="w-full px-2 ${isPct ? 'pr-6' : (isPro ? 'pr-12' : '')} py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-right mdg-qty">
+                ${isPct ? '<span class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-extrabold text-violet-700 pointer-events-none">%</span>' : (isPro ? `<span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-extrabold text-amber-700 pointer-events-none">/${totalHari}hr</span>` : '')}
             </div>
         </div>
         <div class="col-span-3">
@@ -1421,9 +1478,18 @@ function recalcModalDetailTotal() {
         const kat = r.querySelector('.mdg-kat').value;
         const basisEl = r.querySelector('.mdg-basis');
         const basis = basisEl ? basisEl.value : 'tetap';
+        const isPro = (r.querySelector('.mdg-prorata')?.value === '1');
+        const totalHari = parseInt(r.querySelector('.mdg-total-hari')?.value || '0', 10);
         const qty = parseFloat(r.querySelector('.mdg-qty').value || 0);
         const tarif = parseRpInputJS(r.querySelector('.mdg-tarif').value);
-        const sub = (basis === 'persen_jurnal_staff') ? (tarif * (qty / 100)) : (qty * tarif);
+        let sub = 0;
+        if (isPro && totalHari > 0) {
+            sub = Math.round(tarif * (qty / totalHari));
+        } else if (basis === 'persen_jurnal_staff') {
+            sub = tarif * (qty / 100);
+        } else {
+            sub = qty * tarif;
+        }
         net += (kat === 'potongan' ? -sub : sub);
     });
     net += parseRpInputJS(document.getElementById('mdg_penyesuaian').value, true);
