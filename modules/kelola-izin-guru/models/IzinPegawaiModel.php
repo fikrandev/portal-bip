@@ -885,10 +885,8 @@ class IzinPegawaiModel
                 return;
             }
 
-            $targets = self::resolveTargetApproversForStep($step, (string)($izin['unit_sk'] ?? 'Yayasan'));
-            if (empty($targets['user_ids']) && empty($targets['pegawai_ids'])) {
-                return;
-            }
+            $izinUnit = (string)($izin['unit_sk'] ?? 'Yayasan');
+            $targets = self::resolveTargetApproversForStep($step, $izinUnit);
 
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
             if (!file_exists($notifModelPath)) {
@@ -923,19 +921,22 @@ class IzinPegawaiModel
                 $targetUids,
                 $targets['pegawai_ids'],
                 [
-                    'judul'           => $isInfoOnly
+                    'judul'            => $isInfoOnly
                         ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
                         : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
-                    'pesan'           => $isInfoOnly
+                    'pesan'            => $isInfoOnly
                         ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
                         : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'        => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
-                    'link_label'      => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
-                    'prioritas'       => $isInfoOnly ? 'info' : 'warning',
-                    'target_platform' => 'both',
-                    'topic'           => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
-                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
-                    'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                    'link_url'         => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                    'link_label'       => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
+                    'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                    'target_platform'  => 'both',
+                    'topic'            => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
+                    'unit'             => $izinUnit,
+                    'notify_admins'    => true,
+                    'admin_perm_slugs' => ['izin_guru.approve'],
+                    'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name'  => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
                 ]
             );
 

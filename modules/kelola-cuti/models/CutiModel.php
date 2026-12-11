@@ -2353,10 +2353,8 @@ class CutiModel
                 return;
             }
 
-            $targets = self::resolveTargetApproversForStep($step, (string)($cuti['unit_tugas'] ?? ''));
-            if (empty($targets['user_ids']) && empty($targets['pegawai_ids'])) {
-                return;
-            }
+            $cutiUnit = (string)($cuti['unit_tugas'] ?? '');
+            $targets = self::resolveTargetApproversForStep($step, $cutiUnit);
 
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
             if (!file_exists($notifModelPath)) {
@@ -2374,18 +2372,21 @@ class CutiModel
                 $targets['user_ids'],
                 $targets['pegawai_ids'],
                 [
-                    'judul'           => $isInfoOnly
+                    'judul'            => $isInfoOnly
                         ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
                         : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
-                    'pesan'           => $isInfoOnly
+                    'pesan'            => $isInfoOnly
                         ? "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
                         : "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'        => $isInfoOnly ? 'kelola-cuti?tab=pengajuan' : 'kelola-cuti?tab=approve',
-                    'link_label'      => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
-                    'prioritas'       => $isInfoOnly ? 'info' : 'warning',
-                    'topic'           => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
-                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
-                    'created_by_name' => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                    'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
+                    'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
+                    'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                    'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
+                    'unit'             => $cutiUnit,
+                    'notify_admins'    => true,
+                    'admin_perm_slugs' => ['cuti.approve'],
+                    'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
                 ]
             );
         } catch (Throwable $e) {

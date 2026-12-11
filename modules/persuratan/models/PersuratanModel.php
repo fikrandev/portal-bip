@@ -1382,29 +1382,29 @@ class PersuratanModel
             $suratId
         ]);
 
-        // 1. Kirim Notifikasi Portal (Web + Mobile + Inbox) ke Akun Peran Kepala Sekolah
+        // 1. Kirim Notifikasi Portal (Web + Mobile + Inbox) ke Akun Peran Kepala Sekolah & Admin
         $portalNotified = 0;
         try {
             $targets = self::findKepalaSekolahUsersByUnit((string)$surat['unit_nama']);
-            if (!empty($targets['user_ids']) || !empty($targets['pegawai_ids'])) {
-                require_once BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
-                $tglFmt = date('d/m/Y', strtotime($surat['tanggal_surat']));
-                $notifRes = PusatNotifikasiModel::sendPersonalNotification(
-                    $targets['user_ids'],
-                    $targets['pegawai_ids'],
-                    [
-                        'judul'           => 'Permohonan Approve Surat Keluar (' . $surat['unit_nama'] . ')',
-                        'pesan'           => "No: {$surat['nomor_surat']} ({$tglFmt}) — {$surat['perihal']}. Klik untuk meninjau & membubuhkan TTD.",
-                        'link_url'        => 'persuratan/approve/' . $token,
-                        'link_label'      => 'Lihat & Approve Surat',
-                        'prioritas'       => 'urgent',
-                        'topic'           => 'persuratan_approve',
-                        'created_by'      => class_exists('Auth') ? Auth::id() : null,
-                        'created_by_name' => class_exists('Auth') ? (Auth::name() ?: 'Admin Persuratan') : 'Admin Persuratan',
-                    ]
-                );
-                $portalNotified = (int)($notifRes['sent_users'] ?? 0);
-            }
+            require_once BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            $tglFmt = date('d/m/Y', strtotime($surat['tanggal_surat']));
+            $notifRes = PusatNotifikasiModel::sendPersonalNotification(
+                $targets['user_ids'] ?? [],
+                $targets['pegawai_ids'] ?? [],
+                [
+                    'judul'           => 'Permohonan Approve Surat Keluar (' . $surat['unit_nama'] . ')',
+                    'pesan'           => "No: {$surat['nomor_surat']} ({$tglFmt}) — {$surat['perihal']}. Klik untuk meninjau & membubuhkan TTD.",
+                    'link_url'        => '/persuratan/approve/' . $token,
+                    'link_label'      => 'Lihat & Approve Surat',
+                    'prioritas'       => 'urgent',
+                    'topic'           => 'persuratan_approve',
+                    'unit'            => (string)$surat['unit_nama'],
+                    'notify_admins'   => true,
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => class_exists('Auth') ? (Auth::name() ?: 'Admin Persuratan') : 'Admin Persuratan',
+                ]
+            );
+            $portalNotified = (int)($notifRes['sent_users'] ?? 0);
         } catch (Throwable $e) {
             error_log('Persuratan portal notif error: ' . $e->getMessage());
         }

@@ -588,6 +588,27 @@ class PelanggaranSiswaModel
         ]);
 
         $newId = (int)self::db()->lastInsertId();
+
+        // Kirim notifikasi ke lonceng Admin saat dicatat dari Portal Mobile atau kategori Berat/Sedang
+        if ($sumberNorm === 'portal_guru' || in_array($kategori, ['Berat', 'Sedang'], true)) {
+            try {
+                if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                    require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                    PusatNotifikasiModel::notifyAdmins([
+                        'judul'           => "⚠️ Pelanggaran Siswa ({$kategori}): {$namaSiswa}",
+                        'pesan'           => "{$namaSiswa} ({$kelas}) — {$jenis} (+{$poin} poin). Dicatat oleh {$pencatatNama}.",
+                        'link_url'        => '/kelola-pelanggaran-siswa',
+                        'link_label'      => 'Lihat Pelanggaran Siswa',
+                        'prioritas'       => ($kategori === 'Berat') ? 'urgent' : 'warning',
+                        'target_platform' => 'both',
+                        'topic'           => 'pelanggaran_siswa_baru',
+                        'created_by'      => $pencatatId > 0 ? $pencatatId : null,
+                        'created_by_name' => $pencatatNama ?: 'Guru',
+                    ], $unit, ['pelanggaran_siswa.view', 'pelanggaran_siswa.update']);
+                }
+            } catch (Throwable $e) {}
+        }
+
         return self::findById($newId) ?: [
             'id' => $newId,
             'kode_pelanggaran' => $kode,

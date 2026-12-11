@@ -700,13 +700,26 @@ class PusatNotifikasiModel
         $roleIds = [];
         $roleSlugs = [];
         $units = [];
+        $adminAllowedUnits = [];
+        $hasAdminRole = false;
+        $isSuperAdmin = false;
 
         foreach ($roleRows as $rr) {
             $roleIds[] = (int)$rr['id'];
-            $roleSlugs[] = strtolower(trim((string)$rr['slug']));
+            $slug = strtolower(trim((string)$rr['slug']));
+            $roleSlugs[] = $slug;
+            if (in_array($slug, ['super_admin', 'super-admin'], true)) {
+                $isSuperAdmin = true;
+                $hasAdminRole = true;
+            } elseif ($slug === 'admin' || str_contains($slug, 'admin')) {
+                $hasAdminRole = true;
+            }
             foreach (self::parseUnitsList($rr['allowed_jenjang'] ?? '') as $ru) {
                 if (!in_array($ru, $units, true)) {
                     $units[] = $ru;
+                }
+                if ($ru !== 'ALL' && !in_array($ru, $adminAllowedUnits, true)) {
+                    $adminAllowedUnits[] = $ru;
                 }
             }
         }
@@ -714,6 +727,9 @@ class PusatNotifikasiModel
         foreach (self::parseUnitsList($user['allowed_jenjang'] ?? '') as $uu) {
             if (!in_array($uu, $units, true)) {
                 $units[] = $uu;
+            }
+            if ($uu !== 'ALL' && !in_array($uu, $adminAllowedUnits, true)) {
+                $adminAllowedUnits[] = $uu;
             }
         }
 
@@ -742,16 +758,192 @@ class PusatNotifikasiModel
             }
         }
 
+        $jenisOtorisasi = strtolower(trim((string)($user['jenis_otorisasi'] ?? 'admin'))) ?: 'admin';
+        $isAdmin = ($jenisOtorisasi !== 'personal') && ($isSuperAdmin || $hasAdminRole);
+        $canAllUnits = $isSuperAdmin || ($isAdmin && empty($adminAllowedUnits));
+
         return [
             'user_id'         => $userId,
             'pegawai_id'      => $pegawai ? (int)$pegawai['id'] : (!empty($user['pegawai_id']) ? (int)$user['pegawai_id'] : null),
             'jenis_pegawai'   => $jpNormalized,
-            'jenis_otorisasi' => strtolower(trim((string)($user['jenis_otorisasi'] ?? 'admin'))) ?: 'admin',
+            'jenis_otorisasi' => $jenisOtorisasi,
             'role_ids'        => $roleIds,
             'role_slugs'      => $roleSlugs,
             'units'           => $units,
+            'admin_units'     => $adminAllowedUnits,
+            'is_admin'        => $isAdmin,
+            'is_super_admin'  => $isSuperAdmin,
+            'can_all_units'   => $canAllUnits,
             'is_active'       => !empty($user['is_active']),
         ];
+    }
+
+    /**
+     * Deteksi apakah notifikasi bertarget 'users' merupakan notifikasi operasional/pengajuan
+     * (perizinan, cuti, perbaikan absen, perangkat pembelajaran, persuratan, sarpras, kesiswaan, dll.)
+     * yang wajib terlihat di lonceng Admin.
+     */
+    public static function isAdminOperationalNotification(array $notif): bool
+    {
+        $link = strtolower(ltrim(trim((string)($notif['link_url'] ?? '')), '/'));
+        $judul = trim((string)($notif['judul'] ?? ''));
+
+        // Abaikan notifikasi hasil pribadi ke pemohon di Portal Mobile
+        if (
+            str_starts_with($link, 'mobile/izin')
+            || str_starts_with($link, 'mobile/cuti')
+            || str_starts_with($link, 'mobile/absen')
+            || str_starts_with($link, 'mobile/hafalan')
+        ) {
+            return false;
+        }
+        if (
+            preg_match('/(disetujui|ditolak|revisi)\b/i', $judul)
+            && !str_contains(strtolower($judul), 'surat keluar')
+        ) {
+            return false;
+        }
+
+        $adminLinkPrefixes = [
+            'kelola-cuti',
+            'kelola-izin-guru',
+            'kelola-absen-pegawai',
+            'kelola-perangkat-pembelajaran',
+            'persuratan',
+            'kelola-sarpras',
+            'mobile-sarpras',
+            'kelola-pelanggaran-siswa',
+            'kelola-keterlambatan-siswa',
+            'kelola-spmb',
+            'pembayaran-siswa',
+            'penggajian',
+        ];
+        foreach ($adminLinkPrefixes as $pref) {
+            if ($link !== '' && str_starts_with($link, $pref)) {
+                return true;
+            }
+        }
+
+        $adminTitleKeywords = [
+            'approval cuti',
+            'info pengajuan cuti',
+            'pengajuan cuti',
+            'pengajuan izin',
+            'info pengajuan izin',
+            'perbaikan absen baru',
+            'pengumpulan ',
+            'permohonan approve surat',
+            'laporan kerusakan',
+            'peminjaman sarpras',
+            'pengajuan pembelian',
+            'pelanggaran siswa',
+            'keterlambatan siswa',
+        ];
+        $judulLower = strtolower($judul);
+        foreach ($adminTitleKeywords as $kw) {
+            if (str_contains($judulLower, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Kumpulkan seluruh akun Admin aktif (Super Admin, Admin Yayasan, Admin Unit, + permission opsional)
+     * yang berwenang atas unit tertentu untuk menerima notifikasi di Lonceng.
+     *
+     * @return array{user_ids: int[], pegawai_ids: int[]}
+     */
+    public static function getAdminUserIdsForUnit(?string $unit = null, array $extraPermSlugs = []): array
+    {
+        $unitNorm = self::normalizeUnit($unit);
+        $userIds = [];
+        $pegawaiIds = [];
+
+        try {
+            $permCond = '';
+            $params = [];
+            $cleanPerms = array_values(array_unique(array_filter(array_map('trim', $extraPermSlugs))));
+            if (!empty($cleanPerms)) {
+                $ph = implode(',', array_fill(0, count($cleanPerms), '?'));
+                $permCond = " OR perm.slug IN ({$ph})";
+                $params = $cleanPerms;
+            }
+
+            $rows = self::db()->findAll("
+                SELECT DISTINCT u.id, u.pegawai_id, u.allowed_jenjang,
+                       r.slug AS role_slug, r.allowed_jenjang AS role_allowed_jenjang
+                FROM `users` u
+                INNER JOIN `user_roles` ur ON ur.user_id = u.id
+                INNER JOIN `roles` r ON r.id = ur.role_id
+                LEFT JOIN `role_permissions` rp ON rp.role_id = r.id
+                LEFT JOIN `permissions` perm ON perm.id = rp.permission_id
+                WHERE u.is_active = 1
+                  AND (u.jenis_otorisasi IS NULL OR u.jenis_otorisasi <> 'personal')
+                  AND (
+                      LOWER(r.slug) IN ('super_admin', 'super-admin', 'admin')
+                      OR LOWER(r.slug) LIKE '%admin%'
+                      {$permCond}
+                  )
+            ", $params);
+
+            foreach ($rows as $row) {
+                $uid = (int)($row['id'] ?? 0);
+                if ($uid <= 0) {
+                    continue;
+                }
+                $rSlug = strtolower(trim((string)($row['role_slug'] ?? '')));
+                $isSuper = in_array($rSlug, ['super_admin', 'super-admin'], true);
+
+                if (!$isSuper && $unitNorm !== '' && $unitNorm !== 'ALL' && $unitNorm !== 'YAYASAN') {
+                    $allowedStr = trim((string)($row['allowed_jenjang'] ?? ''));
+                    if ($allowedStr === '') {
+                        $allowedStr = trim((string)($row['role_allowed_jenjang'] ?? ''));
+                    }
+                    if ($allowedStr !== '' && strtoupper($allowedStr) !== 'ALL') {
+                        $allowedUnits = self::parseUnitsList($allowedStr);
+                        if (!empty($allowedUnits) && !in_array('ALL', $allowedUnits, true) && !in_array($unitNorm, $allowedUnits, true)) {
+                            continue;
+                        }
+                    }
+                }
+
+                $userIds[$uid] = true;
+                if (!empty($row['pegawai_id'])) {
+                    $pegawaiIds[(int)$row['pegawai_id']] = true;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('PusatNotifikasiModel::getAdminUserIdsForUnit error: ' . $e->getMessage());
+        }
+
+        return [
+            'user_ids'    => array_keys($userIds),
+            'pegawai_ids' => array_keys($pegawaiIds),
+        ];
+    }
+
+    /**
+     * Helper ringkas untuk mengirim notifikasi operasional langsung ke seluruh Admin relevan (Lonceng + Web Push)
+     */
+    public static function notifyAdmins(array $data, ?string $unit = null, array $extraPermSlugs = [], ?int $excludeUserId = null): array
+    {
+        $admins = self::getAdminUserIdsForUnit($unit, $extraPermSlugs);
+        $targetUids = $admins['user_ids'];
+        if ($excludeUserId !== null && $excludeUserId > 0 && count($targetUids) > 1) {
+            $filtered = array_values(array_filter($targetUids, static fn($id) => (int)$id !== $excludeUserId));
+            if (!empty($filtered)) {
+                $targetUids = $filtered;
+            }
+        }
+        if (empty($targetUids)) {
+            return ['success' => false, 'notif_id' => 0, 'sent_users' => 0, 'message' => 'Tidak ada admin target.'];
+        }
+        if ($unit !== null && trim($unit) !== '' && empty($data['unit']) && empty($data['target_units'])) {
+            $data['unit'] = $unit;
+        }
+        return self::sendPersonalNotification($targetUids, $admins['pegawai_ids'], $data);
     }
 
     /**
@@ -814,7 +1006,23 @@ class PusatNotifikasiModel
                 break;
             case 'users':
                 $targetUsers = array_values(array_filter(array_map('intval', explode(',', (string)($notif['target_role_ids'] ?? '')))));
-                return !empty($targetUsers) && in_array((int)($profile['user_id'] ?? 0), $targetUsers, true);
+                if (!empty($targetUsers) && in_array((int)($profile['user_id'] ?? 0), $targetUsers, true)) {
+                    return true;
+                }
+                // Admin selalu menerima notifikasi operasional (perizinan, cuti, perbaikan absen, perangkat, persuratan, sarpras, dll.) sesuai scope unitnya
+                if (!empty($profile['is_admin']) && self::isAdminOperationalNotification($notif)) {
+                    if (!empty($profile['can_all_units'])) {
+                        return true;
+                    }
+                    $adminUnits = !empty($profile['admin_units']) ? $profile['admin_units'] : ($profile['units'] ?? []);
+                    $tUnitsRaw = strtoupper(trim((string)($notif['target_units'] ?? 'ALL')));
+                    if ($tUnitsRaw === '' || $tUnitsRaw === 'ALL' || $tUnitsRaw === 'YAYASAN') {
+                        return true;
+                    }
+                    $tUnits = self::parseUnitsList($tUnitsRaw);
+                    return !empty($tUnits) && !empty($adminUnits) && count(array_intersect($tUnits, $adminUnits)) > 0;
+                }
+                return false;
             default:
                 break;
         }
@@ -1463,6 +1671,29 @@ class PusatNotifikasiModel
             }
         }
 
+        // Opsi notify_admins: otomatis ikut sertakan seluruh akun Admin relevan (sesuai unit) agar selalu tampil di lonceng Admin
+        if (!empty($data['notify_admins'])) {
+            $adminTargets = self::getAdminUserIdsForUnit(
+                isset($data['unit']) ? (string)$data['unit'] : null,
+                is_array($data['admin_perm_slugs'] ?? null) ? $data['admin_perm_slugs'] : []
+            );
+            if (!empty($adminTargets['user_ids'])) {
+                $uIds = array_values(array_unique(array_merge($uIds, $adminTargets['user_ids'])));
+            }
+            if (!empty($adminTargets['pegawai_ids'])) {
+                $pIds = array_values(array_unique(array_merge($pIds, $adminTargets['pegawai_ids'])));
+            }
+        }
+
+        $targetUnitsDb = 'ALL';
+        $rawUnitSpec = trim((string)($data['target_units'] ?? ($data['unit'] ?? '')));
+        if ($rawUnitSpec !== '' && strtoupper($rawUnitSpec) !== 'ALL') {
+            $parsedU = self::parseUnitsList($rawUnitSpec);
+            if (!empty($parsedU) && !in_array('ALL', $parsedU, true)) {
+                $targetUnitsDb = implode(',', $parsedU);
+            }
+        }
+
         if (empty($uIds) && empty($pIds)) {
             return ['success' => false, 'notif_id' => 0, 'push_sent' => 0, 'message' => 'Tidak ada penerima target.'];
         }
@@ -1496,7 +1727,7 @@ class PusatNotifikasiModel
                     'target_platform'      => $targetPlatform,
                     'target_jenis_akun'    => 'users',
                     'target_role_ids'      => implode(',', $uIds),
-                    'target_units'         => 'ALL',
+                    'target_units'         => $targetUnitsDb,
                     'popup_interval_menit' => 5,
                     'pakai_suara'          => 1,
                     'status'               => 'aktif',
@@ -1578,25 +1809,44 @@ class PusatNotifikasiModel
         }
 
         $now = date('Y-m-d H:i:s');
-        $rows = self::db()->findAll("
-            SELECT n.*,
-                   COALESCE(r.is_read, 0) AS is_read,
-                   r.read_at,
-                   r.clicked_at
-            FROM `pusat_notifikasi` n
-            LEFT JOIN `pusat_notifikasi_reads` r
-                   ON r.notifikasi_id = n.id AND r.user_id = ?
-            WHERE n.status = 'aktif'
-              AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
-              AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
-              AND n.target_platform IN ('both', ?)
-              AND (
-                  n.target_jenis_akun <> 'users'
-                  OR FIND_IN_SET(?, REPLACE(COALESCE(n.target_role_ids, ''), ' ', '')) > 0
-              )
-            ORDER BY COALESCE(n.sent_at, n.created_at) DESC, n.id DESC
-            LIMIT 120
-        ", [$userId, $now, $now, $platform, (string)$userId]);
+        $isAdminViewer = !empty($profile['is_admin']);
+        if ($isAdminViewer) {
+            $rows = self::db()->findAll("
+                SELECT n.*,
+                       COALESCE(r.is_read, 0) AS is_read,
+                       r.read_at,
+                       r.clicked_at
+                FROM `pusat_notifikasi` n
+                LEFT JOIN `pusat_notifikasi_reads` r
+                       ON r.notifikasi_id = n.id AND r.user_id = ?
+                WHERE n.status = 'aktif'
+                  AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
+                  AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
+                  AND n.target_platform IN ('both', ?)
+                ORDER BY COALESCE(n.sent_at, n.created_at) DESC, n.id DESC
+                LIMIT 160
+            ", [$userId, $now, $now, $platform]);
+        } else {
+            $rows = self::db()->findAll("
+                SELECT n.*,
+                       COALESCE(r.is_read, 0) AS is_read,
+                       r.read_at,
+                       r.clicked_at
+                FROM `pusat_notifikasi` n
+                LEFT JOIN `pusat_notifikasi_reads` r
+                       ON r.notifikasi_id = n.id AND r.user_id = ?
+                WHERE n.status = 'aktif'
+                  AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
+                  AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
+                  AND n.target_platform IN ('both', ?)
+                  AND (
+                      n.target_jenis_akun <> 'users'
+                      OR FIND_IN_SET(?, REPLACE(COALESCE(n.target_role_ids, ''), ' ', '')) > 0
+                  )
+                ORDER BY COALESCE(n.sent_at, n.created_at) DESC, n.id DESC
+                LIMIT 120
+            ", [$userId, $now, $now, $platform, (string)$userId]);
+        }
 
         $pushItems = [];
         $popupItems = [];

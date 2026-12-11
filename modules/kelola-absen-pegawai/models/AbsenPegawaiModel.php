@@ -3972,15 +3972,18 @@ class AbsenPegawaiModel
                     $jenisLabel = self::getJenisPerbaikanLabel($jenis);
                     $unitLabel = !empty($pegUnitsNorm) ? implode('/', $pegUnitsNorm) : $pegUnit;
                     PusatNotifikasiModel::sendPersonalNotification($targetApproverUserIds, array_keys($approverPegawaiIds), [
-                        'judul'           => '📝 Pengajuan Perbaikan Absen Baru',
-                        'pesan'           => "{$pegNama}" . ($unitLabel ? " ({$unitLabel})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
-                        'link_url'        => '/kelola-absen-pegawai?tab=perbaikan',
-                        'link_label'      => 'Lihat & Proses Perbaikan',
-                        'prioritas'       => 'warning',
-                        'target_platform' => 'both',
-                        'topic'           => 'perbaikan_absen_baru',
-                        'created_by'      => $userId,
-                        'created_by_name' => $pegNama,
+                        'judul'            => '📝 Pengajuan Perbaikan Absen Baru',
+                        'pesan'            => "{$pegNama}" . ($unitLabel ? " ({$unitLabel})" : '') . " mengajukan {$jenisLabel} untuk tanggal {$tglLabel}. Alasan: {$alasan}",
+                        'link_url'         => '/kelola-absen-pegawai?tab=perbaikan',
+                        'link_label'       => 'Lihat & Proses Perbaikan',
+                        'prioritas'        => 'warning',
+                        'target_platform'  => 'both',
+                        'topic'            => 'perbaikan_absen_baru',
+                        'unit'             => !empty($pegUnitsNorm) ? implode(',', $pegUnitsNorm) : $pegUnit,
+                        'notify_admins'    => true,
+                        'admin_perm_slugs' => ['absen_pegawai.approve', 'absen_pegawai.update'],
+                        'created_by'       => $userId,
+                        'created_by_name'  => $pegNama,
                     ]);
                 }
             }

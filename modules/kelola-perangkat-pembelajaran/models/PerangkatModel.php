@@ -1240,15 +1240,18 @@ class PerangkatModel
                 . "Status Pengumpulan: {$ketInfo}.";
 
             PusatNotifikasiModel::sendPersonalNotification($targetUserIds, array_keys($approverPegawaiIds), [
-                'judul'           => "📥 Pengumpulan {$tipeLabel} Baru",
-                'pesan'           => $pesan,
-                'link_url'        => '/kelola-perangkat-pembelajaran/verifikasi?tab=pending&tipe=' . urlencode((string)($item['tipe'] ?? 'semua')),
-                'link_label'      => 'Periksa & Verifikasi',
-                'prioritas'       => ($ketepatan === 'terlambat') ? 'warning' : 'info',
-                'target_platform' => 'both',
-                'topic'           => 'perangkat_submit_' . ($item['tipe'] ?? 'doc'),
-                'created_by'      => $senderId,
-                'created_by_name' => $guruNama,
+                'judul'            => "📥 Pengumpulan {$tipeLabel} Baru",
+                'pesan'            => $pesan,
+                'link_url'         => '/kelola-perangkat-pembelajaran/verifikasi?tab=pending&tipe=' . urlencode((string)($item['tipe'] ?? 'semua')),
+                'link_label'       => 'Periksa & Verifikasi',
+                'prioritas'        => ($ketepatan === 'terlambat') ? 'warning' : 'info',
+                'target_platform'  => 'both',
+                'topic'            => 'perangkat_submit_' . ($item['tipe'] ?? 'doc'),
+                'unit'             => $unitNorm,
+                'notify_admins'    => true,
+                'admin_perm_slugs' => ['perangkat.approve'],
+                'created_by'       => $senderId,
+                'created_by_name'  => $guruNama,
             ]);
         } catch (Throwable $e) {
             error_log('notifyAdminsOnSubmission error: ' . $e->getMessage());

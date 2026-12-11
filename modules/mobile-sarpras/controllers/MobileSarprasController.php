@@ -391,7 +391,26 @@ class MobileSarprasController
             $barangStatus = 'Dalam Perbaikan';
         }
         $db->query("UPDATE sarpras_barang SET status = ? WHERE id = ?", [$barangStatus, $_POST['barang_id']]);
-        
+
+        try {
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $pelapor = trim((string)($_POST['dilaporkan_oleh'] ?? 'Petugas'));
+                $desk = mb_strimwidth(trim((string)($_POST['deskripsi_kerusakan'] ?? '')), 0, 110, '...');
+                PusatNotifikasiModel::notifyAdmins([
+                    'judul'           => '🔧 Laporan Kerusakan Sarpras Baru',
+                    'pesan'           => "{$pelapor} melaporkan kerusakan sarana/prasarana: {$desk} (Status: {$status}).",
+                    'link_url'        => '/kelola-sarpras',
+                    'link_label'      => 'Buka Kelola Sarpras',
+                    'prioritas'       => 'warning',
+                    'target_platform' => 'both',
+                    'topic'           => 'sarpras_maintenance',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $pelapor,
+                ], null, ['sarpras.view', 'sarpras.update']);
+            }
+        } catch (Throwable $e) {}
+
         $_SESSION['flash_success'] = 'Laporan perbaikan berhasil disubmit!';
         header('Location: ' . url('mobile-sarpras/maintenance'));
         exit;
@@ -417,7 +436,27 @@ class MobileSarprasController
         ]);
         
         $db->query("UPDATE sarpras_barang SET status = 'Dipinjam' WHERE id = ?", [$_POST['barang_id']]);
-        
+
+        try {
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $peminjam = trim((string)($_POST['peminjam'] ?? 'Peminjam'));
+                $jml = (int)($_POST['jumlah'] ?? 1);
+                $ket = mb_strimwidth(trim((string)($_POST['keterangan'] ?? '')), 0, 90, '...');
+                PusatNotifikasiModel::notifyAdmins([
+                    'judul'           => '📦 Peminjaman Sarpras Baru',
+                    'pesan'           => "{$peminjam} meminjam barang sarpras ({$jml} unit, kode {$kodePinjam})." . ($ket !== '' ? " Keperluan: {$ket}" : ''),
+                    'link_url'        => '/kelola-sarpras',
+                    'link_label'      => 'Lihat Peminjaman Sarpras',
+                    'prioritas'       => 'info',
+                    'target_platform' => 'both',
+                    'topic'           => 'sarpras_peminjaman',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $peminjam,
+                ], null, ['sarpras.view', 'sarpras.update']);
+            }
+        } catch (Throwable $e) {}
+
         $_SESSION['flash_success'] = 'Peminjaman berhasil dicatat!';
         header('Location: ' . url('mobile-sarpras/peminjaman'));
         exit;
@@ -467,7 +506,27 @@ class MobileSarprasController
             date('Y-m-d'),
             'Diajukan'
         ]);
-        
+
+        try {
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $pengaju = trim((string)($_POST['pengaju'] ?? 'Pegawai'));
+                $namaBrg = trim((string)($_POST['nama_barang'] ?? 'Barang'));
+                $jml = (int)($_POST['jumlah'] ?? 1);
+                PusatNotifikasiModel::notifyAdmins([
+                    'judul'           => '🛒 Pengajuan Pembelian Sarpras Baru',
+                    'pesan'           => "{$pengaju} mengajukan pembelian {$namaBrg} ({$jml} unit). Menunggu verifikasi Admin.",
+                    'link_url'        => '/kelola-sarpras',
+                    'link_label'      => 'Lihat Pengajuan Sarpras',
+                    'prioritas'       => 'warning',
+                    'target_platform' => 'both',
+                    'topic'           => 'sarpras_pengajuan',
+                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                    'created_by_name' => $pengaju,
+                ], null, ['sarpras.view', 'sarpras.update']);
+            }
+        } catch (Throwable $e) {}
+
         $_SESSION['flash_success'] = 'Pengajuan pembelian berhasil dikirim!';
         header('Location: ' . url('mobile-sarpras'));
         exit;

@@ -587,6 +587,30 @@ class KeterlambatanSiswaModel
             'sumber'             => $sumberClean,
         ]);
 
+        // Jika siswa mencapai >= 3x keterlambatan dalam bulan yang sama, kirim peringatan ke Lonceng Admin
+        try {
+            $ym = substr($tanggal, 0, 7);
+            $cntRow = self::db()->find(
+                "SELECT COUNT(*) AS c FROM `keterlambatan_siswa` WHERE DATE_FORMAT(tanggal, '%Y-%m') = ? AND ((siswa_id IS NOT NULL AND siswa_id = ?) OR (siswa_id IS NULL AND LOWER(TRIM(nama_siswa)) = LOWER(TRIM(?)) AND LOWER(TRIM(kelas)) = LOWER(TRIM(?))))",
+                [$ym, (int)$siswaId, $namaSiswa, $kelas]
+            );
+            $cntBulan = (int)($cntRow['c'] ?? 0);
+            if ($cntBulan >= 3 && is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                PusatNotifikasiModel::notifyAdmins([
+                    'judul'           => "🚨 Peringatan Keterlambatan Siswa ({$cntBulan}x Bulan Ini)",
+                    'pesan'           => "{$namaSiswa} ({$kelas}) telah terlambat {$cntBulan} kali pada bulan {$ym}. Perlu tindak lanjut pembinaan / pemanggilan orang tua.",
+                    'link_url'        => '/kelola-keterlambatan-siswa',
+                    'link_label'      => 'Lihat Keterlambatan Siswa',
+                    'prioritas'       => 'urgent',
+                    'target_platform' => 'both',
+                    'topic'           => 'keterlambatan_siswa_3x',
+                    'created_by'      => $guruPencatatId > 0 ? $guruPencatatId : null,
+                    'created_by_name' => $guruPencatatNama ?: 'Guru Piket',
+                ], $unit, ['keterlambatan_siswa.view', 'keterlambatan_siswa.update']);
+            }
+        } catch (Throwable $e) {}
+
         return self::findById($newId) ?? ['id' => $newId, 'kode_keterlambatan' => $kode];
     }
 
