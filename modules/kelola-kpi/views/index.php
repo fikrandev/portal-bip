@@ -82,14 +82,17 @@ $predBadge = static function (?string $pr): string {
                     $myRow = $kpiRows[0] ?? null;
                 ?>
                     <button type="button" onclick='openSubmitKpiModal(<?= json_encode([
-                        "folder_id" => $selFolderId,
-                        "folder_nama" => $activeFolder["nama_folder"] ?? "",
-                        "pegawai_id" => $personalPid,
-                        "nama" => $myRow["nama"] ?? Auth::name(),
-                        "file_link" => $myRow["file_link"] ?? "",
-                        "file_pdf_nama" => $myRow["file_pdf_nama"] ?? "",
-                        "catatan_pegawai" => $myRow["catatan_pegawai"] ?? "",
-                        "alasan_penolakan" => $myRow["alasan_penolakan"] ?? "",
+                        "folder_id"         => $selFolderId,
+                        "folder_nama"       => $activeFolder["nama_folder"] ?? "",
+                        "pegawai_id"        => $personalPid,
+                        "nama"              => $myRow["nama"] ?? ($personalPegawai["nama_tampil"] ?? Auth::name()),
+                        "jabatan_penugasan" => $myRow["jabatan_penugasan"] ?? ($personalPegawai["jabatan_penugasan"] ?? "-"),
+                        "unit_penugasan"    => $myRow["unit_penugasan"] ?? ($personalPegawai["unit_penugasan"] ?? "-"),
+                        "nilai_kpi"         => $myRow["nilai_kpi"] ?? null,
+                        "file_link"         => $myRow["file_link"] ?? "",
+                        "file_pdf_nama"     => $myRow["file_pdf_nama"] ?? "",
+                        "catatan_pegawai"   => $myRow["catatan_pegawai"] ?? "",
+                        "alasan_penolakan"  => $myRow["alasan_penolakan"] ?? "",
                     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
                             class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-md cursor-pointer">
                         📤 <?= ($myRow && $myRow['status'] !== 'belum') ? 'Perbarui / Kirim Ulang KPI' : 'Kumpulkan KPI Sekarang' ?>
@@ -167,7 +170,7 @@ $predBadge = static function (?string $pr): string {
                                 <a href="<?= url(ltrim($myRow['file_pdf'], '/')) ?>" target="_blank" class="underline font-bold text-amber-200">📄 Lihat PDF</a>
                             <?php endif; ?>
                             <?php if (!empty($myRow['file_link'])): ?>
-                                <a href="<?= e($myRow['file_link']) ?>" target="_blank" rel="noopener" class="underline font-bold text-emerald-200">🔗 Buka Link</a>
+                                <a href="<?= e($myRow['file_link']) ?>" target="_blank" rel="noopener" class="underline font-bold text-emerald-200"><?= stripos((string)$myRow['file_link'], 'canva.com') !== false ? '🎨 Link Canva' : '🔗 Buka Link' ?></a>
                             <?php endif; ?>
                         </div>
                         <?php if ($myRow['status'] === 'ditolak' && !empty($myRow['alasan_penolakan'])): ?>
@@ -178,14 +181,17 @@ $predBadge = static function (?string $pr): string {
                     </div>
                     <?php if (($activeFolder['status'] ?? 'aktif') === 'aktif'): ?>
                         <button type="button" onclick='openSubmitKpiModal(<?= json_encode([
-                            "folder_id" => $selFolderId,
-                            "folder_nama" => $activeFolder["nama_folder"] ?? "",
-                            "pegawai_id" => $personalPid,
-                            "nama" => $myRow["nama"],
-                            "file_link" => $myRow["file_link"] ?? "",
-                            "file_pdf_nama" => $myRow["file_pdf_nama"] ?? "",
-                            "catatan_pegawai" => $myRow["catatan_pegawai"] ?? "",
-                            "alasan_penolakan" => $myRow["alasan_penolakan"] ?? "",
+                            "folder_id"         => $selFolderId,
+                            "folder_nama"       => $activeFolder["nama_folder"] ?? "",
+                            "pegawai_id"        => $personalPid,
+                            "nama"              => $myRow["nama"],
+                            "jabatan_penugasan" => $myRow["jabatan_penugasan"] ?? ($personalPegawai["jabatan_penugasan"] ?? "-"),
+                            "unit_penugasan"    => $myRow["unit_penugasan"] ?? ($personalPegawai["unit_penugasan"] ?? "-"),
+                            "nilai_kpi"         => $myRow["nilai_kpi"] ?? null,
+                            "file_link"         => $myRow["file_link"] ?? "",
+                            "file_pdf_nama"     => $myRow["file_pdf_nama"] ?? "",
+                            "catatan_pegawai"   => $myRow["catatan_pegawai"] ?? "",
+                            "alasan_penolakan"  => $myRow["alasan_penolakan"] ?? "",
                         ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
                                 class="shrink-0 px-5 py-3 rounded-2xl bg-white text-primary-800 hover:bg-sky-50 font-extrabold text-xs shadow-md cursor-pointer">
                             📤 <?= $myRow['status'] === 'ditolak' ? 'Perbaiki & Kirim Ulang' : ($myRow['status'] === 'belum' ? 'Upload File / Link KPI' : 'Update File / Link KPI') ?>
@@ -449,7 +455,7 @@ $predBadge = static function (?string $pr): string {
                             <th class="py-3 px-3">Nama &amp; Unit Penugasan</th>
                             <th class="py-3 px-3 text-center">Nilai KPI</th>
                             <th class="py-3 px-3 text-center">File PDF</th>
-                            <th class="py-3 px-3 text-center">File Link</th>
+                            <th class="py-3 px-3 text-center">Link Canva / Dokumen</th>
                             <th class="py-3 px-3">Status Approval</th>
                             <th class="py-3 px-3 text-right">Aksi</th>
                         </tr>
@@ -462,15 +468,25 @@ $predBadge = static function (?string $pr): string {
                         <?php else: foreach ($kpiRows as $idx => $r):
                             [$stLbl, $stCls] = $statusBadge($r['status']);
                             $submitPayload = json_encode([
-                                'folder_id'        => $selFolderId,
-                                'folder_nama'      => $activeFolder['nama_folder'] ?? '',
-                                'pegawai_id'       => $r['pegawai_id'],
-                                'nama'             => $r['nama'],
-                                'file_link'        => $r['file_link'] ?? '',
-                                'file_pdf_nama'    => $r['file_pdf_nama'] ?? '',
-                                'catatan_pegawai'  => $r['catatan_pegawai'] ?? '',
-                                'nilai_kpi'        => $r['nilai_kpi'],
-                                'alasan_penolakan' => $r['alasan_penolakan'] ?? '',
+                                'folder_id'         => $selFolderId,
+                                'folder_nama'       => $activeFolder['nama_folder'] ?? '',
+                                'pegawai_id'        => $r['pegawai_id'],
+                                'nama'              => $r['nama'],
+                                'jabatan_penugasan' => $r['jabatan_penugasan'] ?? '-',
+                                'unit_penugasan'    => $r['unit_penugasan'] ?? '-',
+                                'file_link'         => $r['file_link'] ?? '',
+                                'file_pdf_nama'     => $r['file_pdf_nama'] ?? '',
+                                'catatan_pegawai'   => $r['catatan_pegawai'] ?? '',
+                                'nilai_kpi'         => $r['nilai_kpi'],
+                                'alasan_penolakan'  => $r['alasan_penolakan'] ?? '',
+                            ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+
+                            $broadcastOnePayload = json_encode([
+                                'pegawai_id'        => $r['pegawai_id'],
+                                'nama'              => $r['nama'],
+                                'jabatan_penugasan' => $r['jabatan_penugasan'] ?? '-',
+                                'unit_penugasan'    => $r['unit_penugasan'] ?? '-',
+                                'no_wa'             => $r['no_wa'] ?? '',
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 
                             $approvePayload = json_encode([
@@ -521,10 +537,12 @@ $predBadge = static function (?string $pr): string {
                                     <?php endif; ?>
                                 </td>
                                 <td class="py-3 px-3 text-center whitespace-nowrap">
-                                    <?php if (!empty($r['file_link'])): ?>
+                                    <?php if (!empty($r['file_link'])):
+                                        $isCanva = stripos((string)$r['file_link'], 'canva.com') !== false;
+                                    ?>
                                         <a href="<?= e($r['file_link']) ?>" target="_blank" rel="noopener"
-                                           class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold">
-                                            🔗 Buka Link ↗
+                                           class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg <?= $isCanva ? 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200' ?> border font-bold">
+                                            <?= $isCanva ? '🎨 Link Canva ↗' : '🔗 Buka Link ↗' ?>
                                         </a>
                                     <?php else: ?>
                                         <span class="text-slate-300">-</span>
@@ -544,6 +562,12 @@ $predBadge = static function (?string $pr): string {
                                     <?php endif; ?>
                                 </td>
                                 <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
+                                    <?php if ($canBroadcast && !$isPersonal): ?>
+                                        <button type="button" onclick='openBroadcastModalForPegawai(<?= $broadcastOnePayload ?>)'
+                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold cursor-pointer" title="Broadcast Link Pengumpulan langsung ke pegawai ini (WA + Push)">
+                                            📢 Kirim Link
+                                        </button>
+                                    <?php endif; ?>
                                     <button type="button" onclick="openKpiHistoryModal(<?= (int)$r['pegawai_id'] ?>)"
                                             class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold cursor-pointer" title="Lihat Riwayat & Perkembangan KPI">
                                         📈 Riwayat
@@ -631,20 +655,22 @@ $predBadge = static function (?string $pr): string {
                                             <?php if (!empty($r['file_pdf'])): ?>
                                                 <a href="<?= url(ltrim($r['file_pdf'], '/')) ?>" target="_blank" data-no-pjax class="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10.5px]">📄 PDF</a>
                                             <?php endif; ?>
-                                            <?php if (!empty($r['file_link'])): ?>
-                                                <a href="<?= e($r['file_link']) ?>" target="_blank" rel="noopener" class="px-2 py-1 rounded bg-sky-50 text-sky-700 border border-sky-200 font-bold text-[10.5px]">🔗 Link</a>
+                                            <?php if (!empty($r['file_link'])):
+                                                $isCanvaPen = stripos((string)$r['file_link'], 'canva.com') !== false;
+                                            ?>
+                                                <a href="<?= e($r['file_link']) ?>" target="_blank" rel="noopener" class="px-2 py-1 rounded <?= $isCanvaPen ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200' ?> border font-bold text-[10.5px]"><?= $isCanvaPen ? '🎨 Canva' : '🔗 Link' ?></a>
                                             <?php endif; ?>
                                             <?php if (empty($r['file_pdf']) && empty($r['file_link'])): ?>
                                                 <span class="text-slate-300 text-[10.5px]">Belum ada</span>
                                             <?php endif; ?>
                                         </td>
                                         <td class="py-2.5 px-3 text-center">
-                                            <input type="number" step="0.01" min="0" max="100"
+                                            <input type="text" inputmode="decimal"
                                                    name="penilaian[<?= $pid ?>][nilai_kpi]"
                                                    value="<?= $r['nilai_kpi'] !== null ? e((string)$r['nilai_kpi']) : '' ?>"
                                                    <?= $canNilai ? '' : 'readonly' ?>
                                                    oninput="updatePredikatBadge(this, 'pred-<?= $pid ?>')"
-                                                   placeholder="0 - 100"
+                                                   placeholder="cth: 88.75"
                                                    class="w-24 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-mono font-extrabold text-center text-slate-900 focus:border-primary-500 outline-none">
                                         </td>
                                         <td class="py-2.5 px-3 text-center">
@@ -863,17 +889,49 @@ $predBadge = static function (?string $pr): string {
 
             <div id="mks_reject_alert" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800"></div>
 
+            <!-- Identitas Pegawai Otomatis Terisi dari Penugasan Aktif -->
+            <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">👤 Identitas Pegawai (Otomatis dari Penugasan)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                        <label class="block text-[10.5px] font-bold text-slate-600 mb-1">Nama Lengkap</label>
+                        <input type="text" id="mks_nama_display" readonly
+                               class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white/90 font-extrabold text-slate-900 cursor-not-allowed">
+                    </div>
+                    <div>
+                        <label class="block text-[10.5px] font-bold text-slate-600 mb-1">Jabatan &amp; Unit Penugasan</label>
+                        <input type="text" id="mks_jabatan_display" readonly
+                               class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white/90 font-bold text-indigo-900 cursor-not-allowed">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Nilai KPI (Desimal: mendukung titik maupun koma) -->
             <div>
-                <label class="block font-bold text-slate-700 mb-1">Upload File PDF KPI (Opsional jika isi Link, maks 10 MB)</label>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="block font-bold text-slate-700">Nilai KPI (Bisa Desimal, 0–100)</label>
+                    <span id="mks_predikat_badge" class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-500 border-slate-200">-</span>
+                </div>
+                <input type="text" inputmode="decimal" name="nilai_kpi" id="mks_nilai"
+                       oninput="updatePredikatBadge(this, 'mks_predikat_badge')"
+                       placeholder="Contoh: 88.75 atau 88,75"
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 font-mono font-extrabold text-slate-900">
+                <p class="text-[10.5px] text-slate-400 mt-0.5">Mendukung angka desimal hingga 2 angka di belakang koma (misal <code>91.50</code> atau <code>87,25</code>).</p>
+            </div>
+
+            <!-- Input Link Canva / Dokumen -->
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">🎨 Link Canva KPI (atau Google Drive / Link Dokumen)</label>
+                <input type="url" name="file_link" id="mks_link" placeholder="https://www.canva.com/design/..."
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-violet-500 font-medium">
+            </div>
+
+            <!-- Upload File PDF -->
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">📄 Upload File PDF KPI (Maks. 10 MB)</label>
                 <input type="file" name="file_pdf" accept="application/pdf,.pdf"
                        class="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-rose-50 file:text-rose-700 hover:file:bg-rose-100 cursor-pointer bg-slate-50 border border-slate-200 rounded-xl p-1">
                 <div id="mks_existing_pdf" class="text-[11px] text-emerald-700 font-semibold mt-1 hidden"></div>
-            </div>
-
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">File Link KPI (Google Drive / Spreadsheet / Canva / Lainnya)</label>
-                <input type="url" name="file_link" id="mks_link" placeholder="https://drive.google.com/..."
-                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-medium">
             </div>
 
             <div>
@@ -882,15 +940,10 @@ $predBadge = static function (?string $pr): string {
             </div>
 
             <?php if (!$isPersonal && ($canApprove || $canNilai)): ?>
-                <div class="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                    <div>
-                        <label class="block font-bold text-slate-700 mb-1">Nilai KPI (Opsional, 0-100)</label>
-                        <input type="number" step="0.01" min="0" max="100" name="nilai_kpi" id="mks_nilai" placeholder="Contoh: 88.5"
-                               class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold">
-                    </div>
-                    <label class="flex items-center gap-2 pt-5 font-bold text-emerald-700 cursor-pointer">
+                <div class="pt-2 border-t border-slate-100">
+                    <label class="inline-flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
                         <input type="checkbox" name="langsung_approve" value="1" checked class="rounded border-slate-300 text-emerald-600">
-                        <span>Langsung Disetujui</span>
+                        <span>Langsung Disetujui (Admin)</span>
                     </label>
                 </div>
             <?php endif; ?>
@@ -947,8 +1000,8 @@ $predBadge = static function (?string $pr): string {
 
             <div id="mka_nilai_wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Nilai KPI (Opsional, 0–100)</label>
-                    <input type="number" step="0.01" min="0" max="100" name="nilai_kpi" id="mka_nilai" placeholder="Contoh: 92.5"
+                    <label class="block font-bold text-slate-700 mb-1">Nilai KPI (Desimal, 0–100)</label>
+                    <input type="text" inputmode="decimal" name="nilai_kpi" id="mka_nilai" placeholder="Contoh: 92.75 atau 92,75"
                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold">
                 </div>
                 <div>
@@ -982,12 +1035,38 @@ $predBadge = static function (?string $pr): string {
             </div>
             <button type="button" onclick="document.getElementById('modalKpiBroadcast').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
         </div>
-        <form method="POST" action="<?= url('kelola-kpi/broadcast') ?>" class="p-6 space-y-3.5 text-xs">
+        <form method="POST" action="<?= url('kelola-kpi/broadcast') ?>" class="p-6 space-y-3.5 text-xs max-h-[82vh] overflow-y-auto">
             <?= CSRF::field() ?>
             <input type="hidden" name="folder_id" value="<?= $selFolderId ?>">
             <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
+            <input type="hidden" name="single_pegawai_id" id="mkb_single_pid" value="">
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Mode Broadcast: Per Unit vs Masing-Masing Pegawai -->
+            <div>
+                <label class="block font-bold text-slate-700 mb-1.5">Mode Sasaran Broadcast</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 border-emerald-200 bg-emerald-50/50 font-extrabold text-emerald-900 cursor-pointer">
+                        <input type="radio" name="broadcast_scope" value="unit" checked onchange="toggleBroadcastScope()" class="accent-emerald-600">
+                        <span>🏢 Filter Unit (Massal)</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 border-indigo-200 bg-indigo-50/50 font-extrabold text-indigo-900 cursor-pointer">
+                        <input type="radio" name="broadcast_scope" value="individual" onchange="toggleBroadcastScope()" class="accent-indigo-600">
+                        <span>👤 Masing-Masing Pegawai</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Banner Target 1 Pegawai (jika klik tombol Kirim Link di baris) -->
+            <div id="mkb_single_banner" class="hidden p-3 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[10px] font-bold uppercase text-indigo-600">Kirim Langsung ke Pegawai:</div>
+                    <div id="mkb_single_info" class="font-extrabold text-xs"></div>
+                </div>
+                <button type="button" onclick="clearSingleBroadcastTarget()" class="px-2.5 py-1 rounded-lg bg-white text-indigo-700 border border-indigo-200 font-bold text-[10.5px] cursor-pointer">Ubah Target</button>
+            </div>
+
+            <!-- Opsi 1: Filter Unit -->
+            <div id="mkb_unit_wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Filter Unit Penugasan</label>
                     <select name="broadcast_unit" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
@@ -1009,8 +1088,39 @@ $predBadge = static function (?string $pr): string {
                 </div>
             </div>
 
+            <!-- Opsi 2: Pilih Masing-Masing Pegawai -->
+            <div id="mkb_individual_wrap" class="hidden space-y-2">
+                <div class="flex items-center justify-between">
+                    <label class="font-bold text-slate-700">Pilih Pegawai Penerima Link</label>
+                    <span id="mkb_selected_count" class="text-[10.5px] font-extrabold text-indigo-700">0 dipilih</span>
+                </div>
+                <input type="text" id="mkb_search_peg" oninput="filterBroadcastPegawai()" placeholder="Cari nama / jabatan / unit pegawai..."
+                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+                <div id="mkb_pegawai_list" class="max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-slate-50/40">
+                    <?php foreach ($kpiRows as $bp): ?>
+                        <label class="mkb-peg-item flex items-center justify-between gap-2 px-3 py-2 hover:bg-white cursor-pointer"
+                               data-search="<?= e(strtolower($bp['nama'] . ' ' . $bp['jabatan_penugasan'] . ' ' . $bp['unit_penugasan'])) ?>">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" name="pegawai_ids[]" value="<?= (int)$bp['pegawai_id'] ?>" onchange="updateBroadcastSelectedCount()"
+                                       class="mkb-peg-cb rounded border-slate-300 text-indigo-600 shrink-0">
+                                <div class="min-w-0">
+                                    <div class="font-bold text-slate-900 truncate"><?= e($bp['nama']) ?></div>
+                                    <div class="text-[10px] text-slate-500 truncate"><?= e($bp['jabatan_penugasan']) ?> &bull; <?= e($bp['unit_penugasan']) ?></div>
+                                </div>
+                            </div>
+                            <span class="text-[10px] font-mono shrink-0 <?= !empty($bp['no_wa']) ? 'text-emerald-600' : 'text-rose-500' ?>">
+                                <?= !empty($bp['no_wa']) ? 'WA ✓' : 'No WA -' ?>
+                            </span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
             <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                <div class="text-[10px] font-bold uppercase text-slate-400">Link Langsung Akun Personal</div>
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold uppercase text-slate-400">Link Langsung Akun Personal</span>
+                    <button type="button" onclick="copyKpiCollectLink()" class="text-[10.5px] font-bold text-primary-700 hover:underline cursor-pointer">📋 Salin Link</button>
+                </div>
                 <div class="font-mono text-[11px] text-primary-700 break-all"><?= e($collectLinkFull) ?></div>
             </div>
 
@@ -1027,7 +1137,7 @@ $predBadge = static function (?string $pr): string {
 
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Pesan Kustom (Opsional — kosongkan untuk template otomatis)</label>
-                <textarea name="pesan_broadcast" rows="3" placeholder="Placeholder tersedia: {nama}, {unit}, {folder}, {batas}, {link}"
+                <textarea name="pesan_broadcast" rows="3" placeholder="Placeholder tersedia: {nama}, {jabatan}, {unit}, {folder}, {batas}, {link}"
                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"></textarea>
             </div>
 
@@ -1088,7 +1198,64 @@ function openFolderModal(existing) {
 }
 
 function openBroadcastModal() {
-    document.getElementById('modalKpiBroadcast')?.classList.remove('hidden');
+    clearSingleBroadcastTarget();
+    const m = document.getElementById('modalKpiBroadcast');
+    if (!m) return;
+    const unitRadio = m.querySelector('input[name="broadcast_scope"][value="unit"]');
+    if (unitRadio) unitRadio.checked = true;
+    toggleBroadcastScope();
+    m.classList.remove('hidden');
+}
+
+function openBroadcastModalForPegawai(d) {
+    const m = document.getElementById('modalKpiBroadcast');
+    if (!m || !d) return;
+    const indRadio = m.querySelector('input[name="broadcast_scope"][value="individual"]');
+    if (indRadio) indRadio.checked = true;
+    document.getElementById('mkb_single_pid').value = d.pegawai_id || '';
+    document.getElementById('mkb_single_info').textContent = `${d.nama || ''} • ${d.jabatan_penugasan || '-'} (${d.unit_penugasan || '-'})${d.no_wa ? ' • WA: ' + d.no_wa : ' • Belum ada No WA'}`;
+    document.getElementById('mkb_single_banner')?.classList.remove('hidden');
+    m.querySelectorAll('.mkb-peg-cb').forEach(cb => {
+        cb.checked = (String(cb.value) === String(d.pegawai_id));
+    });
+    updateBroadcastSelectedCount();
+    toggleBroadcastScope();
+    m.classList.remove('hidden');
+}
+
+function clearSingleBroadcastTarget() {
+    const sp = document.getElementById('mkb_single_pid');
+    if (sp) sp.value = '';
+    document.getElementById('mkb_single_banner')?.classList.add('hidden');
+    toggleBroadcastScope();
+}
+
+function toggleBroadcastScope() {
+    const m = document.getElementById('modalKpiBroadcast');
+    if (!m) return;
+    const scope = m.querySelector('input[name="broadcast_scope"]:checked')?.value || 'unit';
+    const hasSingle = !!(document.getElementById('mkb_single_pid')?.value);
+    document.getElementById('mkb_unit_wrap')?.classList.toggle('hidden', scope !== 'unit');
+    document.getElementById('mkb_individual_wrap')?.classList.toggle('hidden', scope !== 'individual' || hasSingle);
+    if (scope === 'unit') {
+        const sp = document.getElementById('mkb_single_pid');
+        if (sp) sp.value = '';
+        document.getElementById('mkb_single_banner')?.classList.add('hidden');
+    }
+}
+
+function filterBroadcastPegawai() {
+    const q = (document.getElementById('mkb_search_peg')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('#mkb_pegawai_list .mkb-peg-item').forEach(el => {
+        const hay = el.getAttribute('data-search') || '';
+        el.classList.toggle('hidden', q !== '' && !hay.includes(q));
+    });
+}
+
+function updateBroadcastSelectedCount() {
+    const cnt = document.querySelectorAll('#mkb_pegawai_list .mkb-peg-cb:checked').length;
+    const el = document.getElementById('mkb_selected_count');
+    if (el) el.textContent = cnt + ' dipilih';
 }
 
 function openSubmitKpiModal(d) {
@@ -1096,11 +1263,21 @@ function openSubmitKpiModal(d) {
     if (!m || !d) return;
     document.getElementById('mks_folder_id').value = d.folder_id || '';
     document.getElementById('mks_pegawai_id').value = d.pegawai_id || '';
-    document.getElementById('mks_sub').textContent = `${d.nama || ''} • Folder: ${d.folder_nama || ''}`;
+    const jabatanTxt = d.jabatan_penugasan || '-';
+    const unitTxt = d.unit_penugasan || '-';
+    document.getElementById('mks_sub').textContent = `Folder: ${d.folder_nama || ''}`;
+    const namaEl = document.getElementById('mks_nama_display');
+    if (namaEl) namaEl.value = d.nama || '';
+    const jabEl = document.getElementById('mks_jabatan_display');
+    if (jabEl) jabEl.value = `${jabatanTxt} (${unitTxt})`;
+
     document.getElementById('mks_link').value = d.file_link || '';
     document.getElementById('mks_catatan').value = d.catatan_pegawai || '';
     const nilaiEl = document.getElementById('mks_nilai');
-    if (nilaiEl) nilaiEl.value = (d.nilai_kpi !== null && d.nilai_kpi !== undefined) ? d.nilai_kpi : '';
+    if (nilaiEl) {
+        nilaiEl.value = (d.nilai_kpi !== null && d.nilai_kpi !== undefined) ? d.nilai_kpi : '';
+        updatePredikatBadge(nilaiEl, 'mks_predikat_badge');
+    }
 
     const pdfInfo = document.getElementById('mks_existing_pdf');
     if (pdfInfo) {
@@ -1145,7 +1322,8 @@ function openApproveKpiModal(d) {
             html += `<a href="${kpiEsc(d.file_pdf_url)}" target="_blank" data-no-pjax class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-bold">📄 ${kpiEsc(d.file_pdf_nama || 'File PDF')}</a>`;
         }
         if (d.file_link) {
-            html += `<a href="${kpiEsc(d.file_link)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 font-bold">🔗 Buka File Link ↗</a>`;
+            const isCanva = String(d.file_link).toLowerCase().includes('canva.com');
+            html += `<a href="${kpiEsc(d.file_link)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl ${isCanva ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'} border font-bold">${isCanva ? '🎨 Buka Link Canva ↗' : '🔗 Buka File Link ↗'}</a>`;
         }
         if (!d.file_pdf_url && !d.file_link) {
             html += '<span class="text-slate-400">Belum ada lampiran file/link.</span>';
@@ -1172,7 +1350,7 @@ function toggleRejectReasonBox() {
 function updatePredikatBadge(inputEl, badgeId) {
     const badge = document.getElementById(badgeId);
     if (!badge) return;
-    const raw = String(inputEl.value || '').trim();
+    const raw = String(inputEl.value || '').trim().replace(',', '.');
     if (raw === '' || isNaN(parseFloat(raw))) {
         badge.textContent = '-';
         badge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-500 border-slate-200';
@@ -1258,7 +1436,7 @@ async function openKpiHistoryModal(pegawaiId) {
                 </td>
                 <td class="py-2 px-2.5 space-x-1.5 whitespace-nowrap">
                     ${item.file_pdf_url ? `<a href="${kpiEsc(item.file_pdf_url)}" target="_blank" class="text-rose-700 font-bold hover:underline">📄 PDF</a>` : ''}
-                    ${item.file_link ? `<a href="${kpiEsc(item.file_link)}" target="_blank" rel="noopener" class="text-sky-700 font-bold hover:underline">🔗 Link</a>` : ''}
+                    ${item.file_link ? `<a href="${kpiEsc(item.file_link)}" target="_blank" rel="noopener" class="${String(item.file_link).toLowerCase().includes('canva.com') ? 'text-violet-700' : 'text-sky-700'} font-bold hover:underline">${String(item.file_link).toLowerCase().includes('canva.com') ? '🎨 Canva' : '🔗 Link'}</a>` : ''}
                 </td>
                 <td class="py-2 px-2.5 uppercase font-bold text-[10px]">${kpiEsc(item.status)}</td>
             </tr>
@@ -1304,14 +1482,17 @@ async function openKpiHistoryModal(pegawaiId) {
 ?>
 document.addEventListener('DOMContentLoaded', () => {
     openSubmitKpiModal(<?= json_encode([
-        'folder_id'        => $selFolderId,
-        'folder_nama'      => $activeFolder['nama_folder'] ?? '',
-        'pegawai_id'       => $personalPid,
-        'nama'             => $autoRow['nama'] ?? Auth::name(),
-        'file_link'        => $autoRow['file_link'] ?? '',
-        'file_pdf_nama'    => $autoRow['file_pdf_nama'] ?? '',
-        'catatan_pegawai'  => $autoRow['catatan_pegawai'] ?? '',
-        'alasan_penolakan' => $autoRow['alasan_penolakan'] ?? '',
+        'folder_id'         => $selFolderId,
+        'folder_nama'       => $activeFolder['nama_folder'] ?? '',
+        'pegawai_id'        => $personalPid,
+        'nama'              => $autoRow['nama'] ?? ($personalPegawai['nama_tampil'] ?? Auth::name()),
+        'jabatan_penugasan' => $autoRow['jabatan_penugasan'] ?? ($personalPegawai['jabatan_penugasan'] ?? '-'),
+        'unit_penugasan'    => $autoRow['unit_penugasan'] ?? ($personalPegawai['unit_penugasan'] ?? '-'),
+        'nilai_kpi'         => $autoRow['nilai_kpi'] ?? null,
+        'file_link'         => $autoRow['file_link'] ?? '',
+        'file_pdf_nama'     => $autoRow['file_pdf_nama'] ?? '',
+        'catatan_pegawai'   => $autoRow['catatan_pegawai'] ?? '',
+        'alasan_penolakan'  => $autoRow['alasan_penolakan'] ?? '',
     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>);
 });
 <?php endif; ?>

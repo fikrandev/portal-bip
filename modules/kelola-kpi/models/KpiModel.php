@@ -903,8 +903,12 @@ class KpiModel
 
         $nilaiKpi = $existing['nilai_kpi'] ?? null;
         $predikat = $existing['predikat'] ?? null;
-        if ($isAdminDirect && isset($data['nilai_kpi']) && $data['nilai_kpi'] !== '') {
-            $nilaiKpi = max(0, min(100, round((float)str_replace(',', '.', (string)$data['nilai_kpi']), 2)));
+        if (isset($data['nilai_kpi']) && trim((string)$data['nilai_kpi']) !== '') {
+            $rawNilaiStr = str_replace(',', '.', trim((string)$data['nilai_kpi']));
+            if (!is_numeric($rawNilaiStr)) {
+                throw new InvalidArgumentException('Format Nilai KPI tidak valid. Gunakan angka atau desimal (contoh: 88.75 atau 88,75).');
+            }
+            $nilaiKpi = max(0.0, min(100.0, round((float)$rawNilaiStr, 2)));
             $predikat = self::computePredikat($nilaiKpi);
         }
 
@@ -969,8 +973,9 @@ class KpiModel
             );
         }
 
-        $lampiranInfo = trim(($filePdfPath ? 'PDF' : '') . ($filePdfPath && $fileLink ? ' + ' : '') . ($fileLink ? 'Link' : ''));
-        self::addLog($folderId, $subId, $pegawaiId, $aksiLog, $nilaiKpi !== null ? (float)$nilaiKpi : null, "Mengumpulkan KPI ({$lampiranInfo})" . ($catatanPeg ? " — {$catatanPeg}" : ''), $actorUserId, $actorNama);
+        $lampiranInfo = trim(($filePdfPath ? 'PDF' : '') . ($filePdfPath && $fileLink ? ' + ' : '') . ($fileLink ? (stripos($fileLink, 'canva.com') !== false ? 'Link Canva' : 'Link') : ''));
+        $nilaiTxt = ($nilaiKpi !== null) ? (' • Nilai: ' . number_format((float)$nilaiKpi, 2) . ($predikat ? " ({$predikat})" : '')) : '';
+        self::addLog($folderId, $subId, $pegawaiId, $aksiLog, $nilaiKpi !== null ? (float)$nilaiKpi : null, "Mengumpulkan KPI ({$lampiranInfo}){$nilaiTxt}" . ($catatanPeg ? " — {$catatanPeg}" : ''), $actorUserId, $actorNama);
 
         // Kirim notifikasi ke Lonceng & Push Admin saat pegawai mengumpulkan KPI
         if (!$isAdminDirect) {
@@ -979,7 +984,7 @@ class KpiModel
                     require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
                     PusatNotifikasiModel::notifyAdmins([
                         'judul'           => "📊 Pengumpulan KPI Baru: {$peg['nama_tampil']}",
-                        'pesan'           => "{$peg['nama_tampil']} ({$peg['unit_penugasan']}) mengumpulkan file KPI ({$lampiranInfo}) pada folder {$folder['nama_folder']}. Menunggu verifikasi/approval Admin.",
+                        'pesan'           => "{$peg['nama_tampil']} — {$peg['jabatan_penugasan']} ({$peg['unit_penugasan']}) mengumpulkan KPI ({$lampiranInfo}){$nilaiTxt} pada folder {$folder['nama_folder']}. Menunggu verifikasi/approval Admin.",
                         'link_url'        => "/kelola-kpi?tab=data&folder_id={$folderId}",
                         'link_label'      => 'Periksa & Approve KPI',
                         'prioritas'       => 'warning',
@@ -1252,7 +1257,8 @@ class KpiModel
         bool $sendWa,
         bool $sendPush,
         int $actorUserId,
-        string $actorNama
+        string $actorNama,
+        array $specificPegawaiIds = []
     ): array {
         self::init();
         $folder = self::getFolderById($folderId);
@@ -1260,10 +1266,17 @@ class KpiModel
             throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
         }
 
-        $rows = self::getFolderKpiRows($folderId, $unitFilter ?: null);
+        $cleanSpecificIds = array_values(array_unique(array_filter(array_map('intval', $specificPegawaiIds), static fn($v) => $v > 0)));
+        $isIndividualMode = !empty($cleanSpecificIds);
+
+        $rows = self::getFolderKpiRows($folderId, $isIndividualMode ? null : ($unitFilter ?: null));
         $targets = [];
         foreach ($rows as $r) {
-            if ($targetMode === 'belum_dan_ditolak') {
+            if ($isIndividualMode) {
+                if (!in_array((int)$r['pegawai_id'], $cleanSpecificIds, true)) {
+                    continue;
+                }
+            } elseif ($targetMode === 'belum_dan_ditolak') {
                 if (!in_array($r['status'], ['belum', 'ditolak'], true)) {
                     continue;
                 }
@@ -1276,13 +1289,15 @@ class KpiModel
         }
 
         if (empty($targets)) {
-            throw new RuntimeException('Tidak ada pegawai target yang cocok dengan filter unit & status tersebut.');
+            throw new RuntimeException('Tidak ada pegawai target yang cocok dengan filter yang dipilih.');
         }
 
         $relLink  = "/kelola-kpi?tab=data&folder_id={$folderId}&submit=1";
         $fullLink = self::buildPublicUrl($relLink);
         $batasStr = !empty($folder['batas_tanggal']) ? self::formatTanggalIndo($folder['batas_tanggal'], true) : 'Secepatnya';
-        $unitLabel = trim((string)$unitFilter) !== '' ? trim((string)$unitFilter) : ($folder['unit'] ?: 'Semua Unit');
+        $unitLabel = $isIndividualMode
+            ? (count($targets) === 1 ? ($targets[0]['nama'] . ' — ' . $targets[0]['unit_penugasan']) : (count($targets) . ' Pegawai Terpilih'))
+            : (trim((string)$unitFilter) !== '' ? trim((string)$unitFilter) : ($folder['unit'] ?: 'Semua Unit'));
 
         $pegawaiIds = array_map(static fn($t) => (int)$t['pegawai_id'], $targets);
         $pushCount = 0;
@@ -1292,7 +1307,7 @@ class KpiModel
                     require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
                     $pesanPush = trim($customPesan) !== ''
                         ? trim($customPesan)
-                        : "Pengumpulan KPI untuk folder {$folder['nama_folder']} (Unit: {$unitLabel}) telah dibuka. Batas waktu: {$batasStr}. Klik tautan untuk mengunggah file PDF atau Link KPI Anda.";
+                        : "Pengumpulan KPI untuk folder {$folder['nama_folder']} telah dibuka. Batas waktu: {$batasStr}. Klik tautan untuk mengisi Nilai KPI, Link Canva, dan Upload File PDF Anda.";
                     $pRes = PusatNotifikasiModel::sendPersonalNotification([], $pegawaiIds, [
                         'judul'           => "📢 Pengumpulan KPI: {$folder['nama_folder']}",
                         'pesan'           => $pesanPush,
@@ -1328,18 +1343,19 @@ class KpiModel
                         }
                         $body = trim($customPesan) !== ''
                             ? str_replace(
-                                ['{nama}', '{unit}', '{folder}', '{batas}', '{link}'],
-                                [$t['nama'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $fullLink],
+                                ['{nama}', '{jabatan}', '{unit}', '{folder}', '{batas}', '{link}'],
+                                [$t['nama'], $t['jabatan_penugasan'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $fullLink],
                                 trim($customPesan)
                             )
                             : "*📢 PENGUMPULAN DATA KPI PEGAWAI*\n\n"
                                 . "Yth. *{$t['nama']}*\n"
+                                . "Jabatan : {$t['jabatan_penugasan']}\n"
                                 . "Unit    : {$t['unit_penugasan']}\n"
                                 . "Folder  : *{$folder['nama_folder']}*\n"
                                 . "Batas   : {$batasStr}\n\n"
-                                . "Silakan mengumpulkan *File PDF* atau *Link KPI* Anda langsung melalui akun personal pada tautan berikut:\n"
+                                . "Silakan mengumpulkan *Nilai KPI*, *Link Canva*, dan *File PDF* Anda langsung melalui akun personal pada tautan berikut:\n"
                                 . "{$fullLink}\n\n"
-                                . "_Terima kasih atas kerja samanya._";
+                                . "_Nama & Jabatan Anda sudah otomatis terisi saat tautan dibuka. Terima kasih._";
                         if (strpos($body, $fullLink) === false) {
                             $body .= "\n\nLink Pengumpulan:\n{$fullLink}";
                         }
@@ -1366,10 +1382,10 @@ class KpiModel
         self::addLog(
             $folderId,
             null,
-            null,
+            count($targets) === 1 ? (int)$targets[0]['pegawai_id'] : null,
             'broadcast',
             null,
-            "Broadcast link pengumpulan Unit {$unitLabel} ({$targetMode}): " . count($targets) . " target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped}; Push akun: {$pushCount})",
+            "Broadcast link pengumpulan (" . ($isIndividualMode ? 'Personal: ' : 'Unit: ') . "{$unitLabel}): " . count($targets) . " target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped}; Push akun: {$pushCount})",
             $actorUserId,
             $actorNama
         );

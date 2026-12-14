@@ -110,6 +110,16 @@ class KpiController
             ? KpiModel::getPegawaiKpiHistory($personalPid)
             : null;
 
+        $personalPegawai = null;
+        if ($personalPid > 0) {
+            if (!empty($personalHistory['pegawai'])) {
+                $personalPegawai = $personalHistory['pegawai'];
+            } else {
+                $pList = KpiModel::getAssignedPegawaiList(null, null, $personalPid);
+                $personalPegawai = $pList[0] ?? null;
+            }
+        }
+
         $pageTitle = 'Data KPI';
         $breadcrumbs = [
             ['label' => 'Kepegawaian', 'url' => url('dashboard')],
@@ -315,6 +325,7 @@ class KpiController
         CSRF::validate();
 
         $folderId    = (int)($_POST['folder_id'] ?? 0);
+        $broadcastScope = trim((string)($_POST['broadcast_scope'] ?? 'unit'));
         $unitFilter  = trim((string)($_POST['broadcast_unit'] ?? ''));
         $targetMode  = trim((string)($_POST['target_mode'] ?? 'belum_dan_ditolak'));
         $customPesan = trim((string)($_POST['pesan_broadcast'] ?? ''));
@@ -322,6 +333,24 @@ class KpiController
         $sendPush    = !empty($_POST['kirim_push']);
         $returnTab   = trim((string)($_POST['return_tab'] ?? 'data'));
         $redirect    = url('kelola-kpi?tab=' . urlencode($returnTab) . ($folderId > 0 ? '&folder_id=' . $folderId : ''));
+
+        $specificPegawaiIds = [];
+        if ($broadcastScope === 'individual' || !empty($_POST['single_pegawai_id']) || !empty($_POST['pegawai_ids'])) {
+            if (!empty($_POST['single_pegawai_id'])) {
+                $specificPegawaiIds[] = (int)$_POST['single_pegawai_id'];
+            }
+            if (!empty($_POST['pegawai_ids']) && is_array($_POST['pegawai_ids'])) {
+                foreach ($_POST['pegawai_ids'] as $pidRaw) {
+                    if ((int)$pidRaw > 0) {
+                        $specificPegawaiIds[] = (int)$pidRaw;
+                    }
+                }
+            }
+            $specificPegawaiIds = array_values(array_unique(array_filter($specificPegawaiIds)));
+            if ($broadcastScope === 'individual' && empty($specificPegawaiIds)) {
+                Response::redirect($redirect, 'Pilih minimal 1 pegawai untuk broadcast per masing-masing pegawai.', 'error');
+            }
+        }
 
         if (!$sendWa && !$sendPush) {
             Response::redirect($redirect, 'Pilih minimal satu kanal pengiriman (WhatsApp atau Push Notifikasi).', 'error');
@@ -336,7 +365,8 @@ class KpiController
                 $sendWa,
                 $sendPush,
                 (int)(Auth::id() ?? 1),
-                Auth::name() ?: 'Admin'
+                Auth::name() ?: 'Admin',
+                $specificPegawaiIds
             );
             $parts = [];
             if ($sendWa) {
