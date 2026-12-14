@@ -5,6 +5,10 @@
  */
 $tab = $filters['tab'] ?? 'dashboard';
 $selFolderId = (int)($filters['folder_id'] ?? 0);
+$isFolderListMode = !empty($isDataFolderListMode);
+$activeAccepting = $activeFolder ? KpiModel::isFolderAccepting($activeFolder) : false;
+$activeStateCode = $activeFolder ? KpiModel::getFolderStateCode($activeFolder) : 'tutup';
+$activeClosureReason = $activeFolder ? KpiModel::getFolderClosureReason($activeFolder) : null;
 $stats = $dashboard['stats'] ?? [];
 $byUnit = $dashboard['by_unit'] ?? [];
 $trend = $dashboard['trend'] ?? [];
@@ -78,7 +82,7 @@ $predBadge = static function (?string $pr): string {
                         📢 Kirim Link Sekaligus (WA + Push)
                     </button>
                 <?php endif; ?>
-                <?php if ($isPersonal && $activeFolder && ($activeFolder['status'] ?? 'aktif') === 'aktif'):
+                <?php if ($isPersonal && $activeFolder && $activeAccepting):
                     $myRow = $kpiRows[0] ?? null;
                 ?>
                     <button type="button" onclick='openSubmitKpiModal(<?= json_encode([
@@ -102,33 +106,60 @@ $predBadge = static function (?string $pr): string {
         </div>
 
         <!-- Active Folder Selector Strip -->
-        <?php if (!empty($folders)): ?>
+        <?php if (!empty($folders) && !$isFolderListMode): ?>
             <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <form method="GET" action="<?= url('kelola-kpi') ?>" class="flex flex-wrap items-center gap-2 text-xs">
                     <input type="hidden" name="tab" value="<?= e($tab) ?>">
                     <?php if (!empty($filters['unit'])): ?><input type="hidden" name="unit" value="<?= e($filters['unit']) ?>"><?php endif; ?>
                     <span class="font-extrabold text-slate-600">📁 Folder Periode:</span>
                     <select name="folder_id" onchange="this.form.submit()" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-900 min-w-[220px]">
-                        <?php foreach ($folders as $f): ?>
+                        <?php foreach ($folders as $f):
+                            $fSt = $f['state_code'] ?? KpiModel::getFolderStateCode($f);
+                            $fTag = $fSt === 'tutup' ? ' [TUTUP]' : ($fSt === 'expired' ? ' [WAKTU HABIS]' : '');
+                        ?>
                             <option value="<?= (int)$f['id'] ?>" <?= (int)$f['id'] === $selFolderId ? 'selected' : '' ?>>
-                                <?= e($f['nama_folder']) ?> (<?= e($f['unit']) ?>) <?= $f['status'] === 'tutup' ? '[TUTUP]' : '' ?>
+                                <?= e($f['nama_folder']) ?> (<?= e($f['unit']) ?>)<?= $fTag ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </form>
 
-                <?php if ($activeFolder): ?>
+                <?php if ($activeFolder):
+                    $activeDeadlinePayload = json_encode([
+                        'id'               => (int)$activeFolder['id'],
+                        'nama_folder'      => $activeFolder['nama_folder'],
+                        'unit'             => $activeFolder['unit'],
+                        'status'           => $activeFolder['status'],
+                        'batas_tanggal'    => !empty($activeFolder['batas_tanggal']) ? date('Y-m-d\TH:i', strtotime($activeFolder['batas_tanggal'])) : '',
+                        'is_accepting'     => $activeAccepting,
+                        'is_expired'       => ($activeStateCode === 'expired'),
+                        'belum_kumpul'     => (int)($activeFolder['belum_kumpul'] ?? 0),
+                        'return_tab'       => $tab,
+                        'return_folder_id' => $selFolderId,
+                        'suggest_reopen'   => !$activeAccepting,
+                    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+                ?>
                     <div class="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span class="px-2.5 py-1 rounded-full font-bold border <?= $activeFolder['status'] === 'aktif' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200' ?>">
-                            <?= $activeFolder['status'] === 'aktif' ? '● Pengumpulan Dibuka' : '🔒 Ditutup' ?>
+                        <span class="px-2.5 py-1 rounded-full font-bold border <?= $activeAccepting ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ($activeStateCode === 'expired' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-600 border-slate-200') ?>">
+                            <?= $activeAccepting ? '🟢 Aktif Menerima' : ($activeStateCode === 'expired' ? '⏰ Waktu Habis (Terkunci)' : '🔒 Ditutup') ?>
                         </span>
                         <span class="px-2.5 py-1 rounded-full font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                             Unit: <?= e($activeFolder['unit']) ?>
                         </span>
                         <?php if (!empty($activeFolder['batas_tanggal'])): ?>
-                            <span class="px-2.5 py-1 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            <span class="px-2.5 py-1 rounded-full font-bold border <?= $activeStateCode === 'expired' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200' ?>">
                                 ⏰ Batas: <?= e(KpiModel::formatTanggalIndo($activeFolder['batas_tanggal'], true)) ?>
                             </span>
+                        <?php else: ?>
+                            <span class="px-2.5 py-1 rounded-full font-bold bg-slate-50 text-slate-600 border border-slate-200">
+                                ⏰ Tanpa Batas Waktu
+                            </span>
+                        <?php endif; ?>
+                        <?php if ($canFolder): ?>
+                            <button type="button" onclick='openDeadlineModal(<?= $activeDeadlinePayload ?>)'
+                                    class="px-2.5 py-1 rounded-full font-bold cursor-pointer border <?= $activeAccepting ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-xs' ?>">
+                                <?= $activeAccepting ? '✏️ Ubah Batas Waktu' : '🔓 Buka Link &amp; Atur Batas' ?>
+                            </button>
                         <?php endif; ?>
                         <?php if (!$isPersonal): ?>
                             <button type="button" onclick="copyKpiCollectLink()" class="px-2.5 py-1 rounded-full font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer" title="Salin link pengumpulan langsung untuk pegawai">
@@ -138,7 +169,7 @@ $predBadge = static function (?string $pr): string {
                     </div>
                 <?php endif; ?>
             </div>
-        <?php else: ?>
+        <?php elseif (empty($folders)): ?>
             <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
                 <span><strong>Belum ada Folder KPI.</strong> <?= $canFolder ? 'Klik tombol <strong>+ Buat Folder KPI</strong> (misal: KPI Ganjil 2026) untuk mulai membuka pengumpulan KPI.' : 'Hubungi Admin untuk membuat Folder Periode KPI terlebih dahulu.' ?></span>
                 <?php if ($canFolder): ?>
@@ -166,8 +197,10 @@ $predBadge = static function (?string $pr): string {
                         <h2 class="text-lg sm:text-xl font-black">Status KPI Anda: <?= e($stLbl) ?></h2>
                         <div class="flex flex-wrap items-center gap-3 text-xs text-sky-100">
                             <span>Nilai KPI: <strong class="text-white text-sm"><?= $myRow['nilai_kpi'] !== null ? number_format((float)$myRow['nilai_kpi'], 2) . ' (' . e($myRow['predikat']) . ')' : 'Belum Dinilai' ?></strong></span>
-                            <?php if (!empty($myRow['file_pdf'])): ?>
-                                <a href="<?= url(ltrim($myRow['file_pdf'], '/')) ?>" target="_blank" class="underline font-bold text-amber-200">📄 Lihat PDF</a>
+                            <?php if (!empty($myRow['file_pdf'])):
+                                $myPdfUrl = ((int)($myRow['submission_id'] ?? 0) > 0) ? url('kelola-kpi/pdf/' . (int)$myRow['submission_id']) : url(ltrim($myRow['file_pdf'], '/'));
+                            ?>
+                                <a href="<?= e($myPdfUrl) ?>" target="_blank" rel="noopener" data-no-pjax class="underline font-bold text-amber-200">📄 Lihat PDF</a>
                             <?php endif; ?>
                             <?php if (!empty($myRow['file_link'])): ?>
                                 <a href="<?= e($myRow['file_link']) ?>" target="_blank" rel="noopener" class="underline font-bold text-emerald-200"><?= stripos((string)$myRow['file_link'], 'canva.com') !== false ? '🎨 Link Canva' : '🔗 Buka Link' ?></a>
@@ -179,7 +212,7 @@ $predBadge = static function (?string $pr): string {
                             </div>
                         <?php endif; ?>
                     </div>
-                    <?php if (($activeFolder['status'] ?? 'aktif') === 'aktif'): ?>
+                    <?php if ($activeAccepting): ?>
                         <button type="button" onclick='openSubmitKpiModal(<?= json_encode([
                             "folder_id"         => $selFolderId,
                             "folder_nama"       => $activeFolder["nama_folder"] ?? "",
@@ -196,6 +229,10 @@ $predBadge = static function (?string $pr): string {
                                 class="shrink-0 px-5 py-3 rounded-2xl bg-white text-primary-800 hover:bg-sky-50 font-extrabold text-xs shadow-md cursor-pointer">
                             📤 <?= $myRow['status'] === 'ditolak' ? 'Perbaiki & Kirim Ulang' : ($myRow['status'] === 'belum' ? 'Upload File / Link KPI' : 'Update File / Link KPI') ?>
                         </button>
+                    <?php else: ?>
+                        <div class="shrink-0 px-4 py-2.5 rounded-2xl bg-rose-500/30 border border-rose-200/50 text-xs font-extrabold text-white">
+                            <?= $activeStateCode === 'expired' ? '⏰ Waktu Pengisian Habis' : '🔒 Pengumpulan Ditutup' ?>
+                        </div>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
@@ -408,12 +445,252 @@ $predBadge = static function (?string $pr): string {
             </div>
         <?php endif; ?>
 
-    <?php elseif ($tab === 'data'): ?>
-        <!-- ==================== TAB 2: DATA KPI (FILTER PENUGASAN, PDF, LINK, APPROVE, RIWAYAT) ==================== -->
+    <?php elseif ($tab === 'data' && $isFolderListMode): ?>
+        <!-- ==================== TAB 2A: DAFTAR FOLDER KPI (AKTIF MENERIMA & KELOLA BATAS WAKTU) ==================== -->
+        <?php
+        $sortedFolders = $folders;
+        usort($sortedFolders, static function ($a, $b) {
+            $accA = !empty($a['is_accepting']) ? 1 : 0;
+            $accB = !empty($b['is_accepting']) ? 1 : 0;
+            if ($accA !== $accB) {
+                return $accB <=> $accA; // Aktif Menerima tampil paling atas
+            }
+            return 0;
+        });
+        $cntAllFolders = count($sortedFolders);
+        $cntAcceptingFolders = count(array_filter($sortedFolders, static fn($x) => !empty($x['is_accepting'])));
+        $cntClosedOrExpired = $cntAllFolders - $cntAcceptingFolders;
+        ?>
         <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-base font-extrabold text-slate-900">📋 <?= $isPersonal ? 'Data Pengumpulan KPI Saya' : 'Data KPI Pegawai (Sesuai Unit Penugasan)' ?></h2>
+                    <h2 class="text-base font-extrabold text-slate-900">📁 Daftar Folder Penerimaan KPI</h2>
+                    <p class="text-xs text-slate-500">
+                        Pilih folder untuk melihat data KPI pegawai. Anda dapat memantau folder yang sedang <strong>aktif menerima</strong>, mengubah <strong>tanggal batas mengisi</strong>, atau membuka kembali link pengumpulan (otomatis mengirim WA ke yang belum kumpul).
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button type="button" onclick="filterDataFolderCards('all')" data-fbtn="all"
+                            class="kpi-fl-btn px-3 py-1.5 rounded-xl font-bold bg-primary-600 text-white cursor-pointer">
+                        Semua (<?= $cntAllFolders ?>)
+                    </button>
+                    <button type="button" onclick="filterDataFolderCards('aktif')" data-fbtn="aktif"
+                            class="kpi-fl-btn px-3 py-1.5 rounded-xl font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-pointer">
+                        🟢 Aktif Menerima (<?= $cntAcceptingFolders ?>)
+                    </button>
+                    <button type="button" onclick="filterDataFolderCards('locked')" data-fbtn="locked"
+                            class="kpi-fl-btn px-3 py-1.5 rounded-xl font-bold bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer">
+                        🔒 Waktu Habis / Tutup (<?= $cntClosedOrExpired ?>)
+                    </button>
+                </div>
+            </div>
+
+            <?php if (empty($sortedFolders)): ?>
+                <div class="py-12 text-center border-2 border-dashed border-slate-200 rounded-2xl space-y-2">
+                    <div class="text-3xl">📁</div>
+                    <h3 class="text-sm font-extrabold text-slate-800">Belum Ada Folder KPI</h3>
+                    <p class="text-xs text-slate-500">Buat folder periode KPI terlebih dahulu untuk mulai menerima pengumpulan data KPI pegawai.</p>
+                    <?php if ($canFolder): ?>
+                        <button type="button" onclick="openFolderModal()" class="mt-2 px-4 py-2 rounded-xl bg-primary-600 text-white text-xs font-bold cursor-pointer">+ Buat Folder KPI</button>
+                    <?php endif; ?>
+                </div>
+            <?php else: ?>
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="kpiDataFolderGrid">
+                    <?php foreach ($sortedFolders as $f):
+                        $fId = (int)$f['id'];
+                        $fState = $f['state_code'] ?? KpiModel::getFolderStateCode($f);
+                        $fAccepting = !empty($f['is_accepting']);
+                        $fExpired = ($fState === 'expired');
+                        $fTotalTarget = (int)($f['total_target'] ?? 0);
+                        $fSubmitted = (int)($f['total_submitted'] ?? 0);
+                        $fBelum = (int)($f['belum_kumpul'] ?? 0);
+                        $fPct = $fTotalTarget > 0 ? min(100, round(($fSubmitted / $fTotalTarget) * 100, 1)) : 0;
+
+                        $deadlinePayload = json_encode([
+                            'id'               => $fId,
+                            'nama_folder'      => $f['nama_folder'],
+                            'unit'             => $f['unit'],
+                            'status'           => $f['status'],
+                            'batas_tanggal'    => !empty($f['batas_tanggal']) ? date('Y-m-d\TH:i', strtotime($f['batas_tanggal'])) : '',
+                            'is_accepting'     => $fAccepting,
+                            'is_expired'       => $fExpired,
+                            'belum_kumpul'     => $fBelum,
+                            'return_tab'       => 'data',
+                            'return_folder_id' => 0,
+                            'suggest_reopen'   => !$fAccepting,
+                        ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+
+                        $cardBorder = $fAccepting
+                            ? 'border-emerald-300 ring-1 ring-emerald-200/70'
+                            : ($fExpired ? 'border-rose-200 bg-rose-50/15' : 'border-slate-200/90');
+                    ?>
+                        <div class="kpi-data-folder-card bg-white rounded-3xl border <?= $cardBorder ?> shadow-sm p-5 flex flex-col justify-between gap-4 transition-all hover:shadow-md"
+                             data-state="<?= $fAccepting ? 'aktif' : 'locked' ?>">
+                            <div class="space-y-2.5">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <?php if ($fAccepting): ?>
+                                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                                    AKTIF MENERIMA
+                                                </span>
+                                            <?php elseif ($fExpired): ?>
+                                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                                                    ⏰ WAKTU HABIS (TERKUNCI)
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">
+                                                    🔒 DITUTUP
+                                                </span>
+                                            <?php endif; ?>
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                <?= e($f['unit']) ?>
+                                            </span>
+                                        </div>
+                                        <h3 class="text-base font-extrabold text-slate-900 mt-2 truncate" title="<?= e($f['nama_folder']) ?>">
+                                            <?= e($f['nama_folder']) ?>
+                                        </h3>
+                                        <div class="text-[11px] text-slate-500">
+                                            Semester <?= e($f['semester']) ?> &bull; Tahun <?= (int)$f['tahun'] ?>
+                                        </div>
+                                    </div>
+                                    <div class="text-right shrink-0">
+                                        <div class="text-lg font-black text-sky-700"><?= $f['avg_nilai'] !== null ? number_format((float)$f['avg_nilai'], 2) : '-' ?></div>
+                                        <div class="text-[9.5px] text-slate-400 font-bold">Avg Nilai</div>
+                                    </div>
+                                </div>
+
+                                <?php if (!empty($f['batas_tanggal'])): ?>
+                                    <div class="text-[11px] rounded-xl px-3 py-2 font-bold border <?= $fExpired ? 'bg-rose-50 text-rose-800 border-rose-200' : ($fAccepting ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-slate-50 text-slate-600 border-slate-200') ?>">
+                                        ⏰ Batas Isi: <?= e(KpiModel::formatTanggalIndo($f['batas_tanggal'], true)) ?> WITA
+                                        <?php if ($fExpired): ?>
+                                            <div class="text-[10px] font-semibold text-rose-700 mt-0.5">Waktu habis — link pengisian otomatis terkunci.</div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold">
+                                        ⏰ Batas Isi: Tanpa batas waktu
+                                    </div>
+                                <?php endif; ?>
+
+                                <?php if (!$isPersonal): ?>
+                                    <div class="space-y-1">
+                                        <div class="flex items-center justify-between text-[11px]">
+                                            <span class="font-bold text-slate-600">Progres Pengumpulan</span>
+                                            <span class="font-mono font-bold text-slate-800"><?= $fSubmitted ?>/<?= $fTotalTarget ?> (<?= $fPct ?>%)</span>
+                                        </div>
+                                        <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                            <div class="h-full rounded-full <?= $fAccepting ? 'bg-emerald-500' : 'bg-sky-500' ?>" style="width: <?= $fPct ?>%"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="grid grid-cols-4 gap-1.5 text-center text-[10.5px]">
+                                        <div class="p-2 rounded-xl bg-slate-50 border border-slate-100">
+                                            <div class="font-black text-slate-900"><?= $fSubmitted ?></div>
+                                            <div class="text-[9.5px] text-slate-400">Kumpul</div>
+                                        </div>
+                                        <div class="p-2 rounded-xl <?= $fBelum > 0 ? 'bg-rose-50/70 border-rose-100' : 'bg-slate-50 border-slate-100' ?> border">
+                                            <div class="font-black <?= $fBelum > 0 ? 'text-rose-700' : 'text-slate-600' ?>"><?= $fBelum ?></div>
+                                            <div class="text-[9.5px] <?= $fBelum > 0 ? 'text-rose-600' : 'text-slate-400' ?>">Belum</div>
+                                        </div>
+                                        <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
+                                            <div class="font-black text-emerald-700"><?= (int)$f['cnt_disetujui'] ?></div>
+                                            <div class="text-[9.5px] text-emerald-600">Setuju</div>
+                                        </div>
+                                        <div class="p-2 rounded-xl bg-amber-50/70 border border-amber-100">
+                                            <div class="font-black text-amber-700"><?= (int)$f['cnt_menunggu'] ?></div>
+                                            <div class="text-[9.5px] text-amber-700">Pending</div>
+                                        </div>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-[11px]">
+                                <a href="<?= url('kelola-kpi?tab=data&folder_id=' . $fId) ?>"
+                                   class="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-extrabold shadow-xs">
+                                    📂 Buka Data KPI →
+                                </a>
+                                <?php if ($canFolder): ?>
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <button type="button" onclick='openDeadlineModal(<?= $deadlinePayload ?>)'
+                                                class="px-2.5 py-2 rounded-xl font-bold cursor-pointer border <?= $fAccepting ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200' ?>">
+                                            <?= $fAccepting ? '⏰ Ubah Batas' : '🔓 Buka Link (+WA)' ?>
+                                        </button>
+                                        <?php if ($fAccepting): ?>
+                                            <form method="POST" action="<?= url('kelola-kpi/folder/toggle') ?>" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="id" value="<?= $fId ?>">
+                                                <input type="hidden" name="return_tab" value="data">
+                                                <input type="hidden" name="return_folder_id" value="0">
+                                                <button type="submit" onclick="return confirm('Tutup penerimaan link folder <?= e(addslashes($f['nama_folder'])) ?>?')"
+                                                        class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 font-bold cursor-pointer">
+                                                    🔒 Tutup
+                                                </button>
+                                            </form>
+                                        <?php elseif ($fState === 'tutup' && !$fExpired): ?>
+                                            <form method="POST" action="<?= url('kelola-kpi/folder/toggle') ?>" class="inline">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="id" value="<?= $fId ?>">
+                                                <input type="hidden" name="return_tab" value="data">
+                                                <input type="hidden" name="return_folder_id" value="0">
+                                                <button type="submit" onclick="return confirm('Buka kembali folder <?= e(addslashes($f['nama_folder'])) ?>?\nSistem akan otomatis mengirim WhatsApp ke <?= $fBelum ?> pegawai yang belum mengumpulkan.')"
+                                                        class="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                                                    🔓 Buka
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+    <?php elseif ($tab === 'data'): ?>
+        <!-- ==================== TAB 2B: DATA KPI DALAM FOLDER TERPILIH ==================== -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+            <?php if ($activeFolder && !$activeAccepting): ?>
+                <div class="p-4 rounded-2xl <?= $activeStateCode === 'expired' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-amber-50 border-amber-200 text-amber-900' ?> border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div>
+                        <div class="font-extrabold text-sm">
+                            <?= $activeStateCode === 'expired' ? '⏰ Waktu Pengisian Link KPI Sudah Habis (Terkunci)' : '🔒 Folder Pengumpulan KPI Sedang Ditutup' ?>
+                        </div>
+                        <div class="mt-0.5 opacity-90"><?= e($activeClosureReason) ?></div>
+                    </div>
+                    <?php if ($canFolder):
+                        $reopenBannerPayload = json_encode([
+                            'id'               => (int)$activeFolder['id'],
+                            'nama_folder'      => $activeFolder['nama_folder'],
+                            'unit'             => $activeFolder['unit'],
+                            'status'           => $activeFolder['status'],
+                            'batas_tanggal'    => !empty($activeFolder['batas_tanggal']) ? date('Y-m-d\TH:i', strtotime($activeFolder['batas_tanggal'])) : '',
+                            'is_accepting'     => false,
+                            'is_expired'       => ($activeStateCode === 'expired'),
+                            'belum_kumpul'     => (int)($activeFolder['belum_kumpul'] ?? 0),
+                            'return_tab'       => 'data',
+                            'return_folder_id' => $selFolderId,
+                            'suggest_reopen'   => true,
+                        ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+                    ?>
+                        <button type="button" onclick='openDeadlineModal(<?= $reopenBannerPayload ?>)'
+                                class="shrink-0 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold shadow-xs cursor-pointer">
+                            🔓 Buka Link Lagi (+WA Otomatis ke Belum Kumpul)
+                        </button>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="<?= url('kelola-kpi?tab=data') ?>" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
+                            ← Daftar Folder KPI
+                        </a>
+                        <h2 class="text-base font-extrabold text-slate-900">📋 <?= $isPersonal ? 'Data Pengumpulan KPI Saya' : 'Data KPI Pegawai (Sesuai Unit Penugasan)' ?></h2>
+                    </div>
                     <p class="text-xs text-slate-500">Menampilkan Nama, Nilai KPI, File PDF, File Link, Status Verifikasi, serta Riwayat &amp; Perkembangan KPI.</p>
                 </div>
                 <?php if (!$isPersonal && $activeFolder): ?>
@@ -512,18 +789,26 @@ $predBadge = static function (?string $pr): string {
                                 'form_url'          => $r['form_url'] ?? '',
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 
+                            $rowPdfUrl = (!empty($r['file_pdf']) && (int)$r['submission_id'] > 0)
+                                ? url('kelola-kpi/pdf/' . (int)$r['submission_id'])
+                                : (!empty($r['file_pdf']) ? url(ltrim($r['file_pdf'], '/')) : '');
+                            $rowPdfDownloadUrl = (!empty($r['file_pdf']) && (int)$r['submission_id'] > 0)
+                                ? url('kelola-kpi/pdf/' . (int)$r['submission_id'] . '?download=1')
+                                : $rowPdfUrl;
+
                             $approvePayload = json_encode([
-                                'submission_id'   => $r['submission_id'],
-                                'folder_id'       => $selFolderId,
-                                'nama'            => $r['nama'],
-                                'unit_penugasan'  => $r['unit_penugasan'],
-                                'file_pdf_url'    => !empty($r['file_pdf']) ? url(ltrim($r['file_pdf'], '/')) : '',
-                                'file_pdf_nama'   => $r['file_pdf_nama'] ?? 'Dokumen KPI.pdf',
-                                'file_link'       => $r['file_link'] ?? '',
-                                'catatan_pegawai' => $r['catatan_pegawai'] ?? '',
-                                'nilai_kpi'       => $r['nilai_kpi'],
-                                'catatan_penilai' => $r['catatan_penilai'] ?? '',
-                                'status'          => $r['status'],
+                                'submission_id'         => $r['submission_id'],
+                                'folder_id'             => $selFolderId,
+                                'nama'                  => $r['nama'],
+                                'unit_penugasan'        => $r['unit_penugasan'],
+                                'file_pdf_url'          => $rowPdfUrl,
+                                'file_pdf_download_url' => $rowPdfDownloadUrl,
+                                'file_pdf_nama'         => $r['file_pdf_nama'] ?? 'Dokumen KPI.pdf',
+                                'file_link'             => $r['file_link'] ?? '',
+                                'catatan_pegawai'       => $r['catatan_pegawai'] ?? '',
+                                'nilai_kpi'             => $r['nilai_kpi'],
+                                'catatan_penilai'       => $r['catatan_penilai'] ?? '',
+                                'status'                => $r['status'],
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
                         ?>
                             <tr class="hover:bg-slate-50/70">
@@ -556,8 +841,8 @@ $predBadge = static function (?string $pr): string {
                                     <?php endif; ?>
                                 </td>
                                 <td class="py-3 px-3 text-center whitespace-nowrap">
-                                    <?php if (!empty($r['file_pdf'])): ?>
-                                        <a href="<?= url(ltrim($r['file_pdf'], '/')) ?>" target="_blank" data-no-pjax
+                                    <?php if ($rowPdfUrl !== ''): ?>
+                                        <a href="<?= e($rowPdfUrl) ?>" target="_blank" rel="noopener" data-no-pjax
                                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold">
                                             📄 Buka PDF
                                         </a>
@@ -613,7 +898,7 @@ $predBadge = static function (?string $pr): string {
                                             ✓ Approve / Tolak
                                         </button>
                                     <?php endif; ?>
-                                    <?php if ($canSubmit && (($activeFolder['status'] ?? 'aktif') === 'aktif' || !$isPersonal)): ?>
+                                    <?php if ($canSubmit && ($activeAccepting || !$isPersonal)): ?>
                                         <button type="button" onclick='openSubmitKpiModal(<?= $submitPayload ?>)'
                                                 class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">
                                             📤 <?= $r['status'] === 'belum' ? 'Upload' : 'Edit' ?>
@@ -687,8 +972,10 @@ $predBadge = static function (?string $pr): string {
                                             <div class="text-[10.5px] text-slate-500"><?= e($r['unit_penugasan']) ?> &bull; <?= e($r['jabatan_penugasan']) ?></div>
                                         </td>
                                         <td class="py-2.5 px-3 text-center whitespace-nowrap space-x-1">
-                                            <?php if (!empty($r['file_pdf'])): ?>
-                                                <a href="<?= url(ltrim($r['file_pdf'], '/')) ?>" target="_blank" data-no-pjax class="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10.5px]">📄 PDF</a>
+                                            <?php if (!empty($r['file_pdf'])):
+                                                $penPdfUrl = ((int)$r['submission_id'] > 0) ? url('kelola-kpi/pdf/' . (int)$r['submission_id']) : url(ltrim($r['file_pdf'], '/'));
+                                            ?>
+                                                <a href="<?= e($penPdfUrl) ?>" target="_blank" rel="noopener" data-no-pjax class="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10.5px]">📄 PDF</a>
                                             <?php endif; ?>
                                             <?php if (!empty($r['file_link'])):
                                                 $isCanvaPen = stripos((string)$r['file_link'], 'canva.com') !== false;
@@ -756,6 +1043,10 @@ $predBadge = static function (?string $pr): string {
                         <p class="text-xs text-slate-500">Buat folder periode KPI baru (misal: <strong>KPI Ganjil 2026</strong>) lalu pilih Unit targetnya.</p>
                     </div>
                 <?php else: foreach ($folders as $f):
+                    $fSt = $f['state_code'] ?? KpiModel::getFolderStateCode($f);
+                    $fAccepting = !empty($f['is_accepting']);
+                    $fExpired = ($fSt === 'expired');
+                    $fBelum = (int)($f['belum_kumpul'] ?? 0);
                     $fPayload = json_encode([
                         'id'            => (int)$f['id'],
                         'nama_folder'   => $f['nama_folder'],
@@ -765,14 +1056,29 @@ $predBadge = static function (?string $pr): string {
                         'batas_tanggal' => !empty($f['batas_tanggal']) ? date('Y-m-d\TH:i', strtotime($f['batas_tanggal'])) : '',
                         'status'        => $f['status'],
                         'keterangan'    => $f['keterangan'] ?? '',
+                        'is_accepting'  => $fAccepting,
+                        'belum_kumpul'  => $fBelum,
+                    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+                    $fDeadlinePayload = json_encode([
+                        'id'               => (int)$f['id'],
+                        'nama_folder'      => $f['nama_folder'],
+                        'unit'             => $f['unit'],
+                        'status'           => $f['status'],
+                        'batas_tanggal'    => !empty($f['batas_tanggal']) ? date('Y-m-d\TH:i', strtotime($f['batas_tanggal'])) : '',
+                        'is_accepting'     => $fAccepting,
+                        'is_expired'       => $fExpired,
+                        'belum_kumpul'     => $fBelum,
+                        'return_tab'       => 'folder',
+                        'return_folder_id' => (int)$f['id'],
+                        'suggest_reopen'   => !$fAccepting,
                     ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
                 ?>
                     <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 flex flex-col justify-between gap-4">
                         <div class="space-y-2">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
-                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border <?= $f['status'] === 'aktif' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200' ?>">
-                                        <?= $f['status'] === 'aktif' ? '● AKTIF' : '🔒 TUTUP' ?>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold border <?= $fAccepting ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ($fExpired ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-500 border-slate-200') ?>">
+                                        <?= $fAccepting ? '🟢 AKTIF MENERIMA' : ($fExpired ? '⏰ WAKTU HABIS' : '🔒 TUTUP') ?>
                                     </span>
                                     <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                                         <?= e($f['unit']) ?>
@@ -787,8 +1093,8 @@ $predBadge = static function (?string $pr): string {
                             </div>
 
                             <?php if (!empty($f['batas_tanggal'])): ?>
-                                <div class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5 font-semibold">
-                                    ⏰ Batas Kumpul: <?= e(KpiModel::formatTanggalIndo($f['batas_tanggal'], true)) ?>
+                                <div class="text-[11px] rounded-xl px-2.5 py-1.5 font-semibold border <?= $fExpired ? 'text-rose-800 bg-rose-50 border-rose-200' : 'text-amber-800 bg-amber-50 border-amber-200' ?>">
+                                    ⏰ Batas Kumpul: <?= e(KpiModel::formatTanggalIndo($f['batas_tanggal'], true)) ?> WITA
                                 </div>
                             <?php endif; ?>
                             <?php if (!empty($f['keterangan'])): ?>
@@ -813,14 +1119,19 @@ $predBadge = static function (?string $pr): string {
 
                         <div class="flex flex-wrap items-center justify-between gap-1.5 pt-3 border-t border-slate-100 text-[11px]">
                             <a href="<?= url('kelola-kpi?tab=data&folder_id=' . (int)$f['id']) ?>" class="px-3 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold">Buka Data</a>
-                            <div class="flex items-center gap-1">
+                            <div class="flex flex-wrap items-center gap-1">
+                                <button type="button" onclick='openDeadlineModal(<?= $fDeadlinePayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer">⏰ Batas</button>
                                 <button type="button" onclick='openFolderModal(<?= $fPayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 font-bold cursor-pointer">Edit</button>
-                                <form method="POST" action="<?= url('kelola-kpi/folder/toggle') ?>" class="inline">
-                                    <?= CSRF::field() ?>
-                                    <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
-                                    <input type="hidden" name="return_tab" value="folder">
-                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-50 text-slate-700 font-bold cursor-pointer"><?= $f['status'] === 'aktif' ? 'Tutup' : 'Buka' ?></button>
-                                </form>
+                                <?php if ($fExpired && $f['status'] === 'aktif'): ?>
+                                    <button type="button" onclick='openDeadlineModal(<?= $fDeadlinePayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">🔓 Buka</button>
+                                <?php else: ?>
+                                    <form method="POST" action="<?= url('kelola-kpi/folder/toggle') ?>" class="inline">
+                                        <?= CSRF::field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
+                                        <input type="hidden" name="return_tab" value="folder">
+                                        <button type="submit" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-50 text-slate-700 font-bold cursor-pointer"><?= $f['status'] === 'aktif' ? 'Tutup' : 'Buka' ?></button>
+                                    </form>
+                                <?php endif; ?>
                                 <form method="POST" action="<?= url('kelola-kpi/folder/delete') ?>" onsubmit="return confirm('Hapus folder ini beserta seluruh file dan nilai KPI di dalamnya?')" class="inline">
                                     <?= CSRF::field() ?>
                                     <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
@@ -899,6 +1210,79 @@ $predBadge = static function (?string $pr): string {
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="document.getElementById('modalKpiFolder').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
                 <button type="submit" class="px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold cursor-pointer">Simpan Folder</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== MODAL 1B: UBAH BATAS TANGGAL & BUKA LINK (+ AUTO WA) ==================== -->
+<div id="modalKpiDeadline" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
+            <div>
+                <h3 class="text-sm font-extrabold text-slate-900">⏰ Ubah Batas Waktu &amp; Status Link KPI</h3>
+                <p id="mkd_sub" class="text-[11px] text-slate-600 font-semibold"></p>
+            </div>
+            <button type="button" onclick="document.getElementById('modalKpiDeadline').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
+        </div>
+        <form id="formModalKpiDeadline" method="POST" action="<?= url('kelola-kpi/folder/deadline') ?>" class="p-6 space-y-3.5 text-xs">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="id" id="mkd_id" value="">
+            <input type="hidden" name="return_tab" id="mkd_return_tab" value="<?= e($tab) ?>">
+            <input type="hidden" name="return_folder_id" id="mkd_return_fid" value="<?= $selFolderId ?>">
+
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                <div>
+                    <div class="text-[10px] font-bold uppercase text-slate-400">Status Saat Ini</div>
+                    <div id="mkd_curr_state" class="font-extrabold text-slate-800 mt-0.5">-</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[10px] font-bold uppercase text-slate-400">Belum Kumpul</div>
+                    <div id="mkd_belum_count" class="font-black text-rose-700 text-sm mt-0.5">0 pegawai</div>
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Status Penerimaan Link</label>
+                <select name="status" id="mkd_status" onchange="syncDeadlineModalState()" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                    <option value="aktif">🟢 Aktif (Menerima Pengisian Link)</option>
+                    <option value="tutup">🔒 Tutup (Kunci Link Pengisian)</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Tanggal &amp; Jam Batas Mengisi (WITA)</label>
+                <input type="datetime-local" name="batas_tanggal" id="mkd_batas" oninput="syncDeadlineModalState()"
+                       class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-semibold">
+                <div class="flex flex-wrap items-center gap-1.5 mt-2 text-[10.5px]">
+                    <span class="text-slate-400 font-bold">Cepat:</span>
+                    <button type="button" onclick="setDeadlinePreset(1)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 text-slate-700 font-bold cursor-pointer">+1 Hari</button>
+                    <button type="button" onclick="setDeadlinePreset(3)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 text-slate-700 font-bold cursor-pointer">+3 Hari</button>
+                    <button type="button" onclick="setDeadlinePreset(7)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-sky-50 text-slate-700 font-bold cursor-pointer">+7 Hari</button>
+                    <button type="button" onclick="setDeadlinePreset(null)" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-amber-50 text-slate-600 font-bold cursor-pointer">Tanpa Batas</button>
+                </div>
+            </div>
+
+            <div id="mkd_expired_warn" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold">
+                ⚠️ Tanggal batas yang dipilih sudah terlewat. Ubah tanggal ke waktu mendatang (atau kosongkan batas) agar link dapat diisi kembali.
+            </div>
+
+            <div id="mkd_autowa_box" class="hidden p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+                <div class="text-[11px] font-bold text-emerald-900">
+                    📲 Link akan dibuka kembali! Sistem akan <strong>otomatis mengirim WhatsApp</strong> (+ Link Form Pribadi) ke <strong id="mkd_autowa_target">0</strong> pegawai yang belum mengumpulkan KPI.
+                </div>
+                <label class="inline-flex items-center gap-2 font-bold text-emerald-800 cursor-pointer text-[11px]">
+                    <input type="checkbox" name="auto_wa_reopen" id="mkd_autowa_cb" value="1" checked class="rounded border-emerald-300 text-emerald-600">
+                    <span>Kirim WA otomatis ke pegawai yang belum kumpul</span>
+                </label>
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="document.getElementById('modalKpiDeadline').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="submit" id="mkdSubmitBtn" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-75 text-white font-extrabold cursor-pointer">
+                    <svg id="mkdSubmitSpinner" class="hidden w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                    <span id="mkdSubmitLabel">💾 Simpan Batas Waktu</span>
+                </button>
             </div>
         </form>
     </div>
@@ -996,25 +1380,25 @@ $predBadge = static function (?string $pr): string {
 </div>
 <?php endif; ?>
 
-<!-- ==================== MODAL 3: APPROVE / TOLAK KPI (+ ALASAN + WA & PUSH) ==================== -->
+<!-- ==================== MODAL 3: APPROVE / TOLAK KPI (+ PREVIEW PDF + ALASAN + WA & PUSH) ==================== -->
 <?php if ($canApprove): ?>
 <div id="modalKpiApprove" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
-    <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden">
-        <div class="px-6 py-4 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between">
+    <div class="bg-white rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between shrink-0">
             <div>
-                <h3 class="text-sm font-extrabold text-slate-900">✅ Verifikasi &amp; Approval File KPI</h3>
+                <h3 class="text-sm font-extrabold text-slate-900">✅ Pemeriksaan, Verifikasi &amp; Approval File KPI</h3>
                 <p id="mka_sub" class="text-[11px] text-slate-500"></p>
             </div>
-            <button type="button" onclick="document.getElementById('modalKpiApprove').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
+            <button type="button" onclick="closeApproveKpiModal()" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
         </div>
-        <form method="POST" action="<?= url('kelola-kpi/approve') ?>" class="p-6 space-y-3.5 text-xs">
+        <form method="POST" action="<?= url('kelola-kpi/approve') ?>" class="p-6 space-y-3.5 text-xs overflow-y-auto">
             <?= CSRF::field() ?>
             <input type="hidden" name="submission_id" id="mka_sub_id" value="">
             <input type="hidden" name="folder_id" id="mka_folder_id" value="<?= $selFolderId ?>">
             <input type="hidden" name="unit" value="<?= e($filters['unit']) ?>">
             <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
 
-            <div id="mka_files_preview" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5"></div>
+            <div id="mka_files_preview" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"></div>
 
             <div>
                 <label class="block font-bold text-slate-700 mb-1.5">Keputusan Verifikasi <span class="text-rose-500">*</span></label>
@@ -1055,7 +1439,7 @@ $predBadge = static function (?string $pr): string {
             </div>
 
             <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
-                <button type="button" onclick="document.getElementById('modalKpiApprove').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="button" onclick="closeApproveKpiModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
                 <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">Simpan &amp; Kirim Notifikasi</button>
             </div>
         </form>
@@ -1242,6 +1626,119 @@ function openFolderModal(existing) {
     document.getElementById('mkf_status').value = existing ? existing.status : 'aktif';
     document.getElementById('mkf_batas').value = existing ? (existing.batas_tanggal || '') : '';
     document.getElementById('mkf_ket').value = existing ? (existing.keterangan || '') : '';
+    m.classList.remove('hidden');
+}
+
+function filterDataFolderCards(mode) {
+    document.querySelectorAll('.kpi-fl-btn').forEach(btn => {
+        const active = (btn.getAttribute('data-fbtn') === mode);
+        btn.classList.toggle('bg-primary-600', active);
+        btn.classList.toggle('text-white', active);
+        if (!active) {
+            btn.classList.remove('bg-primary-600', 'text-white');
+        }
+    });
+    document.querySelectorAll('#kpiDataFolderGrid .kpi-data-folder-card').forEach(card => {
+        const st = card.getAttribute('data-state') || 'locked';
+        const show = (mode === 'all') || (mode === st);
+        card.classList.toggle('hidden', !show);
+    });
+}
+
+let mkdContext = { wasAccepting: true, belumKumpul: 0 };
+
+function formatDatetimeLocalValue(dateObj) {
+    const pad = n => String(n).padStart(2, '0');
+    return dateObj.getFullYear() + '-' + pad(dateObj.getMonth() + 1) + '-' + pad(dateObj.getDate())
+        + 'T' + pad(dateObj.getHours()) + ':' + pad(dateObj.getMinutes());
+}
+
+function setDeadlinePreset(days) {
+    const inp = document.getElementById('mkd_batas');
+    if (!inp) return;
+    if (days === null) {
+        inp.value = '';
+    } else {
+        const d = new Date();
+        d.setDate(d.getDate() + Number(days));
+        d.setHours(23, 59, 0, 0);
+        inp.value = formatDatetimeLocalValue(d);
+    }
+    syncDeadlineModalState();
+}
+
+function syncDeadlineModalState() {
+    const statusVal = document.getElementById('mkd_status')?.value || 'aktif';
+    const batasVal = (document.getElementById('mkd_batas')?.value || '').trim();
+    const expiredWarn = document.getElementById('mkd_expired_warn');
+    const autoWaBox = document.getElementById('mkd_autowa_box');
+    const autoWaCb = document.getElementById('mkd_autowa_cb');
+    const lbl = document.getElementById('mkdSubmitLabel');
+
+    let isFutureOrNoLimit = true;
+    if (batasVal !== '') {
+        const parsed = new Date(batasVal);
+        if (!isNaN(parsed.getTime()) && parsed.getTime() <= Date.now()) {
+            isFutureOrNoLimit = false;
+        }
+    }
+
+    const showExpiredWarn = (statusVal === 'aktif' && !isFutureOrNoLimit);
+    const isNowAccepting = (statusVal === 'aktif' && isFutureOrNoLimit);
+    const willReopen = (!mkdContext.wasAccepting && isNowAccepting);
+
+    if (expiredWarn) expiredWarn.classList.toggle('hidden', !showExpiredWarn);
+    if (autoWaBox) autoWaBox.classList.toggle('hidden', !willReopen);
+    if (lbl) {
+        if (willReopen && autoWaCb && autoWaCb.checked && mkdContext.belumKumpul > 0) {
+            lbl.textContent = '🔓 Buka Link & Kirim WA';
+        } else if (willReopen) {
+            lbl.textContent = '🔓 Simpan & Buka Link';
+        } else {
+            lbl.textContent = '💾 Simpan Batas Waktu';
+        }
+    }
+}
+
+function openDeadlineModal(d) {
+    const m = document.getElementById('modalKpiDeadline');
+    if (!m || !d) return;
+    mkdContext = {
+        wasAccepting: Boolean(d.is_accepting),
+        belumKumpul: Number(d.belum_kumpul || 0),
+    };
+    document.getElementById('mkd_id').value = d.id || '';
+    document.getElementById('mkd_return_tab').value = d.return_tab || 'data';
+    document.getElementById('mkd_return_fid').value = d.return_folder_id !== undefined ? d.return_folder_id : 0;
+    document.getElementById('mkd_sub').textContent = `${d.nama_folder || ''} • Unit: ${d.unit || 'Semua Unit'}`;
+    document.getElementById('mkd_curr_state').textContent = d.is_accepting
+        ? '🟢 Aktif Menerima'
+        : (d.is_expired ? '⏰ Waktu Habis (Link Terkunci)' : '🔒 Ditutup');
+    document.getElementById('mkd_belum_count').textContent = mkdContext.belumKumpul + ' pegawai';
+    document.getElementById('mkd_autowa_target').textContent = String(mkdContext.belumKumpul);
+
+    const statusEl = document.getElementById('mkd_status');
+    const batasEl = document.getElementById('mkd_batas');
+    const cbEl = document.getElementById('mkd_autowa_cb');
+    if (cbEl) cbEl.checked = true;
+
+    if (d.suggest_reopen) {
+        if (statusEl) statusEl.value = 'aktif';
+        let initBatas = d.batas_tanggal || '';
+        const parsed = initBatas ? new Date(initBatas) : null;
+        if (!initBatas || (parsed && !isNaN(parsed.getTime()) && parsed.getTime() <= Date.now())) {
+            const next3 = new Date();
+            next3.setDate(next3.getDate() + 3);
+            next3.setHours(23, 59, 0, 0);
+            initBatas = formatDatetimeLocalValue(next3);
+        }
+        if (batasEl) batasEl.value = initBatas;
+    } else {
+        if (statusEl) statusEl.value = d.status || 'aktif';
+        if (batasEl) batasEl.value = d.batas_tanggal || '';
+    }
+
+    syncDeadlineModalState();
     m.classList.remove('hidden');
 }
 
@@ -1441,6 +1938,15 @@ function openSubmitKpiModal(d) {
     m.classList.remove('hidden');
 }
 
+function closeApproveKpiModal() {
+    const m = document.getElementById('modalKpiApprove');
+    const iframe = document.getElementById('mka_pdf_iframe');
+    if (iframe) {
+        iframe.src = 'about:blank';
+    }
+    if (m) m.classList.add('hidden');
+}
+
 function openApproveKpiModal(d) {
     const m = document.getElementById('modalKpiApprove');
     if (!m || !d) return;
@@ -1459,16 +1965,28 @@ function openApproveKpiModal(d) {
     if (prev) {
         let html = '<div class="font-bold text-slate-700">Lampiran KPI Pegawai:</div><div class="flex flex-wrap gap-2">';
         if (d.file_pdf_url) {
-            html += `<a href="${kpiEsc(d.file_pdf_url)}" target="_blank" data-no-pjax class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-bold">📄 ${kpiEsc(d.file_pdf_nama || 'File PDF')}</a>`;
+            const dlUrl = d.file_pdf_download_url || (d.file_pdf_url + (String(d.file_pdf_url).includes('?') ? '&' : '?') + 'download=1');
+            html += `<a href="${kpiEsc(d.file_pdf_url)}" target="_blank" rel="noopener" data-no-pjax class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold">📄 Buka PDF di Tab Baru (${kpiEsc(d.file_pdf_nama || 'File PDF')}) ↗</a>`;
+            html += `<a href="${kpiEsc(dlUrl)}" data-no-pjax class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold">⬇️ Unduh PDF</a>`;
         }
         if (d.file_link) {
             const isCanva = String(d.file_link).toLowerCase().includes('canva.com');
-            html += `<a href="${kpiEsc(d.file_link)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl ${isCanva ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'} border font-bold">${isCanva ? '🎨 Buka Link Canva ↗' : '🔗 Buka File Link ↗'}</a>`;
+            html += `<a href="${kpiEsc(d.file_link)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl ${isCanva ? 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200'} border font-bold">${isCanva ? '🎨 Buka Link Canva ↗' : '🔗 Buka File Link ↗'}</a>`;
         }
         if (!d.file_pdf_url && !d.file_link) {
             html += '<span class="text-slate-400">Belum ada lampiran file/link.</span>';
         }
         html += '</div>';
+        if (d.file_pdf_url) {
+            html += `
+                <div class="mt-2 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+                    <iframe id="mka_pdf_iframe" src="${kpiEsc(d.file_pdf_url)}#toolbar=1&navpanes=0" class="w-full h-[340px] sm:h-[420px] bg-white" title="Pratinjau PDF KPI"></iframe>
+                    <div class="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-[10.5px] text-slate-500">
+                        Jika pratinjau tidak muncul di browser HP, klik tombol <strong>Buka PDF di Tab Baru</strong> atau <strong>Unduh PDF</strong> di atas.
+                    </div>
+                </div>
+            `;
+        }
         if (d.catatan_pegawai) {
             html += `<div class="text-[11px] text-slate-600 italic pt-1">Catatan pegawai: "${kpiEsc(d.catatan_pegawai)}"</div>`;
         }
@@ -1546,6 +2064,19 @@ document.addEventListener('DOMContentLoaded', () => {
             if (btn) btn.disabled = true;
             if (sp) sp.classList.remove('hidden');
             if (lbl) lbl.textContent = 'Mengirim broadcast... Mohon tunggu';
+        });
+    }
+    const mkdForm = document.getElementById('formModalKpiDeadline');
+    if (mkdForm) {
+        const cb = document.getElementById('mkd_autowa_cb');
+        if (cb) cb.addEventListener('change', syncDeadlineModalState);
+        mkdForm.addEventListener('submit', () => {
+            const btn = document.getElementById('mkdSubmitBtn');
+            const sp = document.getElementById('mkdSubmitSpinner');
+            const lbl = document.getElementById('mkdSubmitLabel');
+            if (btn) btn.disabled = true;
+            if (sp) sp.classList.remove('hidden');
+            if (lbl) lbl.textContent = 'Menyimpan & memproses...';
         });
     }
 });
@@ -1662,7 +2193,7 @@ async function openKpiHistoryModal(pegawaiId) {
     }
 }
 
-<?php if (!empty($filters['auto_open_submit']) && $isPersonal && $activeFolder && ($activeFolder['status'] ?? 'aktif') === 'aktif'):
+<?php if (!empty($filters['auto_open_submit']) && $isPersonal && $activeFolder && $activeAccepting):
     $autoRow = $kpiRows[0] ?? null;
 ?>
 document.addEventListener('DOMContentLoaded', () => {

@@ -6,9 +6,12 @@
  */
 $appName = defined('SYS_APP_NAME') ? SYS_APP_NAME : 'Portal BIP';
 $status = $submission['status'] ?? 'belum';
-$isClosed = ($folder && ($folder['status'] ?? 'aktif') === 'tutup');
+$isClosedManual = ($folder && ($folder['status'] ?? 'aktif') === 'tutup');
+$isExpired = ($folder && KpiModel::isFolderExpired($folder));
+$isClosed = $isClosedManual || $isExpired;
 $isApproved = ($status === 'disetujui');
 $canEditForm = $folder && !$isClosed && !$isApproved;
+$deadlineIso = ($folder && !empty($folder['batas_tanggal'])) ? date('c', strtotime((string)$folder['batas_tanggal'])) : '';
 
 $statusMap = [
     'disetujui' => ['✓ Disetujui Admin', '#059669', '#ecfdf5', '#a7f3d0'],
@@ -335,9 +338,11 @@ $existingPred = (string)($submission['predikat'] ?? '');
                 <div class="hero-meta">
                     <span class="hero-pill">🏢 Unit: <?= e($pegawai['unit_penugasan']) ?></span>
                     <?php if (!empty($folder['batas_tanggal'])): ?>
-                        <span class="hero-pill">⏰ Batas: <?= e(KpiModel::formatTanggalIndo($folder['batas_tanggal'], true)) ?></span>
+                        <span class="hero-pill">⏰ Batas: <?= e(KpiModel::formatTanggalIndo($folder['batas_tanggal'], true)) ?> WITA</span>
                     <?php endif; ?>
-                    <span class="hero-pill"><?= $isClosed ? '🔒 Folder Ditutup' : '🟢 Pengumpulan Dibuka' ?></span>
+                    <span class="hero-pill">
+                        <?= $isClosedManual ? '🔒 Folder Ditutup' : ($isExpired ? '⏰ Waktu Pengisian Habis' : '🟢 Pengumpulan Dibuka') ?>
+                    </span>
                 </div>
             </div>
 
@@ -434,7 +439,7 @@ $existingPred = (string)($submission['predikat'] ?? '');
                                 <input type="file" id="pub_pdf" name="file_pdf" accept="application/pdf,.pdf">
                                 <div class="hint">Format khusus <strong>.PDF</strong>. <?= !empty($submission['file_pdf']) ? 'Kosongkan jika tidak ingin mengganti PDF yang sudah terunggah.' : 'Wajib isi File PDF atau Link Canva/Dokumen (minimal salah satu).' ?></div>
                                 <?php if (!empty($submission['file_pdf'])): ?>
-                                    <a href="<?= url(ltrim((string)$submission['file_pdf'], '/')) ?>" target="_blank" class="existing-file">
+                                    <a href="<?= url('kpi-form/' . rawurlencode($token) . '/pdf') ?>" target="_blank" rel="noopener" class="existing-file">
                                         📄 Lihat PDF Terkirim: <?= e($submission['file_pdf_nama'] ?: 'Dokumen KPI.pdf') ?> ↗
                                     </a>
                                 <?php endif; ?>
@@ -467,15 +472,26 @@ $existingPred = (string)($submission['predikat'] ?? '');
                         </button>
                     </form>
                 <?php else: ?>
-                    <!-- Tampilan Ringkasan Terkunci (Disetujui / Folder Tutup) -->
-                    <div class="alert <?= $isApproved ? 'alert-success' : 'alert-warn' ?>">
+                    <!-- Tampilan Ringkasan Terkunci (Disetujui / Waktu Habis / Folder Tutup) -->
+                    <div class="alert <?= $isApproved ? 'alert-success' : ($isExpired ? 'alert-error' : 'alert-warn') ?>">
                         <?php if ($isApproved): ?>
                             <strong>🎉 Pengumpulan KPI Anda telah DISETUJUI!</strong>
                             <?php if (!empty($submission['approved_by_nama'])): ?>
                                 <div style="font-size:12px;margin-top:4px;">Diverifikasi oleh: <?= e($submission['approved_by_nama']) ?> (<?= e(KpiModel::formatTanggalIndo($submission['approved_at'] ?? null, true)) ?>)</div>
                             <?php endif; ?>
+                        <?php elseif ($isExpired): ?>
+                            <strong>⏰ Pemberitahuan: Waktu Pengisian KPI Sudah Habis!</strong>
+                            <div style="font-size:12.5px;margin-top:6px;">
+                                Batas pengumpulan berakhir pada <strong><?= e(KpiModel::formatTanggalIndo((string)$folder['batas_tanggal'], true)) ?> WITA</strong> sehingga tautan pengisian ini otomatis terkunci dan tidak dapat diisi lagi.
+                            </div>
+                            <div style="font-size:12px;margin-top:6px;opacity:0.9;">
+                                Hubungi Admin SDM jika Anda memerlukan perpanjangan waktu. Jika Admin membuka kembali tautan ini, Anda akan menerima pemberitahuan otomatis via WhatsApp.
+                            </div>
                         <?php else: ?>
-                            <strong>🔒 Periode Pengumpulan Sudah Ditutup.</strong> Hubungi Admin jika masih perlu memperbarui berkas KPI.
+                            <strong>🔒 Tautan Pengumpulan KPI Ditutup.</strong>
+                            <div style="font-size:12.5px;margin-top:6px;">
+                                Periode pengumpulan pada folder ini sedang ditutup oleh Admin sehingga formulir tidak dapat diisi. Hubungi Admin jika perlu membuka kembali pengumpulan.
+                            </div>
                         <?php endif; ?>
                     </div>
 
@@ -492,7 +508,7 @@ $existingPred = (string)($submission['predikat'] ?? '');
                         </div>
                         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
                             <?php if (!empty($submission['file_pdf'])): ?>
-                                <a href="<?= url(ltrim((string)$submission['file_pdf'], '/')) ?>" target="_blank" class="existing-file">📄 Buka File PDF ↗</a>
+                                <a href="<?= url('kpi-form/' . rawurlencode($token) . '/pdf') ?>" target="_blank" rel="noopener" class="existing-file">📄 Buka File PDF ↗</a>
                             <?php endif; ?>
                             <?php if ($existingLink !== ''): ?>
                                 <a href="<?= e($existingLink) ?>" target="_blank" rel="noopener" class="existing-link"><?= $isCanvaLink ? '🎨 Buka Link Canva ↗' : '🔗 Buka Link KPI ↗' ?></a>
@@ -517,6 +533,7 @@ $existingPred = (string)($submission['predikat'] ?? '');
 
 <script>
 const HAS_EXISTING_PDF = <?= !empty($submission['file_pdf']) ? 'true' : 'false' ?>;
+const KPI_DEADLINE_ISO = <?= json_encode($deadlineIso) ?>;
 
 function pubUpdatePredikat(el) {
     const badge = document.getElementById('pub_pred_badge');
@@ -555,9 +572,38 @@ document.addEventListener('DOMContentLoaded', () => {
     const errBox = document.getElementById('pubClientError');
     const btn = document.getElementById('pubSubmitBtn');
     const lbl = document.getElementById('pubSubmitLabel');
+
+    function checkPublicFormExpired() {
+        if (!KPI_DEADLINE_ISO) return false;
+        const ts = Date.parse(KPI_DEADLINE_ISO);
+        if (!isNaN(ts) && Date.now() > ts) {
+            if (errBox) {
+                errBox.textContent = '⏰ Waktu pengisian KPI sudah habis. Tautan formulir ini telah terkunci dan tidak dapat dikirim lagi. Muat ulang halaman untuk detailnya.';
+                errBox.style.display = 'block';
+            }
+            if (btn) {
+                btn.disabled = true;
+                btn.style.background = '#94a3b8';
+            }
+            if (lbl) lbl.textContent = '⏰ Waktu Pengisian Habis';
+            return true;
+        }
+        return false;
+    }
+
+    if (form && KPI_DEADLINE_ISO) {
+        checkPublicFormExpired();
+        setInterval(checkPublicFormExpired, 15000);
+    }
+
     if (form && btn) {
         form.addEventListener('submit', (e) => {
             if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+            if (checkPublicFormExpired()) {
+                e.preventDefault();
+                if (errBox) errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                return;
+            }
             const nilaiRaw = String(document.getElementById('pub_nilai')?.value || '').trim().replace(',', '.');
             if (nilaiRaw !== '') {
                 const v = Number(nilaiRaw);

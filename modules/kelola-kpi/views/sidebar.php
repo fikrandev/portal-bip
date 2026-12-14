@@ -17,7 +17,10 @@ $dStats = $dashboard['stats'] ?? [];
 $sbPending = (int)($dStats['menunggu'] ?? 0);
 $sbPct = (float)($dStats['pct_kumpul'] ?? 0);
 $sbAvg = (float)($dStats['avg_nilai'] ?? 0);
-$sbFolderName = $activeFolder['nama_folder'] ?? 'Belum Ada Folder';
+$sbFolderObj = $activeFolder ?? ($sidebarFolder ?? null);
+$sbFolderName = $sbFolderObj['nama_folder'] ?? 'Belum Ada Folder';
+$sbFolderAccepting = $sbFolderObj ? KpiModel::isFolderAccepting($sbFolderObj) : false;
+$sbFolderState = $sbFolderObj ? KpiModel::getFolderStateCode($sbFolderObj) : 'tutup';
 ?>
 <aside id="sidebar"
        class="fixed top-0 left-0 z-50 w-[280px] h-screen transition-transform duration-300 ease-in-out -translate-x-full lg:translate-x-0 bg-primary-900 border-r border-primary-800 flex flex-col"
@@ -52,8 +55,8 @@ $sbFolderName = $activeFolder['nama_folder'] ?? 'Belum Ada Folder';
         <div class="bg-primary-950/40 rounded-xl p-3 border border-primary-800/60">
             <div class="flex items-center justify-between text-xs mb-1">
                 <span class="text-primary-300 font-medium flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
-                    Folder Aktif
+                    <span class="w-2 h-2 rounded-full <?= $sbFolderAccepting ? 'bg-emerald-400 animate-pulse' : ($sbFolderState === 'expired' ? 'bg-rose-400' : 'bg-slate-400') ?>"></span>
+                    <?= $sbFolderAccepting ? 'Aktif Menerima' : ($sbFolderState === 'expired' ? 'Waktu Habis' : 'Folder Tutup') ?>
                 </span>
                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 border border-sky-400/30">
                     <?= number_format($sbPct, 0) ?>%
@@ -109,9 +112,12 @@ $sbFolderName = $activeFolder['nama_folder'] ?? 'Belum Ada Folder';
                 foreach ($menuItems as $m):
                     if (!$m['show']) continue;
                     $isActive = ($currentTab === $m['key']);
+                    $tabHref = ($m['key'] === 'data')
+                        ? url('kelola-kpi?tab=data')
+                        : url('kelola-kpi?tab=' . $m['key'] . $fQuery);
                 ?>
                     <li>
-                        <a href="<?= url('kelola-kpi?tab=' . $m['key'] . $fQuery) ?>"
+                        <a href="<?= $tabHref ?>"
                            class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 <?= $isActive ? 'bg-primary-600 text-white shadow-sm font-bold' : 'text-primary-200 hover:bg-primary-800/70 hover:text-white' ?>">
                             <span class="flex items-center gap-3 min-w-0">
                                 <span class="w-5 h-5 shrink-0 <?= $isActive ? 'text-white' : 'text-primary-400' ?>"><?= $m['icon'] ?></span>

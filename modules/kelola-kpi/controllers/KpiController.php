@@ -68,35 +68,57 @@ class KpiController
         $units   = KpiModel::getUnitsList();
         $folders = KpiModel::getFolderList(null, $isPersonal ? $personalPid : null);
 
-        $selectedFolderId = !empty($_GET['folder_id']) ? (int)$_GET['folder_id'] : (!empty($folders[0]['id']) ? (int)$folders[0]['id'] : 0);
-        $activeFolder = null;
+        $hasExplicitFolder = !empty($_GET['folder_id']) && (int)$_GET['folder_id'] > 0;
+        $isDataFolderListMode = ($tab === 'data' && !$hasExplicitFolder);
+
+        // Prioritaskan folder yang aktif menerima untuk default pilihan / card sidebar
+        $sidebarFolder = null;
         foreach ($folders as $f) {
-            if ((int)$f['id'] === $selectedFolderId) {
-                $activeFolder = $f;
+            if (!empty($f['is_accepting'])) {
+                $sidebarFolder = $f;
                 break;
             }
         }
-        if (!$activeFolder && !empty($folders)) {
-            $activeFolder = $folders[0];
-            $selectedFolderId = (int)$activeFolder['id'];
+        if (!$sidebarFolder && !empty($folders)) {
+            $sidebarFolder = $folders[0];
+        }
+
+        if ($isDataFolderListMode) {
+            $selectedFolderId = 0;
+            $activeFolder = null;
+            $dashboardFolderId = $sidebarFolder ? (int)$sidebarFolder['id'] : null;
+        } else {
+            $selectedFolderId = $hasExplicitFolder ? (int)$_GET['folder_id'] : ($sidebarFolder ? (int)$sidebarFolder['id'] : 0);
+            $activeFolder = null;
+            foreach ($folders as $f) {
+                if ((int)$f['id'] === $selectedFolderId) {
+                    $activeFolder = $f;
+                    break;
+                }
+            }
+            if (!$activeFolder && $sidebarFolder) {
+                $activeFolder = $sidebarFolder;
+                $selectedFolderId = (int)$activeFolder['id'];
+            }
+            $dashboardFolderId = $selectedFolderId > 0 ? $selectedFolderId : null;
         }
 
         $filters = [
-            'tab'       => $tab,
-            'folder_id' => $selectedFolderId,
-            'unit'      => $isPersonal ? '' : trim((string)($_GET['unit'] ?? '')),
-            'status'    => trim((string)($_GET['status'] ?? '')),
-            'search'    => trim((string)($_GET['search'] ?? '')),
+            'tab'              => $tab,
+            'folder_id'        => $selectedFolderId,
+            'unit'             => $isPersonal ? '' : trim((string)($_GET['unit'] ?? '')),
+            'status'           => trim((string)($_GET['status'] ?? '')),
+            'search'           => trim((string)($_GET['search'] ?? '')),
             'auto_open_submit' => !empty($_GET['submit']),
         ];
 
         $dashboard = KpiModel::getDashboardData(
-            $selectedFolderId > 0 ? $selectedFolderId : null,
+            $dashboardFolderId,
             $filters['unit'] ?: null,
             $isPersonal ? $personalPid : null
         );
 
-        $kpiRows = ($selectedFolderId > 0)
+        $kpiRows = (!$isDataFolderListMode && $selectedFolderId > 0)
             ? KpiModel::getFolderKpiRows(
                 $selectedFolderId,
                 $filters['unit'] ?: null,
@@ -139,6 +161,28 @@ class KpiController
         include TEMPLATES_PATH . '/layouts/app.php';
     }
 
+    private static function formatReopenWaFlash(?array $waRes): string
+    {
+        if (!$waRes || empty($waRes['triggered'])) {
+            return '';
+        }
+        if (!empty($waRes['wa_disabled'])) {
+            return " Link dibuka kembali ({$waRes['total_belum']} pegawai belum kumpul), namun WA Gateway sedang nonaktif.";
+        }
+        if ((int)($waRes['total_belum'] ?? 0) === 0) {
+            return ' Semua pegawai pada folder ini sudah mengumpulkan KPI (tidak ada WA pengingat yang perlu dikirim).';
+        }
+        $extra = [];
+        if ((int)$waRes['wa_skipped'] > 0) {
+            $extra[] = "{$waRes['wa_skipped']} tanpa No WA";
+        }
+        if ((int)$waRes['wa_failed'] > 0) {
+            $extra[] = "{$waRes['wa_failed']} gagal";
+        }
+        $extraStr = !empty($extra) ? ' (' . implode(', ', $extra) . ')' : '';
+        return " WA otomatis terkirim ke {$waRes['wa_sent']} dari {$waRes['total_belum']} pegawai yang belum kumpul{$extraStr}.";
+    }
+
     public static function storeFolder(): void
     {
         KpiModel::init();
@@ -150,10 +194,32 @@ class KpiController
         CSRF::validate();
 
         $returnTab = trim((string)($_POST['return_tab'] ?? 'folder'));
+        $returnFid = !empty($_POST['return_folder_id']) ? (int)$_POST['return_folder_id'] : 0;
+        $targetQuery = 'kelola-kpi?tab=' . urlencode($returnTab) . ($returnTab !== 'data' || $returnFid > 0 ? '' : '');
+        $editId = (int)($_POST['id'] ?? 0);
+        $oldFolder = $editId > 0 ? KpiModel::getFolderById($editId) : null;
+        $wasAccepting = $oldFolder ? KpiModel::isFolderAccepting($oldFolder) : false;
+
         try {
+            @set_time_limit(300);
+            @ignore_user_abort(true);
+
             $fid = KpiModel::saveFolder($_POST, (int)(Auth::id() ?? 1));
-            $msg = !empty($_POST['id']) ? 'Folder KPI berhasil diperbarui.' : 'Folder KPI baru berhasil dibuat.';
-            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . $fid), $msg, 'success');
+            $newFolder = KpiModel::getFolderById($fid);
+            $msg = $editId > 0 ? 'Folder KPI berhasil diperbarui.' : 'Folder KPI baru berhasil dibuat.';
+
+            if ($oldFolder && !$wasAccepting && KpiModel::isFolderAccepting($newFolder)) {
+                $autoWa = ($_POST['auto_wa_reopen'] ?? '1') !== '0';
+                if ($autoWa) {
+                    $waRes = KpiModel::sendReopenAutoWa($fid, (int)(Auth::id() ?? 1), Auth::name() ?: 'Admin');
+                    $msg .= self::formatReopenWaFlash($waRes);
+                }
+            }
+
+            $redirUrl = ($returnTab === 'data' && $returnFid <= 0)
+                ? url('kelola-kpi?tab=data')
+                : url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . ($returnFid > 0 ? $returnFid : $fid));
+            Response::redirect($redirUrl, $msg, 'success');
         } catch (Throwable $e) {
             Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab)), 'Gagal menyimpan folder KPI: ' . $e->getMessage(), 'error');
         }
@@ -170,11 +236,97 @@ class KpiController
         CSRF::validate();
         $id = (int)($_POST['id'] ?? 0);
         $returnTab = trim((string)($_POST['return_tab'] ?? 'folder'));
+        $returnFid = isset($_POST['return_folder_id']) ? (int)$_POST['return_folder_id'] : -1;
+
+        $oldFolder = KpiModel::getFolderById($id);
+        if (!$oldFolder) {
+            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab)), 'Folder KPI tidak ditemukan.', 'error');
+        }
+        $wasAccepting = KpiModel::isFolderAccepting($oldFolder);
+
+        @set_time_limit(300);
+        @ignore_user_abort(true);
+
         $next = KpiModel::toggleFolderStatus($id);
         if ($next !== null) {
-            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . $id), 'Status folder diubah menjadi ' . strtoupper($next) . '.', 'success');
+            $newFolder = KpiModel::getFolderById($id);
+            $redirUrl = ($returnTab === 'data' && $returnFid === 0)
+                ? url('kelola-kpi?tab=data')
+                : url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . ($returnFid > 0 ? $returnFid : $id));
+
+            if ($next === 'aktif' && KpiModel::isFolderExpired($newFolder)) {
+                $batasFmt = KpiModel::formatTanggalIndo((string)($newFolder['batas_tanggal'] ?? ''), true);
+                Response::redirect(
+                    $redirUrl,
+                    "Status folder diubah ke AKTIF, namun batas tanggal ({$batasFmt} WITA) sudah terlewat. Perpanjang batas tanggal agar link dapat diisi dan mengirim WA otomatis.",
+                    'warning'
+                );
+            }
+
+            $msg = 'Status folder diubah menjadi ' . strtoupper($next) . '.';
+            if (!$wasAccepting && KpiModel::isFolderAccepting($newFolder)) {
+                $waRes = KpiModel::sendReopenAutoWa($id, (int)(Auth::id() ?? 1), Auth::name() ?: 'Admin');
+                $msg .= self::formatReopenWaFlash($waRes);
+            }
+            Response::redirect($redirUrl, $msg, 'success');
         }
         Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab)), 'Folder KPI tidak ditemukan.', 'error');
+    }
+
+    public static function updateFolderDeadline(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin mengubah batas tanggal Folder KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $id = (int)($_POST['id'] ?? 0);
+        $batasRaw = trim((string)($_POST['batas_tanggal'] ?? ''));
+        $statusRaw = isset($_POST['status']) ? trim((string)$_POST['status']) : null;
+        $autoWa = ($_POST['auto_wa_reopen'] ?? '1') !== '0';
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'data'));
+        $returnFid = isset($_POST['return_folder_id']) ? (int)$_POST['return_folder_id'] : 0;
+
+        $redirUrl = ($returnTab === 'data' && $returnFid <= 0)
+            ? url('kelola-kpi?tab=data')
+            : url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . ($returnFid > 0 ? $returnFid : $id));
+
+        try {
+            @set_time_limit(300);
+            @ignore_user_abort(true);
+
+            $res = KpiModel::updateFolderDeadline(
+                $id,
+                $batasRaw,
+                $statusRaw,
+                (int)(Auth::id() ?? 1),
+                Auth::name() ?: 'Admin',
+                $autoWa
+            );
+            $newFolder = $res['folder'];
+            $batasInfo = !empty($newFolder['batas_tanggal'])
+                ? (KpiModel::formatTanggalIndo((string)$newFolder['batas_tanggal'], true) . ' WITA')
+                : 'Tanpa batas waktu';
+
+            if (($newFolder['status'] ?? 'tutup') === 'aktif' && empty($res['is_accepting'])) {
+                Response::redirect(
+                    $redirUrl,
+                    "Batas waktu diperbarui ke {$batasInfo}, tetapi waktu tersebut sudah terlewat sehingga link tetap terkunci.",
+                    'warning'
+                );
+            }
+
+            $msg = "Batas waktu folder {$newFolder['nama_folder']} diperbarui ({$batasInfo}).";
+            if (!empty($res['reopened'])) {
+                $msg .= self::formatReopenWaFlash($res['wa_result'] ?? null);
+            }
+            Response::redirect($redirUrl, $msg, 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirUrl, 'Gagal memperbarui batas waktu folder KPI: ' . $e->getMessage(), 'error');
+        }
     }
 
     public static function deleteFolder(): void
@@ -458,6 +610,96 @@ class KpiController
 
         $safeName = preg_replace('/[^A-Za-z0-9\-_]/', '_', (string)$folder['nama_folder']);
         ExcelHelper::exportExcel('data_kpi_' . $safeName . '.xlsx', $headers, $exportRows, 'Data KPI');
+    }
+
+    /**
+     * Helper streaming PDF inline / download dengan header aman agar bisa dibuka sebelum maupun sesudah approve
+     */
+    private static function streamPdfFile(string $fullPath, string $displayName, bool $forceDownload = false): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        $safeName = preg_replace('/[^A-Za-z0-9._\-\s]/', '_', basename($displayName));
+        if ($safeName === '' || $safeName === '.' || $safeName === '..') {
+            $safeName = 'dokumen_kpi.pdf';
+        } elseif (!preg_match('/\.pdf$/i', $safeName)) {
+            $safeName .= '.pdf';
+        }
+
+        $disposition = $forceDownload ? 'attachment' : 'inline';
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: ' . $disposition . '; filename="' . $safeName . '"');
+        header('Content-Length: ' . (string)filesize($fullPath));
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Cache-Control: private, max-age=300');
+        readfile($fullPath);
+        exit;
+    }
+
+    /**
+     * Akses PDF KPI terautentikasi (termasuk saat pemeriksaan sebelum approve / menunggu / ditolak / disetujui)
+     */
+    public static function viewPdf(int $submissionId): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view']) {
+            http_response_code(403);
+            echo 'Anda tidak memiliki izin melihat file KPI ini.';
+            exit;
+        }
+
+        $sub = KpiModel::getSubmissionById($submissionId);
+        if (!$sub) {
+            http_response_code(404);
+            echo 'Data pengumpulan KPI tidak ditemukan.';
+            exit;
+        }
+
+        if ($access['is_personal'] && (int)$sub['pegawai_id'] !== (int)$access['personal_pid']) {
+            http_response_code(403);
+            echo 'Akun personal hanya dapat melihat file KPI pribadi.';
+            exit;
+        }
+
+        $fullPath = KpiModel::resolveSubmissionPdfFullPath($sub);
+        if (!$fullPath) {
+            http_response_code(404);
+            echo 'File PDF KPI tidak ditemukan atau tidak dapat dibaca di server.';
+            exit;
+        }
+
+        self::streamPdfFile($fullPath, (string)($sub['file_pdf_nama'] ?: basename($fullPath)), !empty($_GET['download']));
+    }
+
+    /**
+     * Akses PDF KPI via link form pribadi (/kpi-form/{token}/pdf)
+     */
+    public static function publicFormPdf(string $token): void
+    {
+        KpiModel::init();
+        $resolved = KpiModel::resolvePersonalToken($token);
+        if (!$resolved || empty($resolved['submission'])) {
+            http_response_code(404);
+            echo 'File PDF KPI tidak ditemukan.';
+            exit;
+        }
+
+        $sub = $resolved['submission'];
+        $fullPath = KpiModel::resolveSubmissionPdfFullPath($sub);
+        if (!$fullPath) {
+            http_response_code(404);
+            echo 'File PDF KPI tidak ditemukan atau tidak dapat dibaca di server.';
+            exit;
+        }
+
+        self::streamPdfFile($fullPath, (string)($sub['file_pdf_nama'] ?: basename($fullPath)), !empty($_GET['download']));
     }
 
     /**

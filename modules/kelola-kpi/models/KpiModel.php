@@ -343,8 +343,47 @@ class KpiModel
     }
 
     // =========================================================================
-    // 1. FOLDER PERIODE KPI
+    // 1. FOLDER PERIODE KPI & DEADLINE HELPERS
     // =========================================================================
+
+    public static function isFolderExpired(?array $folder): bool
+    {
+        if (!$folder || empty($folder['batas_tanggal'])) {
+            return false;
+        }
+        $ts = strtotime((string)$folder['batas_tanggal']);
+        return $ts !== false && time() > $ts;
+    }
+
+    public static function isFolderAccepting(?array $folder): bool
+    {
+        return $folder !== null
+            && (($folder['status'] ?? 'tutup') === 'aktif')
+            && !self::isFolderExpired($folder);
+    }
+
+    public static function getFolderStateCode(?array $folder): string
+    {
+        if (!$folder || ($folder['status'] ?? 'tutup') === 'tutup') {
+            return 'tutup';
+        }
+        return self::isFolderExpired($folder) ? 'expired' : 'aktif';
+    }
+
+    public static function getFolderClosureReason(?array $folder): ?string
+    {
+        if (!$folder) {
+            return 'Folder KPI tidak ditemukan.';
+        }
+        if (($folder['status'] ?? 'tutup') === 'tutup') {
+            return 'Folder KPI ini sedang ditutup oleh Admin. Hubungi Admin jika perlu membuka kembali pengumpulan.';
+        }
+        if (self::isFolderExpired($folder)) {
+            $batasFmt = self::formatTanggalIndo((string)($folder['batas_tanggal'] ?? ''), true);
+            return "Batas waktu pengisian KPI telah berakhir pada {$batasFmt} WITA. Tautan formulir tidak dapat diisi lagi. Hubungi Admin untuk membuka kembali atau memperpanjang batas waktu.";
+        }
+        return null;
+    }
 
     public static function getFolderList(?string $unitFilter = null, ?int $personalPegawaiId = null): array
     {
@@ -372,6 +411,14 @@ class KpiModel
             ORDER BY f.tahun DESC, FIELD(f.semester, 'Genap', 'Ganjil', 'Tahunan') ASC, f.id DESC
         ");
 
+        $submittedByFolder = [];
+        try {
+            $subPairs = self::db()->findAll("SELECT folder_id, pegawai_id FROM `kpi_submissions` WHERE status IN ('menunggu','disetujui','ditolak')");
+            foreach ($subPairs as $sp) {
+                $submittedByFolder[(int)$sp['folder_id']][(int)$sp['pegawai_id']] = true;
+            }
+        } catch (Throwable $e) {}
+
         $allowedUnits = self::getAllowedUnitsForUser();
         $allowedLow = array_map(static fn($v) => strtolower(self::normalizeUnit($v)), $allowedUnits);
         $filterNorm = self::normalizeUnit($unitFilter);
@@ -383,6 +430,7 @@ class KpiModel
             }
         }
 
+        $unitPegCache = [];
         $out = [];
         foreach ($rows as $r) {
             $fUnitNorm = self::normalizeUnit($r['unit'] ?? '');
@@ -397,6 +445,24 @@ class KpiModel
                     continue;
                 }
             }
+
+            if (!array_key_exists($fUnitNorm, $unitPegCache)) {
+                $unitPegCache[$fUnitNorm] = self::getAssignedPegawaiList($fUnitNorm !== '' ? $fUnitNorm : null, null, $personalPegawaiId);
+            }
+            $targetPegs = $unitPegCache[$fUnitNorm];
+            $fid = (int)$r['id'];
+            $subInTarget = 0;
+            foreach ($targetPegs as $tp) {
+                if (!empty($submittedByFolder[$fid][(int)$tp['id']])) {
+                    $subInTarget++;
+                }
+            }
+
+            $r['is_expired']   = self::isFolderExpired($r);
+            $r['is_accepting'] = self::isFolderAccepting($r);
+            $r['state_code']   = self::getFolderStateCode($r);
+            $r['total_target'] = count($targetPegs);
+            $r['belum_kumpul'] = max(0, count($targetPegs) - $subInTarget);
             $out[] = $r;
         }
         return $out;
@@ -471,6 +537,168 @@ class KpiModel
         $next = ($f['status'] === 'aktif') ? 'tutup' : 'aktif';
         self::db()->query("UPDATE `kpi_folders` SET status = ?, updated_at = NOW() WHERE id = ?", [$next, $id]);
         return $next;
+    }
+
+    /**
+     * Kirim WhatsApp otomatis ke seluruh pegawai yang statusnya masih 'belum' kumpul
+     * ketika link folder KPI dibuka kembali oleh Admin.
+     */
+    public static function sendReopenAutoWa(int $folderId, int $actorUserId = 1, string $actorNama = 'Admin'): array
+    {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            return ['triggered' => false, 'total_belum' => 0, 'wa_sent' => 0, 'wa_failed' => 0, 'wa_skipped' => 0, 'wa_disabled' => false];
+        }
+
+        $rows = self::getFolderKpiRows($folderId);
+        $targets = array_values(array_filter($rows, static fn($r) => ($r['status'] ?? 'belum') === 'belum'));
+
+        if (empty($targets)) {
+            self::addLog($folderId, null, null, 'reopen_folder', null, 'Link folder dibuka kembali (semua pegawai sudah mengumpulkan / 0 belum kumpul).', $actorUserId, $actorNama);
+            return ['triggered' => true, 'total_belum' => 0, 'wa_sent' => 0, 'wa_failed' => 0, 'wa_skipped' => 0, 'wa_disabled' => false];
+        }
+
+        $pegIds = array_map(static fn($t) => (int)$t['pegawai_id'], $targets);
+        $tokenMap = self::ensureTokensForFolderPegawai($folderId, $pegIds);
+
+        require_once BASE_PATH . '/core/WaGateway.php';
+        $waActive = class_exists('WaGateway') && WaGateway::isEnabled();
+        if (!$waActive) {
+            self::addLog($folderId, null, null, 'reopen_folder', null, 'Link folder dibuka kembali, tetapi WA Gateway sedang nonaktif (' . count($targets) . ' belum kumpul).', $actorUserId, $actorNama);
+            return ['triggered' => true, 'total_belum' => count($targets), 'wa_sent' => 0, 'wa_failed' => 0, 'wa_skipped' => 0, 'wa_disabled' => true];
+        }
+
+        $batasStr = !empty($folder['batas_tanggal'])
+            ? (self::formatTanggalIndo((string)$folder['batas_tanggal'], true) . ' WITA')
+            : 'Tanpa batas waktu';
+
+        $waSent = 0;
+        $waFailed = 0;
+        $waSkipped = 0;
+        $totalTargets = count($targets);
+
+        foreach ($targets as $idx => $t) {
+            $phone = trim((string)($t['no_wa'] ?? ''));
+            if ($phone === '') {
+                $waSkipped++;
+                continue;
+            }
+            $pid = (int)$t['pegawai_id'];
+            $tok = (string)($tokenMap[$pid] ?? $t['form_token'] ?? '');
+            $pegFullLink = $tok !== ''
+                ? self::buildPersonalFormUrl($tok, true)
+                : self::buildPublicUrl("/kelola-kpi?tab=data&folder_id={$folderId}&submit=1");
+
+            $body = "*🔓 LINK PENGUMPULAN KPI DIBUKA KEMBALI*\n\n"
+                . "Yth. *{$t['nama']}*\n"
+                . "Jabatan    : {$t['jabatan_penugasan']}\n"
+                . "Unit       : {$t['unit_penugasan']}\n"
+                . "Folder     : *{$folder['nama_folder']}*\n"
+                . "Batas Baru : *{$batasStr}*\n\n"
+                . "Tautan pengumpulan KPI untuk folder *{$folder['nama_folder']}* telah *DIBUKA KEMBALI* oleh Admin dan tercatat Anda *belum mengumpulkan* KPI pada periode ini.\n\n"
+                . "Silakan segera lengkapi *Nilai KPI*, *Link Canva / Dokumen*, dan/atau *File PDF* sebelum batas waktu berakhir melalui tautan pribadi Anda:\n\n"
+                . "{$pegFullLink}\n\n"
+                . "_Tautan ini bersifat pribadi khusus untuk Anda. Terima kasih._";
+
+            try {
+                $res = WaGateway::send($phone, $body, ['module' => 'kelola-kpi', 'user_id' => $actorUserId]);
+                if (!empty($res['success'])) {
+                    $waSent++;
+                } else {
+                    $waFailed++;
+                }
+            } catch (Throwable $e) {
+                $waFailed++;
+                error_log('KpiModel sendReopenAutoWa error: ' . $e->getMessage());
+            }
+
+            if ($idx < $totalTargets - 1) {
+                usleep(250000);
+            }
+        }
+
+        self::db()->query(
+            "UPDATE `kpi_folders` SET broadcast_count = broadcast_count + 1, last_broadcast_at = NOW() WHERE id = ?",
+            [$folderId]
+        );
+        self::addLog(
+            $folderId,
+            null,
+            null,
+            'auto_wa_reopen',
+            null,
+            "Auto-WA saat link dibuka kembali ke pegawai belum kumpul: {$totalTargets} target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped})",
+            $actorUserId,
+            $actorNama
+        );
+
+        return [
+            'triggered'   => true,
+            'total_belum' => $totalTargets,
+            'wa_sent'     => $waSent,
+            'wa_failed'   => $waFailed,
+            'wa_skipped'  => $waSkipped,
+            'wa_disabled' => false,
+        ];
+    }
+
+    /**
+     * Perbarui tanggal batas mengisi & status folder KPI; kirim WA otomatis jika link dibuka kembali.
+     */
+    public static function updateFolderDeadline(
+        int $id,
+        ?string $batasRaw,
+        ?string $status = null,
+        int $actorUserId = 1,
+        string $actorNama = 'Admin',
+        bool $autoWaOnReopen = true
+    ): array {
+        self::init();
+        $old = self::getFolderById($id);
+        if (!$old) {
+            throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
+        }
+
+        $wasAccepting = self::isFolderAccepting($old);
+
+        $batasTrim = trim((string)$batasRaw);
+        $batasDb = null;
+        if ($batasTrim !== '') {
+            $ts = strtotime($batasTrim);
+            if ($ts === false) {
+                throw new InvalidArgumentException('Format tanggal batas pengisian tidak valid.');
+            }
+            $batasDb = date('Y-m-d H:i:s', $ts);
+        }
+
+        $newStatus = ($status === null || trim($status) === '')
+            ? (string)$old['status']
+            : ((trim($status) === 'tutup') ? 'tutup' : 'aktif');
+
+        self::db()->query(
+            "UPDATE `kpi_folders` SET batas_tanggal = ?, status = ?, updated_at = NOW() WHERE id = ?",
+            [$batasDb, $newStatus, $id]
+        );
+
+        $new = self::getFolderById($id);
+        $isNowAccepting = self::isFolderAccepting($new);
+        $reopened = (!$wasAccepting && $isNowAccepting);
+
+        $batasTxt = $batasDb ? self::formatTanggalIndo($batasDb, true) . ' WITA' : 'Tanpa batas waktu';
+        self::addLog($id, null, null, 'update_deadline', null, "Mengubah batas waktu: {$batasTxt} | Status: " . strtoupper($newStatus), $actorUserId, $actorNama);
+
+        $waResult = ($reopened && $autoWaOnReopen)
+            ? self::sendReopenAutoWa($id, $actorUserId, $actorNama)
+            : null;
+
+        return [
+            'folder'        => $new,
+            'was_accepting' => $wasAccepting,
+            'is_accepting'  => $isNowAccepting,
+            'reopened'      => $reopened,
+            'wa_result'     => $waResult,
+        ];
     }
 
     public static function deleteFolder(int $id): bool
@@ -873,7 +1101,9 @@ class KpiModel
             }
             $t['submitted_fmt'] = self::formatTanggalIndo($t['submitted_at'], true);
             $t['approved_fmt']  = self::formatTanggalIndo($t['approved_at'], true);
-            $t['file_pdf_url']  = !empty($t['file_pdf']) ? (function_exists('url') ? url(ltrim((string)$t['file_pdf'], '/')) : ('/' . ltrim((string)$t['file_pdf'], '/'))) : '';
+            $t['file_pdf_url']  = (!empty($t['file_pdf']) && !empty($t['id']))
+                ? (function_exists('url') ? url('kelola-kpi/pdf/' . (int)$t['id']) : ('/kelola-kpi/pdf/' . (int)$t['id']))
+                : '';
         }
         unset($t);
 
@@ -945,14 +1175,70 @@ class KpiModel
             @mkdir($uploadDir, 0775, true);
         }
         $filename = 'kpi_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
-        if (!@move_uploaded_file($tmp, $uploadDir . '/' . $filename)) {
+        $destPath = $uploadDir . '/' . $filename;
+        if (!@move_uploaded_file($tmp, $destPath)) {
             throw new RuntimeException('Gagal menyimpan file PDF ke server.');
         }
+        @chmod($destPath, 0644);
 
         return [
             'path' => 'public/uploads/kpi/' . $filename,
             'nama' => mb_substr($origName, 0, 190),
         ];
+    }
+
+    public static function getSubmissionById(int $id): ?array
+    {
+        self::init();
+        if ($id <= 0) {
+            return null;
+        }
+        return self::db()->find("SELECT * FROM `kpi_submissions` WHERE id = ? LIMIT 1", [$id]) ?: null;
+    }
+
+    public static function resolveSubmissionPdfFullPath(?array $submission): ?string
+    {
+        if (!$submission) {
+            return null;
+        }
+        $raw = trim((string)($submission['file_pdf'] ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+
+        $clean = str_replace('\\', '/', explode('?', $raw, 2)[0]);
+        $clean = ltrim($clean, '/');
+        if ($clean === '' || str_contains($clean, "\0")) {
+            return null;
+        }
+
+        $allowedRootRaw = realpath(BASE_PATH . '/public/uploads') ?: (BASE_PATH . '/public/uploads');
+        $allowedRoot = rtrim(str_replace('\\', '/', $allowedRootRaw), '/') . '/';
+
+        $candidates = [
+            BASE_PATH . '/' . $clean,
+            BASE_PATH . '/public/' . $clean,
+            BASE_PATH . '/public/uploads/kpi/' . basename($clean),
+        ];
+
+        foreach ($candidates as $cand) {
+            if (!is_file($cand) || !is_readable($cand)) {
+                continue;
+            }
+            $real = realpath($cand);
+            if ($real === false) {
+                continue;
+            }
+            $realNorm = str_replace('\\', '/', $real);
+            $inside = (PHP_OS_FAMILY === 'Windows')
+                ? str_starts_with(strtolower($realNorm), strtolower($allowedRoot))
+                : str_starts_with($realNorm, $allowedRoot);
+            if ($inside) {
+                return $real;
+            }
+        }
+
+        return null;
     }
 
     public static function submitKpi(
@@ -970,8 +1256,8 @@ class KpiModel
         if (!$folder) {
             throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
         }
-        if ($folder['status'] === 'tutup' && !$isAdminDirect) {
-            throw new InvalidArgumentException('Folder KPI ini sudah ditutup oleh Admin. Hubungi Admin jika perlu memperbarui.');
+        if (!$isAdminDirect && !self::isFolderAccepting($folder)) {
+            throw new InvalidArgumentException(self::getFolderClosureReason($folder) ?: 'Pengumpulan KPI sudah ditutup.');
         }
         if ($pegawaiId <= 0) {
             throw new InvalidArgumentException('Data pegawai tidak valid.');
