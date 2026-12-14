@@ -455,4 +455,89 @@ class KpiController
         $safeName = preg_replace('/[^A-Za-z0-9\-_]/', '_', (string)$folder['nama_folder']);
         ExcelHelper::exportExcel('data_kpi_' . $safeName . '.xlsx', $headers, $exportRows, 'Data KPI');
     }
+
+    /**
+     * Halaman Form Pribadi Pengumpulan KPI per Pegawai (tanpa perlu login — diakses via link unik /kpi-form/{token})
+     */
+    public static function publicForm(string $token): void
+    {
+        KpiModel::init();
+        $resolved = KpiModel::resolvePersonalToken($token);
+        if (!$resolved) {
+            http_response_code(404);
+            $formError = 'Tautan Form KPI Pribadi tidak ditemukan atau sudah tidak berlaku. Hubungi Admin SDM untuk meminta link pengumpulan yang baru.';
+            $folder = null;
+            $pegawai = null;
+            $submission = null;
+            $justSent = false;
+            include MODULES_PATH . '/kelola-kpi/views/public_form.php';
+            return;
+        }
+
+        $folder     = $resolved['folder'];
+        $pegawai    = $resolved['pegawai'];
+        $submission = $resolved['submission'];
+        $formError  = null;
+        $justSent   = !empty($_GET['sent']);
+        $flashSuccess = $_SESSION['_kpi_pub_success'] ?? null;
+        $flashError   = $_SESSION['_kpi_pub_error'] ?? null;
+        unset($_SESSION['_kpi_pub_success'], $_SESSION['_kpi_pub_error']);
+
+        include MODULES_PATH . '/kelola-kpi/views/public_form.php';
+    }
+
+    /**
+     * Proses Submit Form Pribadi Pengumpulan KPI (/kpi-form/{token})
+     */
+    public static function publicFormSubmit(string $token): void
+    {
+        KpiModel::init();
+        $resolved = KpiModel::resolvePersonalToken($token);
+        $redirectUrl = url('kpi-form/' . rawurlencode($token));
+        if (!$resolved) {
+            http_response_code(404);
+            echo 'Tautan Form KPI tidak valid.';
+            return;
+        }
+
+        if (!CSRF::validate()) {
+            $_SESSION['_kpi_pub_error'] = 'Sesi formulir kadaluarsa. Silakan ulangi pengiriman.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        $folder  = $resolved['folder'];
+        $pegawai = $resolved['pegawai'];
+        $folderId  = (int)$folder['id'];
+        $pegawaiId = (int)$pegawai['id'];
+
+        // Cari user_id terhubung (jika ada) untuk keperluan log
+        $actorUserId = 0;
+        try {
+            $uRow = Database::getInstance()->find("SELECT id FROM `users` WHERE pegawai_id = ? AND is_active = 1 LIMIT 1", [$pegawaiId]);
+            if ($uRow && !empty($uRow['id'])) {
+                $actorUserId = (int)$uRow['id'];
+            }
+        } catch (Throwable $e) {}
+
+        try {
+            KpiModel::submitKpi(
+                $folderId,
+                $pegawaiId,
+                $_POST,
+                $_FILES['file_pdf'] ?? null,
+                $actorUserId,
+                (string)$pegawai['nama_tampil'],
+                'personal',
+                false
+            );
+            $_SESSION['_kpi_pub_success'] = 'Alhamdulillah, Data KPI Anda berhasil dikirim dan masuk ke Admin untuk diverifikasi.';
+            header('Location: ' . $redirectUrl . '?sent=1');
+            exit;
+        } catch (Throwable $e) {
+            $_SESSION['_kpi_pub_error'] = $e->getMessage();
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+    }
 }

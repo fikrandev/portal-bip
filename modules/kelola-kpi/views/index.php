@@ -487,6 +487,7 @@ $predBadge = static function (?string $pr): string {
                                 'jabatan_penugasan' => $r['jabatan_penugasan'] ?? '-',
                                 'unit_penugasan'    => $r['unit_penugasan'] ?? '-',
                                 'no_wa'             => $r['no_wa'] ?? '',
+                                'form_url'          => $r['form_url'] ?? '',
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 
                             $approvePayload = json_encode([
@@ -563,8 +564,14 @@ $predBadge = static function (?string $pr): string {
                                 </td>
                                 <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
                                     <?php if ($canBroadcast && !$isPersonal): ?>
+                                        <?php if (!empty($r['form_url'])): ?>
+                                            <button type="button" onclick='copyPersonalKpiLink(<?= json_encode($r["form_url"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>, <?= json_encode($r["nama"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                    class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold cursor-pointer" title="Salin Link Form Pribadi pegawai ini (tanpa login, nama & jabatan otomatis terisi)">
+                                                🔗 Link Pribadi
+                                            </button>
+                                        <?php endif; ?>
                                         <button type="button" onclick='openBroadcastModalForPegawai(<?= $broadcastOnePayload ?>)'
-                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold cursor-pointer" title="Broadcast Link Pengumpulan langsung ke pegawai ini (WA + Push)">
+                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold cursor-pointer" title="Broadcast Link Form Pribadi langsung ke pegawai ini (WA + Push)">
                                             📢 Kirim Link
                                         </button>
                                     <?php endif; ?>
@@ -1118,10 +1125,10 @@ $predBadge = static function (?string $pr): string {
 
             <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
                 <div class="flex items-center justify-between">
-                    <span class="text-[10px] font-bold uppercase text-slate-400">Link Langsung Akun Personal</span>
-                    <button type="button" onclick="copyKpiCollectLink()" class="text-[10.5px] font-bold text-primary-700 hover:underline cursor-pointer">📋 Salin Link</button>
+                    <span id="mkb_link_label" class="text-[10px] font-bold uppercase text-slate-400">Link Form Pribadi (Unik Per Pegawai)</span>
+                    <button type="button" id="mkb_copy_btn" onclick="copyCurrentBroadcastLink()" class="text-[10.5px] font-bold text-primary-700 hover:underline cursor-pointer">📋 Salin Link</button>
                 </div>
-                <div class="font-mono text-[11px] text-primary-700 break-all"><?= e($collectLinkFull) ?></div>
+                <div id="mkb_link_preview" class="font-mono text-[11px] text-primary-700 break-all">Setiap pegawai otomatis menerima link form pribadi unik (/kpi-form/...) dengan Nama &amp; Jabatan terisi otomatis.</div>
             </div>
 
             <div class="flex flex-wrap items-center gap-4">
@@ -1197,6 +1204,26 @@ function openFolderModal(existing) {
     m.classList.remove('hidden');
 }
 
+let currentBroadcastPersonalLink = '';
+
+function copyPersonalKpiLink(linkUrl, nama) {
+    if (!linkUrl) return;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(linkUrl).then(() => alert(`Link Form KPI Pribadi untuk ${nama} berhasil disalin:\n${linkUrl}`));
+    } else {
+        prompt(`Salin Link Form KPI Pribadi untuk ${nama}:`, linkUrl);
+    }
+}
+
+function copyCurrentBroadcastLink() {
+    const targetUrl = currentBroadcastPersonalLink || KPI_COLLECT_LINK;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(targetUrl).then(() => alert('Link berhasil disalin:\n' + targetUrl));
+    } else {
+        prompt('Salin link berikut:', targetUrl);
+    }
+}
+
 function openBroadcastModal() {
     clearSingleBroadcastTarget();
     const m = document.getElementById('modalKpiBroadcast');
@@ -1215,6 +1242,15 @@ function openBroadcastModalForPegawai(d) {
     document.getElementById('mkb_single_pid').value = d.pegawai_id || '';
     document.getElementById('mkb_single_info').textContent = `${d.nama || ''} • ${d.jabatan_penugasan || '-'} (${d.unit_penugasan || '-'})${d.no_wa ? ' • WA: ' + d.no_wa : ' • Belum ada No WA'}`;
     document.getElementById('mkb_single_banner')?.classList.remove('hidden');
+    currentBroadcastPersonalLink = d.form_url || '';
+    const linkPrev = document.getElementById('mkb_link_preview');
+    const linkLbl = document.getElementById('mkb_link_label');
+    if (linkPrev) {
+        linkPrev.textContent = currentBroadcastPersonalLink || 'Link form pribadi akan dibuat otomatis saat dikirim.';
+    }
+    if (linkLbl) {
+        linkLbl.textContent = `Link Form Pribadi — ${d.nama || 'Pegawai'}`;
+    }
     m.querySelectorAll('.mkb-peg-cb').forEach(cb => {
         cb.checked = (String(cb.value) === String(d.pegawai_id));
     });
@@ -1226,6 +1262,11 @@ function openBroadcastModalForPegawai(d) {
 function clearSingleBroadcastTarget() {
     const sp = document.getElementById('mkb_single_pid');
     if (sp) sp.value = '';
+    currentBroadcastPersonalLink = '';
+    const linkPrev = document.getElementById('mkb_link_preview');
+    const linkLbl = document.getElementById('mkb_link_label');
+    if (linkPrev) linkPrev.textContent = 'Setiap pegawai otomatis menerima link form pribadi unik (/kpi-form/...) dengan Nama & Jabatan terisi otomatis.';
+    if (linkLbl) linkLbl.textContent = 'Link Form Pribadi (Unik Per Pegawai)';
     document.getElementById('mkb_single_banner')?.classList.add('hidden');
     toggleBroadcastScope();
 }

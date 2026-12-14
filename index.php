@@ -837,6 +837,8 @@ $router->post('/kelola-cuti/hierarki/reset', [CutiController::class, 'resetHiera
 $router->get('/kelola-cuti/cetak/{id}', [CutiController::class, 'cetakSurat'], [Middleware::permissionRequired('cuti.pengajuan.view')]);
 $router->get('/kelola-cuti/export', [CutiController::class, 'exportCsv'], [Middleware::permissionRequired('cuti.export')]);
 // -- Modul Data KPI Pegawai (Folder, Dashboard, Data KPI, Penilaian, Broadcast WA/Push, Approval & Akun Personal) --
+$router->get('/kpi-form/{token}', [KpiController::class, 'publicForm']);
+$router->post('/kpi-form/{token}', [KpiController::class, 'publicFormSubmit']);
 $router->get('/kelola-kpi', [KpiController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/folder/store', [KpiController::class, 'storeFolder'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/folder/toggle', [KpiController::class, 'toggleFolder'], [[Middleware::class, 'authRequired']]);

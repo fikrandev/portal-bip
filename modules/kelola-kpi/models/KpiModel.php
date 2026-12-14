@@ -31,7 +31,7 @@ class KpiModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v1')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v2')) {
             $needsSchema = false;
         }
 
@@ -111,8 +111,21 @@ class KpiModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `kpi_form_tokens` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `folder_id` INT(11) NOT NULL,
+                    `pegawai_id` BIGINT(20) UNSIGNED NOT NULL,
+                    `token` VARCHAR(64) NOT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_kft_folder_pegawai` (`folder_id`, `pegawai_id`),
+                    UNIQUE KEY `uk_kft_token` (`token`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_kpi', 'v1');
+                SecurityHelper::markSchemaStamp('kelola_kpi', 'v2');
             }
         }
 
@@ -473,10 +486,112 @@ class KpiModel
                 @unlink($p);
             }
         }
+        self::db()->query("DELETE FROM `kpi_form_tokens` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_logs` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_submissions` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_folders` WHERE id = ?", [$id]);
         return true;
+    }
+
+    // =========================================================================
+    // 1B. TOKEN LINK FORM PRIBADI PER PEGAWAI (TANPA RIBET LOGIN)
+    // =========================================================================
+
+    public static function ensureTokensForFolderPegawai(int $folderId, array $pegawaiIds): array
+    {
+        self::init();
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+        if ($folderId <= 0 || empty($cleanIds)) {
+            return [];
+        }
+
+        $ph = implode(',', array_fill(0, count($cleanIds), '?'));
+        $params = array_merge([$folderId], $cleanIds);
+        $existingRows = self::db()->findAll(
+            "SELECT pegawai_id, token FROM `kpi_form_tokens` WHERE folder_id = ? AND pegawai_id IN ({$ph})",
+            $params
+        );
+        $tokenMap = [];
+        foreach ($existingRows as $er) {
+            $tokenMap[(int)$er['pegawai_id']] = (string)$er['token'];
+        }
+
+        $missing = array_values(array_diff($cleanIds, array_keys($tokenMap)));
+        if (!empty($missing)) {
+            foreach ($missing as $pid) {
+                $tok = bin2hex(random_bytes(16));
+                try {
+                    self::db()->query(
+                        "INSERT IGNORE INTO `kpi_form_tokens` (`folder_id`, `pegawai_id`, `token`) VALUES (?, ?, ?)",
+                        [$folderId, $pid, $tok]
+                    );
+                    $row = self::db()->find(
+                        "SELECT token FROM `kpi_form_tokens` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+                        [$folderId, $pid]
+                    );
+                    if ($row && !empty($row['token'])) {
+                        $tokenMap[$pid] = (string)$row['token'];
+                    }
+                } catch (Throwable $e) {
+                    error_log('KpiModel token insert error: ' . $e->getMessage());
+                }
+            }
+        }
+
+        return $tokenMap;
+    }
+
+    public static function getOrCreatePersonalToken(int $folderId, int $pegawaiId): string
+    {
+        $map = self::ensureTokensForFolderPegawai($folderId, [$pegawaiId]);
+        return (string)($map[$pegawaiId] ?? '');
+    }
+
+    public static function buildPersonalFormUrl(string $token, bool $absolute = true): string
+    {
+        $rel = '/kpi-form/' . rawurlencode($token);
+        return $absolute ? self::buildPublicUrl($rel) : $rel;
+    }
+
+    public static function resolvePersonalToken(string $token): ?array
+    {
+        self::init();
+        $clean = trim($token);
+        if ($clean === '' || !preg_match('/^[a-f0-9]{16,64}$/i', $clean)) {
+            return null;
+        }
+        $row = self::db()->find(
+            "SELECT folder_id, pegawai_id, token FROM `kpi_form_tokens` WHERE token = ? LIMIT 1",
+            [$clean]
+        );
+        if (!$row) {
+            return null;
+        }
+
+        $folderId  = (int)$row['folder_id'];
+        $pegawaiId = (int)$row['pegawai_id'];
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            return null;
+        }
+
+        $pegList = self::getAssignedPegawaiList(null, null, $pegawaiId);
+        $peg = $pegList[0] ?? null;
+        if (!$peg) {
+            return null;
+        }
+
+        $sub = self::db()->find(
+            "SELECT * FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+            [$folderId, $pegawaiId]
+        );
+
+        return [
+            'token'      => (string)$row['token'],
+            'folder'     => $folder,
+            'pegawai'    => $peg,
+            'submission' => $sub ?: null,
+        ];
     }
 
     // =========================================================================
@@ -659,6 +774,9 @@ class KpiModel
             }
         } catch (Throwable $e) {}
 
+        $allPids = array_map(static fn($p) => (int)$p['id'], $pegList);
+        $tokenMap = self::ensureTokensForFolderPegawai($folderId, $allPids);
+
         $out = [];
         foreach ($pegList as $p) {
             $pid = (int)$p['id'];
@@ -686,6 +804,7 @@ class KpiModel
                 }
             }
 
+            $formToken = (string)($tokenMap[$pid] ?? '');
             $out[] = [
                 'pegawai_id'        => $pid,
                 'nama'              => $p['nama_tampil'],
@@ -694,6 +813,8 @@ class KpiModel
                 'foto'              => $p['foto'] ?? null,
                 'unit_penugasan'    => (string)$p['unit_penugasan'],
                 'jabatan_penugasan' => (string)$p['jabatan_penugasan'],
+                'form_token'        => $formToken,
+                'form_url'          => $formToken !== '' ? self::buildPersonalFormUrl($formToken, true) : '',
                 'submission_id'     => $sub ? (int)$sub['id'] : 0,
                 'folder_id'         => $folderId,
                 'file_pdf'          => $sub['file_pdf'] ?? null,
@@ -1106,7 +1227,10 @@ class KpiModel
         );
 
         // Kirim Notifikasi 2 Kanal: (1) Push Notifikasi + Lonceng Portal, (2) WhatsApp Gateway
-        $portalLink = '/kelola-kpi?tab=data&folder_id=' . $folderId;
+        $personalToken = self::getOrCreatePersonalToken($folderId, $pegawaiId);
+        $portalLink = $personalToken !== ''
+            ? self::buildPersonalFormUrl($personalToken, false)
+            : ('/kelola-kpi?tab=data&folder_id=' . $folderId);
         $fullLink = self::buildPublicUrl($portalLink);
         $nilaiInfo = ($nilaiSave !== null) ? ("\nNilai KPI: *" . number_format($nilaiSave, 2) . "* ({$predSave})") : '';
 
@@ -1292,35 +1416,48 @@ class KpiModel
             throw new RuntimeException('Tidak ada pegawai target yang cocok dengan filter yang dipilih.');
         }
 
-        $relLink  = "/kelola-kpi?tab=data&folder_id={$folderId}&submit=1";
-        $fullLink = self::buildPublicUrl($relLink);
         $batasStr = !empty($folder['batas_tanggal']) ? self::formatTanggalIndo($folder['batas_tanggal'], true) : 'Secepatnya';
         $unitLabel = $isIndividualMode
             ? (count($targets) === 1 ? ($targets[0]['nama'] . ' — ' . $targets[0]['unit_penugasan']) : (count($targets) . ' Pegawai Terpilih'))
             : (trim((string)$unitFilter) !== '' ? trim((string)$unitFilter) : ($folder['unit'] ?: 'Semua Unit'));
 
+        // Pastikan setiap pegawai memiliki token form pribadi unik (/kpi-form/{token})
         $pegawaiIds = array_map(static fn($t) => (int)$t['pegawai_id'], $targets);
+        $tokenMap = self::ensureTokensForFolderPegawai($folderId, $pegawaiIds);
+
         $pushCount = 0;
         if ($sendPush) {
             try {
                 if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
                     require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
-                    $pesanPush = trim($customPesan) !== ''
-                        ? trim($customPesan)
-                        : "Pengumpulan KPI untuk folder {$folder['nama_folder']} telah dibuka. Batas waktu: {$batasStr}. Klik tautan untuk mengisi Nilai KPI, Link Canva, dan Upload File PDF Anda.";
-                    $pRes = PusatNotifikasiModel::sendPersonalNotification([], $pegawaiIds, [
-                        'judul'           => "📢 Pengumpulan KPI: {$folder['nama_folder']}",
-                        'pesan'           => $pesanPush,
-                        'link_url'        => $relLink,
-                        'link_label'      => 'Kumpulkan KPI Sekarang',
-                        'prioritas'       => 'warning',
-                        'target_platform' => 'both',
-                        'topic'           => 'kpi_broadcast_pengumpulan',
-                        'unit'            => $unitFilter ?: $folder['unit'],
-                        'created_by'      => $actorUserId,
-                        'created_by_name' => $actorNama,
-                    ]);
-                    $pushCount = (int)($pRes['sent_users'] ?? 0);
+                    foreach ($targets as $t) {
+                        $pid = (int)$t['pegawai_id'];
+                        $tok = (string)($tokenMap[$pid] ?? $t['form_token'] ?? '');
+                        $pegRelLink = $tok !== '' ? self::buildPersonalFormUrl($tok, false) : "/kelola-kpi?tab=data&folder_id={$folderId}&submit=1";
+                        $pegFullLink = self::buildPublicUrl($pegRelLink);
+
+                        $pesanPush = trim($customPesan) !== ''
+                            ? str_replace(
+                                ['{nama}', '{jabatan}', '{unit}', '{folder}', '{batas}', '{link}'],
+                                [$t['nama'], $t['jabatan_penugasan'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $pegFullLink],
+                                trim($customPesan)
+                            )
+                            : "Halo {$t['nama']} ({$t['jabatan_penugasan']}), form pribadi pengumpulan KPI {$folder['nama_folder']} siap diisi. Batas: {$batasStr}. Klik untuk mengisi Nilai KPI, Link Canva, & File PDF.";
+
+                        $pRes = PusatNotifikasiModel::sendPersonalNotification([], [$pid], [
+                            'judul'           => "📢 Link Form KPI Pribadi: {$folder['nama_folder']}",
+                            'pesan'           => $pesanPush,
+                            'link_url'        => $pegRelLink,
+                            'link_label'      => 'Buka Form KPI Pribadi',
+                            'prioritas'       => 'warning',
+                            'target_platform' => 'both',
+                            'topic'           => 'kpi_broadcast_pengumpulan',
+                            'unit'            => $t['unit_penugasan'] ?: ($unitFilter ?: $folder['unit']),
+                            'created_by'      => $actorUserId,
+                            'created_by_name' => $actorNama,
+                        ]);
+                        $pushCount += (int)($pRes['sent_users'] ?? 0);
+                    }
                 }
             } catch (Throwable $e) {
                 error_log('KpiModel broadcast Push error: ' . $e->getMessage());
@@ -1330,12 +1467,20 @@ class KpiModel
         $waSent = 0;
         $waSkipped = 0;
         $waFailed = 0;
+        $lastSentLink = '';
         if ($sendWa) {
             try {
                 require_once BASE_PATH . '/core/WaGateway.php';
                 $waActive = class_exists('WaGateway') && WaGateway::isEnabled();
                 if ($waActive) {
                     foreach ($targets as $idx => $t) {
+                        $pid = (int)$t['pegawai_id'];
+                        $tok = (string)($tokenMap[$pid] ?? $t['form_token'] ?? '');
+                        $pegFullLink = $tok !== ''
+                            ? self::buildPersonalFormUrl($tok, true)
+                            : self::buildPublicUrl("/kelola-kpi?tab=data&folder_id={$folderId}&submit=1");
+                        $lastSentLink = $pegFullLink;
+
                         $phone = trim((string)($t['no_wa'] ?? ''));
                         if ($phone === '') {
                             $waSkipped++;
@@ -1344,20 +1489,20 @@ class KpiModel
                         $body = trim($customPesan) !== ''
                             ? str_replace(
                                 ['{nama}', '{jabatan}', '{unit}', '{folder}', '{batas}', '{link}'],
-                                [$t['nama'], $t['jabatan_penugasan'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $fullLink],
+                                [$t['nama'], $t['jabatan_penugasan'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $pegFullLink],
                                 trim($customPesan)
                             )
-                            : "*📢 PENGUMPULAN DATA KPI PEGAWAI*\n\n"
+                            : "*📢 FORM PRIBADI PENGUMPULAN KPI*\n\n"
                                 . "Yth. *{$t['nama']}*\n"
                                 . "Jabatan : {$t['jabatan_penugasan']}\n"
                                 . "Unit    : {$t['unit_penugasan']}\n"
                                 . "Folder  : *{$folder['nama_folder']}*\n"
                                 . "Batas   : {$batasStr}\n\n"
-                                . "Silakan mengumpulkan *Nilai KPI*, *Link Canva*, dan *File PDF* Anda langsung melalui akun personal pada tautan berikut:\n"
-                                . "{$fullLink}\n\n"
-                                . "_Nama & Jabatan Anda sudah otomatis terisi saat tautan dibuka. Terima kasih._";
-                        if (strpos($body, $fullLink) === false) {
-                            $body .= "\n\nLink Pengumpulan:\n{$fullLink}";
+                                . "Berikut adalah *Link Form Pribadi* Anda (Nama & Jabatan sudah otomatis terisi). Silakan isi *Nilai KPI (desimal)*, *Link Canva / Dokumen*, dan upload *File PDF* langsung melalui tautan ini:\n\n"
+                                . "{$pegFullLink}\n\n"
+                                . "_Tautan ini bersifat pribadi khusus untuk Anda. Terima kasih._";
+                        if (strpos($body, $pegFullLink) === false) {
+                            $body .= "\n\nLink Form Pribadi Anda:\n{$pegFullLink}";
                         }
                         $res = WaGateway::send($phone, $body, ['module' => 'kelola-kpi']);
                         if (!empty($res['success'])) {
@@ -1385,7 +1530,7 @@ class KpiModel
             count($targets) === 1 ? (int)$targets[0]['pegawai_id'] : null,
             'broadcast',
             null,
-            "Broadcast link pengumpulan (" . ($isIndividualMode ? 'Personal: ' : 'Unit: ') . "{$unitLabel}): " . count($targets) . " target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped}; Push akun: {$pushCount})",
+            "Broadcast link form pribadi (" . ($isIndividualMode ? 'Personal: ' : 'Unit: ') . "{$unitLabel}): " . count($targets) . " target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped}; Push akun: {$pushCount})",
             $actorUserId,
             $actorNama
         );
@@ -1396,7 +1541,7 @@ class KpiModel
             'wa_failed'    => $waFailed,
             'wa_skipped'   => $waSkipped,
             'push_users'   => $pushCount,
-            'link'         => $fullLink,
+            'link'         => $lastSentLink,
         ];
     }
 
