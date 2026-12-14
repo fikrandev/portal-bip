@@ -606,8 +606,8 @@ $predBadge = static function (?string $pr): string {
                                             </div>
                                         </td>
                                     <?php endif; ?>
-                                    <td class="py-3 px-3 text-right whitespace-nowrap">
-                                        <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                    <td class="py-3 px-3 text-right align-middle">
+                                        <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-[240px]">
                                             <a href="<?= url('kelola-kpi?tab=data&folder_id=' . $fId) ?>"
                                                class="kpi-spin-link inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-extrabold shadow-xs">
                                                 <span>📂 Buka Data</span>
@@ -787,23 +787,22 @@ $predBadge = static function (?string $pr): string {
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
-                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                        <tr class="bg-slate-50/90 border-b border-slate-200 text-[10.5px] font-extrabold text-slate-500 uppercase tracking-wide">
                             <?php if ($canBroadcast && !$isPersonal): ?>
                                 <th class="py-3 px-2.5 w-9 text-center">
                                     <input type="checkbox" id="kpiCheckAll" onchange="toggleAllTableKpiRows(this.checked)" title="Pilih Semua Pegawai di Halaman Ini" class="rounded border-slate-300 text-emerald-600 cursor-pointer">
                                 </th>
                             <?php endif; ?>
-                            <th class="py-3 px-3 w-10 text-center">No</th>
-                            <th class="py-3 px-3">Nama &amp; Unit Penugasan</th>
-                            <th class="py-3 px-3 text-center">Nilai KPI</th>
-                            <th class="py-3 px-3 text-center">File PDF</th>
-                            <th class="py-3 px-3 text-center">Link Canva / Dokumen</th>
-                            <th class="py-3 px-3">Status Approval</th>
-                            <th class="py-3 px-3 text-right">Aksi</th>
+                            <th class="py-3 px-2 w-10 text-center">No</th>
+                            <th class="py-3 px-3 min-w-[230px]">Pegawai &amp; Unit</th>
+                            <th class="py-3 px-2.5 w-[92px] text-center whitespace-nowrap">Nilai</th>
+                            <th class="py-3 px-2.5 w-[155px] text-center whitespace-nowrap">Lampiran</th>
+                            <th class="py-3 px-3 w-[185px] whitespace-nowrap">Status Approval</th>
+                            <th class="py-3 px-3 w-[225px] text-right whitespace-nowrap">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        <?php $kpiColSpan = ($canBroadcast && !$isPersonal) ? 8 : 7; ?>
+                        <?php $kpiColSpan = ($canBroadcast && !$isPersonal) ? 7 : 6; ?>
                         <?php if (!$activeFolder): ?>
                             <tr><td colspan="<?= $kpiColSpan ?>" class="py-10 text-center text-slate-400">Buat atau pilih Folder KPI terlebih dahulu.</td></tr>
                         <?php elseif (empty($kpiRows)): ?>
@@ -854,113 +853,124 @@ $predBadge = static function (?string $pr): string {
                                 'catatan_penilai'       => $r['catatan_penilai'] ?? '',
                                 'status'                => $r['status'],
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
+                            $isCanva = !empty($r['file_link']) && KpiModel::isCanvaUrl((string)$r['file_link']);
                         ?>
-                            <tr class="hover:bg-slate-50/70">
+                            <tr class="hover:bg-sky-50/35 transition-colors">
                                 <?php if ($canBroadcast && !$isPersonal): ?>
-                                    <td class="py-3 px-2.5 text-center">
+                                    <td class="py-3 px-2.5 text-center align-middle">
                                         <input type="checkbox" value="<?= (int)$r['pegawai_id'] ?>" onchange="syncTableBroadcastBar()"
                                                class="kpi-row-cb rounded border-slate-300 text-emerald-600 cursor-pointer">
                                     </td>
                                 <?php endif; ?>
-                                <td class="py-3 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
-                                <td class="py-3 px-3">
-                                    <div class="font-extrabold text-slate-900"><?= e($r['nama']) ?></div>
-                                    <div class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
-                                        <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold"><?= e($r['unit_penugasan']) ?></span>
-                                        <span><?= e($r['jabatan_penugasan']) ?></span>
-                                        <?php if ($r['niy'] && $r['niy'] !== '-'): ?><span class="font-mono text-slate-400">• <?= e($r['niy']) ?></span><?php endif; ?>
+                                <td class="py-3 px-2 text-center align-middle font-bold text-slate-400"><?= $idx + 1 ?></td>
+                                <td class="py-3 px-3 align-middle">
+                                    <div class="font-extrabold text-slate-900 text-[12.5px] leading-snug"><?= e($r['nama']) ?></div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                        <span class="px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold shrink-0"><?= e($r['unit_penugasan']) ?></span>
+                                        <span class="text-[11px] text-slate-600"><?= e($r['jabatan_penugasan']) ?></span>
                                     </div>
+                                    <?php if (!empty($r['niy']) && $r['niy'] !== '-'): ?>
+                                        <div class="text-[10.5px] font-mono text-slate-400 mt-0.5">NIY: <?= e($r['niy']) ?></div>
+                                    <?php endif; ?>
                                 </td>
-                                <td class="py-3 px-3 text-center whitespace-nowrap">
+                                <td class="py-3 px-2.5 text-center align-middle whitespace-nowrap">
                                     <?php if ($r['nilai_kpi'] !== null): ?>
-                                        <div class="text-sm font-black font-mono text-slate-900"><?= number_format((float)$r['nilai_kpi'], 2) ?></div>
-                                        <span class="inline-block px-1.5 py-0.5 rounded-full text-[9.5px] font-bold border <?= $predBadge($r['predikat']) ?>"><?= e($r['predikat']) ?></span>
+                                        <div class="text-sm font-black font-mono text-slate-900 leading-tight"><?= number_format((float)$r['nilai_kpi'], 2) ?></div>
+                                        <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9.5px] font-bold border whitespace-nowrap <?= $predBadge($r['predikat']) ?>"><?= e($r['predikat']) ?></span>
                                         <?php if ($r['delta_nilai'] !== null): ?>
                                             <div class="text-[10px] font-mono font-bold mt-0.5 <?= $r['delta_nilai'] >= 0 ? 'text-emerald-600' : 'text-rose-600' ?>">
                                                 <?= $r['delta_nilai'] >= 0 ? '▲ +' : '▼ ' ?><?= number_format($r['delta_nilai'], 2) ?>
                                             </div>
                                         <?php endif; ?>
                                     <?php else: ?>
-                                        <span class="text-slate-400">-</span>
+                                        <span class="text-slate-300 font-semibold">—</span>
                                     <?php endif; ?>
                                 </td>
-                                <td class="py-3 px-3 text-center whitespace-nowrap">
-                                    <?php if ($rowPdfUrl !== ''): ?>
-                                        <a href="<?= e($rowPdfUrl) ?>" target="_blank" rel="noopener" data-no-pjax
-                                           class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold">
-                                            📄 Buka PDF
-                                        </a>
+                                <td class="py-3 px-2.5 text-center align-middle whitespace-nowrap">
+                                    <?php if ($rowPdfUrl !== '' || !empty($r['file_link'])): ?>
+                                        <div class="flex flex-wrap items-center justify-center gap-1.5">
+                                            <?php if ($rowPdfUrl !== ''): ?>
+                                                <a href="<?= e($rowPdfUrl) ?>" target="_blank" rel="noopener" data-no-pjax
+                                                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] whitespace-nowrap"
+                                                   title="<?= e($r['file_pdf_nama'] ?? 'Buka File PDF') ?>">
+                                                    📄 PDF
+                                                </a>
+                                            <?php endif; ?>
+                                            <?php if (!empty($r['file_link'])): ?>
+                                                <a href="<?= e($r['file_link']) ?>" target="_blank" rel="noopener"
+                                                   class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg <?= $isCanva ? 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200' ?> border font-bold text-[11px] whitespace-nowrap"
+                                                   title="Buka Tautan KPI di Tab Baru">
+                                                    <?= $isCanva ? '🎨 Canva ↗' : '🔗 Link ↗' ?>
+                                                </a>
+                                            <?php endif; ?>
+                                        </div>
                                     <?php else: ?>
-                                        <span class="text-slate-300">-</span>
+                                        <span class="text-[11px] text-slate-300 font-semibold">—</span>
                                     <?php endif; ?>
                                 </td>
-                                <td class="py-3 px-3 text-center whitespace-nowrap">
-                                    <?php if (!empty($r['file_link'])):
-                                        $isCanva = stripos((string)$r['file_link'], 'canva.com') !== false;
-                                    ?>
-                                        <a href="<?= e($r['file_link']) ?>" target="_blank" rel="noopener"
-                                           class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg <?= $isCanva ? 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200' : 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200' ?> border font-bold">
-                                            <?= $isCanva ? '🎨 Link Canva ↗' : '🔗 Buka Link ↗' ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="text-slate-300">-</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="py-3 px-3">
-                                    <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold border <?= $stCls ?>"><?= e($stLbl) ?></span>
+                                <td class="py-3 px-3 align-middle">
+                                    <span class="inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border <?= $stCls ?>"><?= e($stLbl) ?></span>
                                     <?php if (!empty($r['submitted_at'])): ?>
-                                        <div class="text-[10px] text-slate-400 mt-0.5">Kumpul: <?= e(KpiModel::formatTanggalIndo($r['submitted_at'], true)) ?></div>
+                                        <div class="text-[10.5px] text-slate-500 mt-1 whitespace-nowrap">Kumpul: <?= e(KpiModel::formatTanggalIndo($r['submitted_at'], true)) ?></div>
                                     <?php endif; ?>
                                     <?php if ($r['status'] === 'ditolak' && !empty($r['alasan_penolakan'])): ?>
-                                        <div class="mt-1 p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10.5px] text-rose-800 max-w-xs">
+                                        <div class="mt-1 p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[10.5px] text-rose-800 max-w-[185px] leading-snug">
                                             <strong>Alasan:</strong> <?= e($r['alasan_penolakan']) ?>
                                         </div>
                                     <?php elseif ($r['status'] === 'disetujui' && !empty($r['approved_by_nama'])): ?>
-                                        <div class="text-[10px] text-emerald-700 mt-0.5">Oleh: <?= e($r['approved_by_nama']) ?></div>
+                                        <div class="text-[10.5px] text-emerald-700 font-semibold mt-0.5 truncate max-w-[175px]" title="Oleh: <?= e($r['approved_by_nama']) ?>">
+                                            Oleh: <?= e($r['approved_by_nama']) ?>
+                                        </div>
                                     <?php endif; ?>
                                 </td>
-                                <td class="py-3 px-3 text-right whitespace-nowrap space-x-1">
-                                    <?php if ($canBroadcast && !$isPersonal): ?>
-                                        <?php if (!empty($r['form_url'])): ?>
-                                            <button type="button" onclick='copyPersonalKpiLink(<?= json_encode($r["form_url"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>, <?= json_encode($r["nama"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
-                                                    class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold cursor-pointer" title="Salin Link Form Pribadi pegawai ini (tanpa login, nama & jabatan otomatis terisi)">
-                                                🔗 Link Pribadi
+                                <td class="py-3 px-3 text-right align-middle whitespace-nowrap">
+                                    <div class="flex flex-col items-end gap-1.5">
+                                        <div class="inline-flex items-center justify-end gap-1.5">
+                                            <?php if ($canApprove && $r['submission_id'] > 0 && $r['status'] !== 'belum'): ?>
+                                                <button type="button" onclick='openApproveKpiModal(<?= $approvePayload ?>)'
+                                                        class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] whitespace-nowrap cursor-pointer shadow-xs">
+                                                    ✓ Periksa
+                                                </button>
+                                            <?php endif; ?>
+                                            <?php if ($canSubmit && ($activeAccepting || !$isPersonal)): ?>
+                                                <button type="button" onclick='openSubmitKpiModal(<?= $submitPayload ?>)'
+                                                        class="px-2.5 py-1 rounded-lg <?= $r['status'] === 'belum' ? 'bg-primary-600 hover:bg-primary-700 text-white shadow-xs' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200' ?> font-bold text-[11px] whitespace-nowrap cursor-pointer">
+                                                    <?= $r['status'] === 'belum' ? '📤 Upload' : '✏️ Edit' ?>
+                                                </button>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="inline-flex items-center justify-end gap-1">
+                                            <?php if ($canBroadcast && !$isPersonal): ?>
+                                                <?php if (!empty($r['form_url'])): ?>
+                                                    <button type="button" onclick='copyPersonalKpiLink(<?= json_encode($r["form_url"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>, <?= json_encode($r["nama"], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
+                                                            class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-bold text-[10.5px] whitespace-nowrap cursor-pointer" title="Salin Link Form Pribadi pegawai ini (tanpa login, nama &amp; jabatan otomatis terisi)">
+                                                        🔗 Salin
+                                                    </button>
+                                                <?php endif; ?>
+                                                <button type="button" onclick='openBroadcastModalForPegawai(<?= $broadcastOnePayload ?>)'
+                                                        class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[10.5px] whitespace-nowrap cursor-pointer" title="Broadcast Link Form Pribadi langsung ke pegawai ini (WA + Push)">
+                                                    📢 WA
+                                                </button>
+                                            <?php endif; ?>
+                                            <button type="button" onclick="openKpiHistoryModal(<?= (int)$r['pegawai_id'] ?>)"
+                                                    class="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[10.5px] whitespace-nowrap cursor-pointer" title="Lihat Riwayat &amp; Perkembangan KPI">
+                                                📈 Riwayat
                                             </button>
-                                        <?php endif; ?>
-                                        <button type="button" onclick='openBroadcastModalForPegawai(<?= $broadcastOnePayload ?>)'
-                                                class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold cursor-pointer" title="Broadcast Link Form Pribadi langsung ke pegawai ini (WA + Push)">
-                                            📢 Kirim Link
-                                        </button>
-                                    <?php endif; ?>
-                                    <button type="button" onclick="openKpiHistoryModal(<?= (int)$r['pegawai_id'] ?>)"
-                                            class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold cursor-pointer" title="Lihat Riwayat & Perkembangan KPI">
-                                        📈 Riwayat
-                                    </button>
-                                    <?php if ($canApprove && $r['submission_id'] > 0 && $r['status'] !== 'belum'): ?>
-                                        <button type="button" onclick='openApproveKpiModal(<?= $approvePayload ?>)'
-                                                class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">
-                                            ✓ Periksa / Approve
-                                        </button>
-                                    <?php endif; ?>
-                                    <?php if (($canApprove || $canFolder) && !$isPersonal && $r['submission_id'] > 0 && $r['status'] !== 'belum'): ?>
-                                        <form method="POST" action="<?= url('kelola-kpi/submission/reset') ?>" class="kpi-spin-form inline">
-                                            <?= CSRF::field() ?>
-                                            <input type="hidden" name="submission_id" value="<?= (int)$r['submission_id'] ?>">
-                                            <input type="hidden" name="folder_id" value="<?= $selFolderId ?>">
-                                            <input type="hidden" name="unit" value="<?= e($filters['unit']) ?>">
-                                            <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
-                                            <button type="submit" onclick="return confirm('Reset data pengumpulan KPI milik <?= e(addslashes($r['nama'])) ?> kembali ke Belum Kumpul?')"
-                                                    class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer" title="Reset data kiriman test pegawai ini">
-                                                🔄 Reset
-                                            </button>
-                                        </form>
-                                    <?php endif; ?>
-                                    <?php if ($canSubmit && ($activeAccepting || !$isPersonal)): ?>
-                                        <button type="button" onclick='openSubmitKpiModal(<?= $submitPayload ?>)'
-                                                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer">
-                                            📤 <?= $r['status'] === 'belum' ? 'Upload' : 'Edit' ?>
-                                        </button>
-                                    <?php endif; ?>
+                                            <?php if (($canApprove || $canFolder) && !$isPersonal && $r['submission_id'] > 0 && $r['status'] !== 'belum'): ?>
+                                                <form method="POST" action="<?= url('kelola-kpi/submission/reset') ?>" class="kpi-spin-form inline">
+                                                    <?= CSRF::field() ?>
+                                                    <input type="hidden" name="submission_id" value="<?= (int)$r['submission_id'] ?>">
+                                                    <input type="hidden" name="folder_id" value="<?= $selFolderId ?>">
+                                                    <input type="hidden" name="unit" value="<?= e($filters['unit']) ?>">
+                                                    <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
+                                                    <button type="submit" onclick="return confirm('Reset data pengumpulan KPI milik <?= e(addslashes($r['nama'])) ?> kembali ke Belum Kumpul?')"
+                                                            class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10.5px] whitespace-nowrap cursor-pointer" title="Reset data kiriman test pegawai ini">
+                                                        🔄
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; endif; ?>
@@ -1190,8 +1200,8 @@ $predBadge = static function (?string $pr): string {
                                         <span class="font-bold text-emerald-700">Setuju: <?= (int)$f['cnt_disetujui'] ?></span> &bull;
                                         <span class="font-bold text-amber-700">Pending: <?= (int)$f['cnt_menunggu'] ?></span>
                                     </td>
-                                    <td class="py-3 px-3 text-right whitespace-nowrap">
-                                        <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                    <td class="py-3 px-3 text-right align-middle">
+                                        <div class="flex flex-wrap items-center justify-end gap-1.5 min-w-[240px]">
                                             <a href="<?= url('kelola-kpi?tab=data&folder_id=' . $fId) ?>" class="kpi-spin-link px-2.5 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold">📂 Buka Data</a>
                                             <a href="<?= url('kelola-kpi/spinner/' . $fId) ?>" target="_blank" rel="noopener" data-no-pjax class="px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold" title="Buka Spinner Undian Penampil &amp; Slide Canva di tab baru">🎡 Spinner Tampilan</a>
                                             <button type="button" onclick='openFolderModal(<?= $fPayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-bold cursor-pointer">✏️ Ubah Nama</button>
