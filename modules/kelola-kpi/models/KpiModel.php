@@ -326,9 +326,9 @@ class KpiModel
         if ($nilai === null) {
             return null;
         }
-        if ($nilai >= 90) return 'Sangat Baik';
-        if ($nilai >= 75) return 'Baik';
-        if ($nilai >= 60) return 'Cukup';
+        if ($nilai >= 3.50) return 'Sangat Baik';
+        if ($nilai >= 3.00) return 'Baik';
+        if ($nilai >= 2.00) return 'Cukup';
         return 'Kurang';
     }
 
@@ -1027,9 +1027,13 @@ class KpiModel
         if (isset($data['nilai_kpi']) && trim((string)$data['nilai_kpi']) !== '') {
             $rawNilaiStr = str_replace(',', '.', trim((string)$data['nilai_kpi']));
             if (!is_numeric($rawNilaiStr)) {
-                throw new InvalidArgumentException('Format Nilai KPI tidak valid. Gunakan angka atau desimal (contoh: 88.75 atau 88,75).');
+                throw new InvalidArgumentException('Format Nilai KPI tidak valid. Gunakan angka atau desimal antara 1 sampai 4 (contoh: 3.75 atau 3,75).');
             }
-            $nilaiKpi = max(0.0, min(100.0, round((float)$rawNilaiStr, 2)));
+            $parsedNilai = round((float)$rawNilaiStr, 2);
+            if ($parsedNilai < 1.0 || $parsedNilai > 4.0) {
+                throw new InvalidArgumentException('Nilai KPI harus berada pada rentang 1 sampai 4 (contoh: 3.75 atau 3,75).');
+            }
+            $nilaiKpi = $parsedNilai;
             $predikat = self::computePredikat($nilaiKpi);
         }
 
@@ -1169,7 +1173,11 @@ class KpiModel
         $catPenSave  = $sub['catatan_penilai'] ?? null;
 
         if ($nilaiKpi !== null) {
-            $nilaiSave   = max(0, min(100, round($nilaiKpi, 2)));
+            $roundedNilai = round($nilaiKpi, 2);
+            if ($roundedNilai < 1.0 || $roundedNilai > 4.0) {
+                throw new InvalidArgumentException('Nilai KPI harus berada pada rentang 1 sampai 4 (contoh: 3.75).');
+            }
+            $nilaiSave   = $roundedNilai;
             $predSave    = self::computePredikat($nilaiSave);
             $dinilaiOleh = $adminUserId;
             $dinilaiNama = $adminNama;
@@ -1324,7 +1332,17 @@ class KpiModel
             if ($nilaiStr === '' && $catatan === '') {
                 continue;
             }
-            $nilai = ($nilaiStr !== '') ? max(0, min(100, round((float)str_replace(',', '.', $nilaiStr), 2))) : null;
+            $nilai = null;
+            if ($nilaiStr !== '') {
+                $normStr = str_replace(',', '.', $nilaiStr);
+                if (!is_numeric($normStr)) {
+                    throw new InvalidArgumentException("Format Nilai KPI '{$nilaiStr}' tidak valid. Gunakan angka 1–4.");
+                }
+                $nilai = round((float)$normStr, 2);
+                if ($nilai < 1.0 || $nilai > 4.0) {
+                    throw new InvalidArgumentException("Nilai KPI ({$nilaiStr}) harus berada pada rentang 1 sampai 4.");
+                }
+            }
             $pred  = self::computePredikat($nilai);
 
             $existing = self::db()->find("SELECT id, nilai_kpi, status FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1", [$folderId, $pegId]);

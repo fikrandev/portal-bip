@@ -236,9 +236,55 @@ $existingPred = (string)($submission['predikat'] ?? '');
             cursor: pointer;
             box-shadow: 0 8px 20px rgba(2, 132, 199, 0.25);
             transition: transform 0.1s, opacity 0.15s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
         }
         .btn-submit:hover { opacity: 0.96; }
         .btn-submit:active { transform: scale(0.99); }
+        .btn-submit:disabled { opacity: 0.78; cursor: wait; }
+        .spinner {
+            width: 17px;
+            height: 17px;
+            border: 2.5px solid rgba(255,255,255,0.35);
+            border-top-color: #ffffff;
+            border-radius: 50%;
+            animation: kpiSpin 0.75s linear infinite;
+            display: none;
+        }
+        .btn-submit.is-loading .spinner { display: inline-block; }
+        @keyframes kpiSpin { to { transform: rotate(360deg); } }
+        .success-banner {
+            background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+            border: 1.5px solid #34d399;
+            border-radius: 18px;
+            padding: 16px 18px;
+            margin-bottom: 18px;
+            color: #064e3b;
+            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.12);
+        }
+        .success-banner h2 {
+            font-size: 15px;
+            font-weight: 800;
+            color: #065f46;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .success-banner p { font-size: 12.5px; color: #047857; }
+        .inline-err {
+            display: none;
+            background: #fff1f2;
+            border: 1px solid #fecdd3;
+            color: #9f1239;
+            padding: 10px 13px;
+            border-radius: 12px;
+            font-size: 12.5px;
+            font-weight: 700;
+            margin-bottom: 14px;
+        }
         .summary-grid {
             display: grid;
             grid-template-columns: repeat(2, 1fr);
@@ -296,9 +342,23 @@ $existingPred = (string)($submission['predikat'] ?? '');
             </div>
 
             <div class="section">
-                <?php if (!empty($flashSuccess)): ?>
-                    <div class="alert alert-success">
-                        <strong>✅ Berhasil!</strong> <?= e($flashSuccess) ?>
+                <?php if (!empty($flashSuccess) || $justSent): ?>
+                    <div class="success-banner" id="kpiSuccessNotice">
+                        <h2>✅ Data dan File KPI Telah Dikumpulkan!</h2>
+                        <p><?= e($flashSuccess ?: 'Data dan file KPI Anda telah berhasil dikumpulkan dan sedang menunggu verifikasi dari Admin.') ?></p>
+                        <?php if ($submission): ?>
+                            <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #6ee7b7;font-size:12px;color:#065f46;display:flex;flex-wrap:wrap;gap:10px;">
+                                <?php if ($submission['nilai_kpi'] !== null): ?>
+                                    <span>⭐ Nilai: <strong><?= number_format((float)$submission['nilai_kpi'], 2) ?> / 4.00</strong> (<?= e($submission['predikat'] ?: '-') ?>)</span>
+                                <?php endif; ?>
+                                <?php if (!empty($submission['file_pdf'])): ?>
+                                    <span>📄 PDF: <strong>Terkirim</strong></span>
+                                <?php endif; ?>
+                                <?php if (!empty($submission['file_link'])): ?>
+                                    <span><?= $isCanvaLink ? '🎨 Link Canva: <strong>Terkirim</strong>' : '🔗 Link: <strong>Terkirim</strong>' ?></span>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 <?php endif; ?>
                 <?php if (!empty($flashError)): ?>
@@ -349,21 +409,22 @@ $existingPred = (string)($submission['predikat'] ?? '');
                 </div>
 
                 <?php if ($canEditForm): ?>
-                    <form method="POST" action="<?= url('kpi-form/' . rawurlencode($token)) ?>" enctype="multipart/form-data">
+                    <form id="kpiPublicForm" method="POST" action="<?= url('kpi-form/' . rawurlencode($token)) ?>" enctype="multipart/form-data">
                         <?= CSRF::field() ?>
+                        <div id="pubClientError" class="inline-err"></div>
 
-                        <!-- 1. Input Nilai KPI (Desimal) -->
+                        <!-- 1. Input Nilai KPI (Skala 1-4, Desimal) -->
                         <div class="field">
                             <div class="label-row">
-                                <label for="pub_nilai">⭐ Nilai KPI (Bisa Desimal, 0–100)</label>
+                                <label for="pub_nilai">⭐ Nilai KPI (Rentang 1–4, Bisa Desimal)</label>
                                 <span id="pub_pred_badge" class="pred-badge"><?= e($existingPred ?: '-') ?></span>
                             </div>
                             <input type="text" inputmode="decimal" id="pub_nilai" name="nilai_kpi"
                                    value="<?= e($existingNilai) ?>"
                                    oninput="pubUpdatePredikat(this)"
-                                   placeholder="Contoh: 88.75 atau 88,75"
+                                   placeholder="Contoh: 3.75 atau 3,75 (Skala 1–4)"
                                    class="input-mono">
-                            <div class="hint">Bisa menggunakan angka desimal dengan titik (<code>88.75</code>) atau koma (<code>88,75</code>).</div>
+                            <div class="hint">Rentang nilai khusus <strong>1 sampai 4</strong> (contoh: <code>3.75</code> atau <code>3,75</code>). Predikat: ≥3.50 Sangat Baik, 3.00–3.49 Baik, 2.00–2.99 Cukup, &lt;2.00 Kurang.</div>
                         </div>
 
                         <!-- 2. Input File PDF -->
@@ -400,8 +461,9 @@ $existingPred = (string)($submission['predikat'] ?? '');
                             <textarea id="pub_catatan" name="catatan_pegawai" rows="2" placeholder="Keterangan singkat jika diperlukan..."><?= e((string)($submission['catatan_pegawai'] ?? '')) ?></textarea>
                         </div>
 
-                        <button type="submit" class="btn-submit">
-                            📤 <?= ($status === 'ditolak') ? 'Perbarui & Kirim Ulang KPI' : (($status === 'belum') ? 'Kirim Data KPI Sekarang' : 'Simpan Perubahan Data KPI') ?>
+                        <button type="submit" id="pubSubmitBtn" class="btn-submit">
+                            <span class="spinner" aria-hidden="true"></span>
+                            <span id="pubSubmitLabel">📤 <?= ($status === 'ditolak') ? 'Perbarui & Kirim Ulang KPI' : (($status === 'belum') ? 'Kirim Data KPI Sekarang' : 'Simpan Perubahan Data KPI') ?></span>
                         </button>
                     </form>
                 <?php else: ?>
@@ -454,6 +516,8 @@ $existingPred = (string)($submission['predikat'] ?? '');
 </div>
 
 <script>
+const HAS_EXISTING_PDF = <?= !empty($submission['file_pdf']) ? 'true' : 'false' ?>;
+
 function pubUpdatePredikat(el) {
     const badge = document.getElementById('pub_pred_badge');
     if (!badge) return;
@@ -466,18 +530,65 @@ function pubUpdatePredikat(el) {
         return;
     }
     const v = parseFloat(raw);
+    if (v < 1 || v > 4) {
+        badge.textContent = 'Harus 1–4';
+        badge.style.background = '#fff1f2';
+        badge.style.color = '#be123c';
+        badge.style.borderColor = '#fda4af';
+        return;
+    }
     let lbl = 'Kurang', bg = '#fff1f2', col = '#be123c', bd = '#fecdd3';
-    if (v >= 90) { lbl = 'Sangat Baik'; bg = '#ecfdf5'; col = '#047857'; bd = '#a7f3d0'; }
-    else if (v >= 75) { lbl = 'Baik'; bg = '#f0f9ff'; col = '#0369a1'; bd = '#bae6fd'; }
-    else if (v >= 60) { lbl = 'Cukup'; bg = '#fffbeb'; col = '#b45309'; bd = '#fde68a'; }
+    if (v >= 3.50) { lbl = 'Sangat Baik'; bg = '#ecfdf5'; col = '#047857'; bd = '#a7f3d0'; }
+    else if (v >= 3.00) { lbl = 'Baik'; bg = '#f0f9ff'; col = '#0369a1'; bd = '#bae6fd'; }
+    else if (v >= 2.00) { lbl = 'Cukup'; bg = '#fffbeb'; col = '#b45309'; bd = '#fde68a'; }
     badge.textContent = lbl;
     badge.style.background = bg;
     badge.style.color = col;
     badge.style.borderColor = bd;
 }
+
 document.addEventListener('DOMContentLoaded', () => {
     const el = document.getElementById('pub_nilai');
     if (el && el.value) pubUpdatePredikat(el);
+
+    const form = document.getElementById('kpiPublicForm');
+    const errBox = document.getElementById('pubClientError');
+    const btn = document.getElementById('pubSubmitBtn');
+    const lbl = document.getElementById('pubSubmitLabel');
+    if (form && btn) {
+        form.addEventListener('submit', (e) => {
+            if (errBox) { errBox.style.display = 'none'; errBox.textContent = ''; }
+            const nilaiRaw = String(document.getElementById('pub_nilai')?.value || '').trim().replace(',', '.');
+            if (nilaiRaw !== '') {
+                const v = Number(nilaiRaw);
+                if (isNaN(v) || v < 1 || v > 4) {
+                    e.preventDefault();
+                    if (errBox) {
+                        errBox.textContent = '⚠️ Nilai KPI harus berada pada rentang 1 sampai 4 (contoh: 3.75 atau 3,75).';
+                        errBox.style.display = 'block';
+                        errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                    document.getElementById('pub_nilai')?.focus();
+                    return;
+                }
+            }
+            const pdfInput = document.getElementById('pub_pdf');
+            const hasNewPdf = !!(pdfInput && pdfInput.files && pdfInput.files.length > 0);
+            const hasLink = String(document.getElementById('pub_link')?.value || '').trim() !== '';
+            if (!hasNewPdf && !HAS_EXISTING_PDF && !hasLink) {
+                e.preventDefault();
+                if (errBox) {
+                    errBox.textContent = '⚠️ Harap upload File PDF atau isi Link Canva / Dokumen KPI terlebih dahulu.';
+                    errBox.style.display = 'block';
+                    errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                return;
+            }
+            btn.disabled = true;
+            btn.classList.add('is-loading');
+            if (lbl) lbl.textContent = 'Mengirim data & file KPI... Mohon tunggu';
+        });
+    }
 });
 </script>
 </body>

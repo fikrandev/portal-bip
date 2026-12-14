@@ -279,19 +279,19 @@ $predBadge = static function (?string $pr): string {
                 ?>
                     <div class="w-full overflow-x-auto">
                         <svg viewBox="0 0 <?= $svgW ?> <?= $svgH ?>" class="w-full min-w-[460px] h-56">
-                            <?php foreach ([0, 25, 50, 75, 100] as $gy):
-                                $yPos = $padT + $plotH - ($gy / 100) * $plotH;
+                            <?php foreach ([0, 1, 2, 3, 4] as $gy):
+                                $yPos = $padT + $plotH - ($gy / 4) * $plotH;
                             ?>
                                 <line x1="<?= $padL ?>" y1="<?= $yPos ?>" x2="<?= $svgW - $padR ?>" y2="<?= $yPos ?>" stroke="#e2e8f0" stroke-dasharray="3,3" />
-                                <text x="<?= $padL - 8 ?>" y="<?= $yPos + 4 ?>" text-anchor="end" font-size="10" fill="#94a3b8" font-family="monospace"><?= $gy ?></text>
+                                <text x="<?= $padL - 8 ?>" y="<?= $yPos + 4 ?>" text-anchor="end" font-size="10" fill="#94a3b8" font-family="monospace"><?= $gy ?>.0</text>
                             <?php endforeach; ?>
 
                             <?php
                             $linePts = [];
                             foreach ($trend as $i => $pt):
                                 $cx = $padL + (($i + 0.5) * ($plotW / max(1, $nPts)));
-                                $val = max(0, min(100, (float)$pt['avg_nilai']));
-                                $hBar = ($val / 100) * $plotH;
+                                $val = max(0, min(4, (float)$pt['avg_nilai']));
+                                $hBar = ($val / 4) * $plotH;
                                 $yTop = $padT + $plotH - $hBar;
                                 if (!empty($pt['has_nilai'])) {
                                     $linePts[] = round($cx, 1) . ',' . round($yTop, 1);
@@ -299,7 +299,7 @@ $predBadge = static function (?string $pr): string {
                                 $lblShort = mb_strimwidth((string)$pt['label'], 0, 16, '…');
                             ?>
                                 <rect x="<?= round($cx - $barW / 2, 1) ?>" y="<?= round($yTop, 1) ?>" width="<?= round($barW, 1) ?>" height="<?= round(max(2, $hBar), 1) ?>" rx="7" fill="<?= !empty($pt['has_nilai']) ? '#0284c7' : '#e2e8f0' ?>" opacity="0.85" />
-                                <text x="<?= round($cx, 1) ?>" y="<?= round($yTop - 6, 1) ?>" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0f172a"><?= !empty($pt['has_nilai']) ? number_format($val, 1) : '-' ?></text>
+                                <text x="<?= round($cx, 1) ?>" y="<?= round($yTop - 6, 1) ?>" text-anchor="middle" font-size="10.5" font-weight="800" fill="#0f172a"><?= !empty($pt['has_nilai']) ? number_format($val, 2) : '-' ?></text>
                                 <text x="<?= round($cx, 1) ?>" y="<?= $svgH - 16 ?>" text-anchor="middle" font-size="10" font-weight="600" fill="#475569"><?= e($lblShort) ?></text>
                             <?php endforeach; ?>
 
@@ -339,7 +339,7 @@ $predBadge = static function (?string $pr): string {
                     <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-3">
                         <h3 class="text-sm font-extrabold text-slate-900">⭐ Distribusi Predikat Nilai KPI</h3>
                         <div class="grid grid-cols-2 gap-2.5 text-xs">
-                            <?php foreach (['Sangat Baik' => '≥ 90', 'Baik' => '75 – 89', 'Cukup' => '60 – 74', 'Kurang' => '< 60'] as $pName => $rng): ?>
+                            <?php foreach (['Sangat Baik' => '≥ 3.50', 'Baik' => '3.00 – 3.49', 'Cukup' => '2.00 – 2.99', 'Kurang' => '< 2.00'] as $pName => $rng): ?>
                                 <div class="p-3 rounded-2xl border <?= $predBadge($pName) ?>">
                                     <div class="font-extrabold"><?= $pName ?></div>
                                     <div class="flex items-baseline justify-between mt-1">
@@ -633,7 +633,7 @@ $predBadge = static function (?string $pr): string {
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 class="text-base font-extrabold text-slate-900">⭐ Data Penilaian KPI Pegawai</h2>
-                    <p class="text-xs text-slate-500">Input atau perbarui nilai KPI (0–100) &amp; catatan penilai secara langsung. Predikat dihitung otomatis (≥90 Sangat Baik, 75–89 Baik, 60–74 Cukup, &lt;60 Kurang).</p>
+                    <p class="text-xs text-slate-500">Input atau perbarui nilai KPI (skala 1–4, bisa desimal) &amp; catatan penilai secara langsung. Predikat otomatis (≥3.50 Sangat Baik, 3.00–3.49 Baik, 2.00–2.99 Cukup, &lt;2.00 Kurang).</p>
                 </div>
                 <?php if ($activeFolder): ?>
                     <a href="<?= url('kelola-kpi/export?folder_id=' . $selFolderId . '&unit=' . urlencode($filters['unit'])) ?>"
@@ -670,7 +670,7 @@ $predBadge = static function (?string $pr): string {
                                     <th class="py-3 px-3 w-10 text-center">No</th>
                                     <th class="py-3 px-3">Nama Pegawai &amp; Unit</th>
                                     <th class="py-3 px-3 text-center">Lampiran KPI</th>
-                                    <th class="py-3 px-3 text-center w-32">Nilai KPI (0-100)</th>
+                                    <th class="py-3 px-3 text-center w-32">Nilai KPI (1–4)</th>
                                     <th class="py-3 px-3 text-center w-28">Predikat</th>
                                     <th class="py-3 px-3">Catatan Penilai</th>
                                     <th class="py-3 px-3 text-right">Riwayat</th>
@@ -705,7 +705,7 @@ $predBadge = static function (?string $pr): string {
                                                    value="<?= $r['nilai_kpi'] !== null ? e((string)$r['nilai_kpi']) : '' ?>"
                                                    <?= $canNilai ? '' : 'readonly' ?>
                                                    oninput="updatePredikatBadge(this, 'pred-<?= $pid ?>')"
-                                                   placeholder="cth: 88.75"
+                                                   placeholder="1.00 - 4.00"
                                                    class="w-24 px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white font-mono font-extrabold text-center text-slate-900 focus:border-primary-500 outline-none">
                                         </td>
                                         <td class="py-2.5 px-3 text-center">
@@ -916,13 +916,14 @@ $predBadge = static function (?string $pr): string {
             </div>
             <button type="button" onclick="document.getElementById('modalKpiSubmit').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
         </div>
-        <form method="POST" action="<?= url('kelola-kpi/submit') ?>" enctype="multipart/form-data" class="p-6 space-y-3.5 text-xs">
+        <form id="formModalKpiSubmit" method="POST" action="<?= url('kelola-kpi/submit') ?>" enctype="multipart/form-data" class="p-6 space-y-3.5 text-xs">
             <?= CSRF::field() ?>
             <input type="hidden" name="folder_id" id="mks_folder_id" value="<?= $selFolderId ?>">
             <input type="hidden" name="pegawai_id" id="mks_pegawai_id" value="<?= $personalPid ?>">
             <input type="hidden" name="return_tab" value="<?= e($tab) ?>">
 
             <div id="mks_reject_alert" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800"></div>
+            <div id="mks_client_error" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 font-bold"></div>
 
             <!-- Identitas Pegawai Otomatis Terisi dari Penugasan Aktif -->
             <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
@@ -941,17 +942,17 @@ $predBadge = static function (?string $pr): string {
                 </div>
             </div>
 
-            <!-- Input Nilai KPI (Desimal: mendukung titik maupun koma) -->
+            <!-- Input Nilai KPI (Rentang 1-4, Desimal: mendukung titik maupun koma) -->
             <div>
                 <div class="flex items-center justify-between mb-1">
-                    <label class="block font-bold text-slate-700">Nilai KPI (Bisa Desimal, 0–100)</label>
+                    <label class="block font-bold text-slate-700">Nilai KPI (Rentang 1–4, Bisa Desimal)</label>
                     <span id="mks_predikat_badge" class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-500 border-slate-200">-</span>
                 </div>
                 <input type="text" inputmode="decimal" name="nilai_kpi" id="mks_nilai"
                        oninput="updatePredikatBadge(this, 'mks_predikat_badge')"
-                       placeholder="Contoh: 88.75 atau 88,75"
+                       placeholder="Contoh: 3.75 atau 3,75 (Skala 1–4)"
                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-primary-500 font-mono font-extrabold text-slate-900">
-                <p class="text-[10.5px] text-slate-400 mt-0.5">Mendukung angka desimal hingga 2 angka di belakang koma (misal <code>91.50</code> atau <code>87,25</code>).</p>
+                <p class="text-[10.5px] text-slate-400 mt-0.5">Rentang nilai khusus <strong>1 sampai 4</strong> (contoh <code>3.75</code> atau <code>3,75</code>).</p>
             </div>
 
             <!-- Input Link Canva / Dokumen -->
@@ -985,7 +986,10 @@ $predBadge = static function (?string $pr): string {
 
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="document.getElementById('modalKpiSubmit').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold cursor-pointer">📤 Kirim KPI</button>
+                <button type="submit" id="mksSubmitBtn" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-75 text-white font-extrabold cursor-pointer">
+                    <svg id="mksSubmitSpinner" class="hidden w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                    <span id="mksSubmitLabel">📤 Kirim KPI</span>
+                </button>
             </div>
         </form>
     </div>
@@ -1035,8 +1039,8 @@ $predBadge = static function (?string $pr): string {
 
             <div id="mka_nilai_wrap" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Nilai KPI (Desimal, 0–100)</label>
-                    <input type="text" inputmode="decimal" name="nilai_kpi" id="mka_nilai" placeholder="Contoh: 92.75 atau 92,75"
+                    <label class="block font-bold text-slate-700 mb-1">Nilai KPI (Rentang 1–4, Desimal)</label>
+                    <input type="text" inputmode="decimal" name="nilai_kpi" id="mka_nilai" placeholder="Contoh: 3.75 atau 3,75"
                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold">
                 </div>
                 <div>
@@ -1184,7 +1188,10 @@ $predBadge = static function (?string $pr): string {
 
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="document.getElementById('modalKpiBroadcast').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">📢 Kirim Broadcast Sekarang</button>
+                <button type="submit" id="mkbSubmitBtn" class="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-75 text-white font-extrabold cursor-pointer">
+                    <svg id="mkbSubmitSpinner" class="hidden w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path></svg>
+                    <span id="mkbSubmitLabel">📢 Kirim Broadcast Sekarang</span>
+                </button>
             </div>
         </form>
     </div>
@@ -1490,13 +1497,58 @@ function updatePredikatBadge(inputEl, badgeId) {
         return;
     }
     const v = parseFloat(raw);
+    if (v < 1 || v > 4) {
+        badge.textContent = 'Harus 1–4';
+        badge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border bg-rose-100 text-rose-800 border-rose-300';
+        return;
+    }
     let lbl = 'Kurang', cls = 'bg-rose-100 text-rose-800 border-rose-200';
-    if (v >= 90) { lbl = 'Sangat Baik'; cls = 'bg-emerald-100 text-emerald-800 border-emerald-200'; }
-    else if (v >= 75) { lbl = 'Baik'; cls = 'bg-sky-100 text-sky-800 border-sky-200'; }
-    else if (v >= 60) { lbl = 'Cukup'; cls = 'bg-amber-100 text-amber-800 border-amber-200'; }
+    if (v >= 3.50) { lbl = 'Sangat Baik'; cls = 'bg-emerald-100 text-emerald-800 border-emerald-200'; }
+    else if (v >= 3.00) { lbl = 'Baik'; cls = 'bg-sky-100 text-sky-800 border-sky-200'; }
+    else if (v >= 2.00) { lbl = 'Cukup'; cls = 'bg-amber-100 text-amber-800 border-amber-200'; }
     badge.textContent = lbl;
     badge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ' + cls;
 }
+
+document.addEventListener('DOMContentLoaded', () => {
+    const mksForm = document.getElementById('formModalKpiSubmit');
+    if (mksForm) {
+        mksForm.addEventListener('submit', (e) => {
+            const errEl = document.getElementById('mks_client_error');
+            if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+            const raw = String(document.getElementById('mks_nilai')?.value || '').trim().replace(',', '.');
+            if (raw !== '') {
+                const v = Number(raw);
+                if (isNaN(v) || v < 1 || v > 4) {
+                    e.preventDefault();
+                    if (errEl) {
+                        errEl.textContent = '⚠️ Nilai KPI harus berada pada rentang 1 sampai 4 (contoh: 3.75 atau 3,75).';
+                        errEl.classList.remove('hidden');
+                    }
+                    document.getElementById('mks_nilai')?.focus();
+                    return;
+                }
+            }
+            const btn = document.getElementById('mksSubmitBtn');
+            const sp = document.getElementById('mksSubmitSpinner');
+            const lbl = document.getElementById('mksSubmitLabel');
+            if (btn) btn.disabled = true;
+            if (sp) sp.classList.remove('hidden');
+            if (lbl) lbl.textContent = 'Mengirim data & file KPI...';
+        });
+    }
+    const mkbForm = document.querySelector('#modalKpiBroadcast form');
+    if (mkbForm) {
+        mkbForm.addEventListener('submit', () => {
+            const btn = document.getElementById('mkbSubmitBtn');
+            const sp = document.getElementById('mkbSubmitSpinner');
+            const lbl = document.getElementById('mkbSubmitLabel');
+            if (btn) btn.disabled = true;
+            if (sp) sp.classList.remove('hidden');
+            if (lbl) lbl.textContent = 'Mengirim broadcast... Mohon tunggu';
+        });
+    }
+});
 
 async function openKpiHistoryModal(pegawaiId) {
     const m = document.getElementById('modalKpiHistory');
@@ -1537,22 +1589,22 @@ async function openKpiHistoryModal(pegawaiId) {
             const pw = w - pl - pr, ph = h - pt - pb;
             const pts = scored.map((item, i) => {
                 const cx = scored.length === 1 ? (pl + pw / 2) : (pl + (i / (scored.length - 1)) * pw);
-                const cy = pt + ph - (Math.max(0, Math.min(100, Number(item.nilai_num))) / 100) * ph;
+                const cy = pt + ph - (Math.max(0, Math.min(4, Number(item.nilai_num))) / 4) * ph;
                 return { cx, cy, val: Number(item.nilai_num), label: item.nama_folder };
             });
             const poly = pts.map(p => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' ');
             chartHtml = `
                 <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <div class="text-[11px] font-extrabold text-slate-700 mb-2">Grafik Perkembangan Nilai KPI</div>
+                    <div class="text-[11px] font-extrabold text-slate-700 mb-2">Grafik Perkembangan Nilai KPI (Skala 1–4)</div>
                     <svg viewBox="0 0 ${w} ${h}" class="w-full h-36">
-                        ${[0, 50, 100].map(g => {
-                            const y = pt + ph - (g / 100) * ph;
-                            return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="#cbd5e1" stroke-dasharray="3,3"/><text x="${pl - 6}" y="${y + 3}" text-anchor="end" font-size="9" fill="#94a3b8">${g}</text>`;
+                        ${[1, 2, 3, 4].map(g => {
+                            const y = pt + ph - (g / 4) * ph;
+                            return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="#cbd5e1" stroke-dasharray="3,3"/><text x="${pl - 6}" y="${y + 3}" text-anchor="end" font-size="9" fill="#94a3b8">${g}.0</text>`;
                         }).join('')}
                         ${pts.length >= 2 ? `<polyline fill="none" stroke="#0284c7" stroke-width="2.5" points="${poly}" />` : ''}
                         ${pts.map(p => `
                             <circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="4.5" fill="#fff" stroke="#0284c7" stroke-width="2.5"/>
-                            <text x="${p.cx.toFixed(1)}" y="${(p.cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#0f172a">${p.val.toFixed(1)}</text>
+                            <text x="${p.cx.toFixed(1)}" y="${(p.cy - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#0f172a">${p.val.toFixed(2)}</text>
                             <text x="${p.cx.toFixed(1)}" y="${h - 10}" text-anchor="middle" font-size="9" fill="#475569">${kpiEsc(String(p.label).slice(0, 14))}</text>
                         `).join('')}
                     </svg>

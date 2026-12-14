@@ -234,8 +234,8 @@ class KpiController
             );
 
             $msg = $isPersonal
-                ? 'Pengumpulan file/link KPI Anda berhasil dikirim dan menunggu verifikasi Admin.'
-                : 'Data KPI pegawai berhasil disimpan.';
+                ? 'Data dan file KPI telah dikumpulkan dan menunggu verifikasi Admin.'
+                : 'Data dan file KPI pegawai telah disimpan.';
             Response::redirect($redirect, $msg, 'success');
         } catch (Throwable $e) {
             Response::redirect($redirect, 'Gagal mengirim KPI: ' . $e->getMessage(), 'error');
@@ -535,7 +535,7 @@ class KpiController
                 'personal',
                 false
             );
-            $_SESSION['_kpi_pub_success'] = 'Alhamdulillah, Data KPI Anda berhasil dikirim dan masuk ke Admin untuk diverifikasi.';
+            $_SESSION['_kpi_pub_success'] = 'Data dan file KPI telah dikumpulkan dan berhasil dikirim ke Admin untuk diverifikasi.';
             header('Location: ' . $redirectUrl . '?sent=1');
             exit;
         } catch (Throwable $e) {

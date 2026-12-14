@@ -741,7 +741,7 @@ class DashboardController
                                 'belum'     => ['Belum Kumpul', 0],
                             ];
                             [$badgeTxt, $subPct] = $statusMap[$currStatus] ?? ['Belum Kumpul', 0];
-                            $kpiPct = $latestNilai !== null ? min(100, max(0, (int)round((float)$latestNilai))) : $subPct;
+                            $kpiPct = $latestNilai !== null ? min(100, max(0, (int)round(((float)$latestNilai / 4.0) * 100))) : $subPct;
 
                             $widget['color'] = 'indigo';
                             $widget['progress_pct'] = $kpiPct;
@@ -749,13 +749,13 @@ class DashboardController
                                 ? ('Periode Aktif: ' . $activeKpiFolder['nama_folder'])
                                 : 'Capaian KPI Pegawai';
                             $widget['status_badge'] = $badgeTxt;
-                            $widget['headline_value'] = $latestNilai !== null ? number_format((float)$latestNilai, 1) : $badgeTxt;
+                            $widget['headline_value'] = $latestNilai !== null ? (number_format((float)$latestNilai, 2) . ' / 4') : $badgeTxt;
                             $widget['headline_sub'] = $latestNilai !== null
                                 ? ('Predikat: ' . (KpiModel::computePredikat((float)$latestNilai) ?: '-') . ' • ' . $totalPer . ' periode tercatat')
                                 : ($activeKpiFolder ? ('Silakan kumpulkan berkas KPI untuk ' . $activeKpiFolder['nama_folder']) : 'Belum ada folder KPI aktif');
                             $widget['metrics'] = [
                                 ['label' => 'Status Aktif', 'value' => $badgeTxt],
-                                ['label' => 'Rata-Rata',    'value' => $avgNilai !== null ? number_format((float)$avgNilai, 1) : '-'],
+                                ['label' => 'Rata-Rata',    'value' => $avgNilai !== null ? number_format((float)$avgNilai, 2) : '-'],
                                 ['label' => 'Periode',      'value' => $totalPer . ' Folder'],
                             ];
                             $widget['breakdown'] = [
