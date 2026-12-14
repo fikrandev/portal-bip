@@ -1,15 +1,428 @@
 <?php
+/**
+ * KpiController - Controller Modul Data KPI Pegawai
+ * Mendukung akses Admin (full RBAC granular) dan Akun Personal (langsung upload & pantau KPI pribadi).
+ */
+
+require_once MODULES_PATH . '/kelola-kpi/models/KpiModel.php';
 
 class KpiController
 {
+    private static function resolveAccess(): array
+    {
+        $isSuper    = class_exists('Auth') && Auth::isSuperAdmin();
+        $isPersonal = class_exists('Auth') && Auth::isPersonalScope();
+        $personalPid = $isPersonal ? (int)Auth::personalPegawaiId() : 0;
+
+        if ($personalPid <= 0 && class_exists('Auth')) {
+            $linked = Auth::findLinkedPegawai(Auth::user());
+            if ($linked && !empty($linked['id'])) {
+                $personalPid = (int)$linked['id'];
+            }
+        }
+
+        $canView         = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.view', 'kpi.folder.manage', 'kpi.submit', 'kpi.nilai', 'kpi.approve', 'kpi.broadcast']);
+        $canManageFolder = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.folder.manage'));
+        $canSubmit       = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.submit', 'kpi.folder.manage', 'kpi.approve']);
+        $canNilai        = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.nilai'));
+        $canApprove      = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.approve'));
+        $canBroadcast    = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.broadcast'));
+
+        return [
+            'is_super'          => $isSuper,
+            'is_personal'       => $isPersonal,
+            'personal_pid'      => $personalPid,
+            'can_view'          => $canView,
+            'can_manage_folder' => $canManageFolder,
+            'can_submit'        => $canSubmit,
+            'can_nilai'         => $canNilai,
+            'can_approve'       => $canApprove,
+            'can_broadcast'     => $canBroadcast,
+        ];
+    }
+
     public static function index(): void
     {
-        $pageTitle = 'Kelola KPI';
-        $breadcrumbs = [['label' => 'Kelola KPI']];
-        
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view']) {
+            Response::forbidden('Anda tidak memiliki izin mengakses Modul Data KPI.');
+            return;
+        }
+
+        $isPersonal  = $access['is_personal'];
+        $personalPid = $access['personal_pid'];
+
+        $tab = trim((string)($_GET['tab'] ?? 'dashboard'));
+        $allowedTabs = $isPersonal ? ['dashboard', 'data'] : ['dashboard', 'data', 'penilaian', 'folder'];
+        if (!in_array($tab, $allowedTabs, true)) {
+            $tab = 'dashboard';
+        }
+        if ($tab === 'penilaian' && !$access['can_nilai'] && !$access['can_approve']) {
+            $tab = 'data';
+        }
+        if ($tab === 'folder' && !$access['can_manage_folder']) {
+            $tab = 'dashboard';
+        }
+
+        $units   = KpiModel::getUnitsList();
+        $folders = KpiModel::getFolderList(null, $isPersonal ? $personalPid : null);
+
+        $selectedFolderId = !empty($_GET['folder_id']) ? (int)$_GET['folder_id'] : (!empty($folders[0]['id']) ? (int)$folders[0]['id'] : 0);
+        $activeFolder = null;
+        foreach ($folders as $f) {
+            if ((int)$f['id'] === $selectedFolderId) {
+                $activeFolder = $f;
+                break;
+            }
+        }
+        if (!$activeFolder && !empty($folders)) {
+            $activeFolder = $folders[0];
+            $selectedFolderId = (int)$activeFolder['id'];
+        }
+
+        $filters = [
+            'tab'       => $tab,
+            'folder_id' => $selectedFolderId,
+            'unit'      => $isPersonal ? '' : trim((string)($_GET['unit'] ?? '')),
+            'status'    => trim((string)($_GET['status'] ?? '')),
+            'search'    => trim((string)($_GET['search'] ?? '')),
+            'auto_open_submit' => !empty($_GET['submit']),
+        ];
+
+        $dashboard = KpiModel::getDashboardData(
+            $selectedFolderId > 0 ? $selectedFolderId : null,
+            $filters['unit'] ?: null,
+            $isPersonal ? $personalPid : null
+        );
+
+        $kpiRows = ($selectedFolderId > 0)
+            ? KpiModel::getFolderKpiRows(
+                $selectedFolderId,
+                $filters['unit'] ?: null,
+                $filters['status'] ?: null,
+                $filters['search'] ?: null,
+                $isPersonal ? $personalPid : null
+            )
+            : [];
+
+        $personalHistory = ($isPersonal && $personalPid > 0)
+            ? KpiModel::getPegawaiKpiHistory($personalPid)
+            : null;
+
+        $pageTitle = 'Data KPI';
+        $breadcrumbs = [
+            ['label' => 'Kepegawaian', 'url' => url('dashboard')],
+            ['label' => 'Data KPI', 'url' => url('kelola-kpi')],
+            ['label' => match ($tab) {
+                'data'      => 'Data KPI',
+                'penilaian' => 'Data Penilaian KPI',
+                'folder'    => 'Folder KPI',
+                default     => 'Dashboard',
+            }],
+        ];
+        $customSidebar = MODULES_PATH . '/kelola-kpi/views/sidebar.php';
+
         ob_start();
         include MODULES_PATH . '/kelola-kpi/views/index.php';
         $content = ob_get_clean();
         include TEMPLATES_PATH . '/layouts/app.php';
+    }
+
+    public static function storeFolder(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin mengelola Folder KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'folder'));
+        try {
+            $fid = KpiModel::saveFolder($_POST, (int)(Auth::id() ?? 1));
+            $msg = !empty($_POST['id']) ? 'Folder KPI berhasil diperbarui.' : 'Folder KPI baru berhasil dibuat.';
+            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . $fid), $msg, 'success');
+        } catch (Throwable $e) {
+            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab)), 'Gagal menyimpan folder KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function toggleFolder(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin mengubah status Folder KPI.');
+            return;
+        }
+        CSRF::validate();
+        $id = (int)($_POST['id'] ?? 0);
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'folder'));
+        $next = KpiModel::toggleFolderStatus($id);
+        if ($next !== null) {
+            Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab) . '&folder_id=' . $id), 'Status folder diubah menjadi ' . strtoupper($next) . '.', 'success');
+        }
+        Response::redirect(url('kelola-kpi?tab=' . urlencode($returnTab)), 'Folder KPI tidak ditemukan.', 'error');
+    }
+
+    public static function deleteFolder(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin menghapus Folder KPI.');
+            return;
+        }
+        CSRF::validate();
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0 && KpiModel::deleteFolder($id)) {
+            Response::redirect(url('kelola-kpi?tab=folder'), 'Folder KPI beserta seluruh data pengumpulannya berhasil dihapus.', 'success');
+        }
+        Response::redirect(url('kelola-kpi?tab=folder'), 'Folder KPI tidak ditemukan.', 'error');
+    }
+
+    public static function submitKpi(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_submit']) {
+            Response::forbidden('Anda tidak memiliki izin mengumpulkan file KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $folderId = (int)($_POST['folder_id'] ?? 0);
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'data'));
+        $redirect = url('kelola-kpi?tab=' . urlencode($returnTab) . ($folderId > 0 ? '&folder_id=' . $folderId : ''));
+
+        $isPersonal = $access['is_personal'];
+        $pegawaiId = $isPersonal
+            ? (int)$access['personal_pid']
+            : (int)($_POST['pegawai_id'] ?? $access['personal_pid']);
+
+        if ($pegawaiId <= 0) {
+            Response::redirect($redirect, 'Akun pegawai belum terhubung. Hubungi Admin SDM untuk menautkan akun pegawai Anda.', 'error');
+        }
+
+        try {
+            $userId = (int)(Auth::id() ?? 1);
+            $userName = Auth::name() ?: 'Pegawai';
+            $isAdminDirect = !$isPersonal && ($access['can_approve'] || $access['can_manage_folder']);
+            $sumber = $isPersonal ? 'personal' : 'web_admin';
+
+            KpiModel::submitKpi(
+                $folderId,
+                $pegawaiId,
+                $_POST,
+                $_FILES['file_pdf'] ?? null,
+                $userId,
+                $userName,
+                $sumber,
+                $isAdminDirect
+            );
+
+            $msg = $isPersonal
+                ? 'Pengumpulan file/link KPI Anda berhasil dikirim dan menunggu verifikasi Admin.'
+                : 'Data KPI pegawai berhasil disimpan.';
+            Response::redirect($redirect, $msg, 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal mengirim KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function approveSubmission(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_approve']) {
+            Response::forbidden('Anda tidak memiliki izin approve / menolak pengumpulan KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $folderId = (int)($_POST['folder_id'] ?? 0);
+        $subId    = (int)($_POST['submission_id'] ?? 0);
+        $keputusan = trim((string)($_POST['keputusan'] ?? ''));
+        $alasan    = trim((string)($_POST['alasan_penolakan'] ?? ''));
+        $nilaiRaw  = trim((string)($_POST['nilai_kpi'] ?? ''));
+        $nilai     = ($nilaiRaw !== '') ? (float)str_replace(',', '.', $nilaiRaw) : null;
+        $catatan   = isset($_POST['catatan_penilai']) ? trim((string)$_POST['catatan_penilai']) : null;
+
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'data'));
+        $unitQ = !empty($_POST['unit']) ? '&unit=' . urlencode((string)$_POST['unit']) : '';
+        $redirect = url('kelola-kpi?tab=' . urlencode($returnTab) . ($folderId > 0 ? '&folder_id=' . $folderId : '') . $unitQ);
+
+        try {
+            $res = KpiModel::processApproval(
+                $subId,
+                $keputusan,
+                $alasan,
+                $nilai,
+                $catatan,
+                (int)(Auth::id() ?? 1),
+                Auth::name() ?: 'Admin'
+            );
+            $notifInfo = [];
+            if (!empty($res['push_sent'])) $notifInfo[] = 'Push & Lonceng';
+            if (!empty($res['wa_sent']))   $notifInfo[] = 'WhatsApp';
+            $notifStr = !empty($notifInfo) ? (' Notifikasi terkirim via ' . implode(' + ', $notifInfo) . '.') : '';
+
+            $label = ($res['status'] === 'disetujui')
+                ? "KPI {$res['nama']} berhasil DISETUJUI.{$notifStr}"
+                : "KPI {$res['nama']} telah DITOLAK beserta alasannya.{$notifStr}";
+            Response::redirect($redirect, $label, 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal memproses verifikasi KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function savePenilaian(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_nilai']) {
+            Response::forbidden('Anda tidak memiliki izin menginput Data Penilaian KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $folderId = (int)($_POST['folder_id'] ?? 0);
+        $unitQ = !empty($_POST['unit']) ? '&unit=' . urlencode((string)$_POST['unit']) : '';
+        $redirect = url('kelola-kpi?tab=penilaian' . ($folderId > 0 ? '&folder_id=' . $folderId : '') . $unitQ);
+
+        try {
+            $items = $_POST['penilaian'] ?? [];
+            if (!is_array($items) || empty($items)) {
+                throw new InvalidArgumentException('Tidak ada data nilai KPI yang dikirim.');
+            }
+            $saved = KpiModel::savePenilaianBatch($folderId, $items, (int)(Auth::id() ?? 1), Auth::name() ?: 'Admin');
+            Response::redirect($redirect, "Data Penilaian KPI berhasil disimpan untuk {$saved} pegawai.", 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan penilaian KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function broadcastLink(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_broadcast']) {
+            Response::forbidden('Anda tidak memiliki izin broadcast link pengumpulan KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $folderId    = (int)($_POST['folder_id'] ?? 0);
+        $unitFilter  = trim((string)($_POST['broadcast_unit'] ?? ''));
+        $targetMode  = trim((string)($_POST['target_mode'] ?? 'belum_dan_ditolak'));
+        $customPesan = trim((string)($_POST['pesan_broadcast'] ?? ''));
+        $sendWa      = !empty($_POST['kirim_wa']);
+        $sendPush    = !empty($_POST['kirim_push']);
+        $returnTab   = trim((string)($_POST['return_tab'] ?? 'data'));
+        $redirect    = url('kelola-kpi?tab=' . urlencode($returnTab) . ($folderId > 0 ? '&folder_id=' . $folderId : ''));
+
+        if (!$sendWa && !$sendPush) {
+            Response::redirect($redirect, 'Pilih minimal satu kanal pengiriman (WhatsApp atau Push Notifikasi).', 'error');
+        }
+
+        try {
+            $res = KpiModel::broadcastLinkPengumpulan(
+                $folderId,
+                $unitFilter !== '' ? $unitFilter : null,
+                $targetMode,
+                $customPesan,
+                $sendWa,
+                $sendPush,
+                (int)(Auth::id() ?? 1),
+                Auth::name() ?: 'Admin'
+            );
+            $parts = [];
+            if ($sendWa) {
+                $parts[] = "WA terkirim: {$res['wa_sent']}" . ($res['wa_skipped'] > 0 ? ", tanpa no WA: {$res['wa_skipped']}" : '') . ($res['wa_failed'] > 0 ? ", gagal: {$res['wa_failed']}" : '');
+            }
+            if ($sendPush) {
+                $parts[] = "Push & Lonceng: {$res['push_users']} akun";
+            }
+            Response::redirect(
+                $redirect,
+                "Broadcast link pengumpulan KPI selesai untuk {$res['total_target']} target (" . implode(' | ', $parts) . ').',
+                'success'
+            );
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal broadcast link KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function apiHistory(int $pegawaiId): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        if (!$access['can_view']) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak.']);
+            exit;
+        }
+        if ($access['is_personal'] && $pegawaiId !== (int)$access['personal_pid']) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akun personal hanya dapat melihat riwayat KPI pribadi.']);
+            exit;
+        }
+
+        $hist = KpiModel::getPegawaiKpiHistory($pegawaiId);
+        echo json_encode(['success' => true] + $hist, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    public static function exportExcel(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view'] || $access['is_personal']) {
+            Response::forbidden('Anda tidak memiliki izin export data KPI.');
+            return;
+        }
+
+        $folderId = (int)($_GET['folder_id'] ?? 0);
+        $folder = KpiModel::getFolderById($folderId);
+        if (!$folder) {
+            Response::redirect(url('kelola-kpi?tab=data'), 'Pilih folder KPI terlebih dahulu.', 'error');
+        }
+
+        $unit = trim((string)($_GET['unit'] ?? ''));
+        $status = trim((string)($_GET['status'] ?? ''));
+        $rows = KpiModel::getFolderKpiRows($folderId, $unit ?: null, $status ?: null);
+
+        $headers = [
+            'No', 'Nama Pegawai', 'NIY', 'Unit Penugasan', 'Jabatan',
+            'Nilai KPI', 'Predikat', 'Status Approval', 'File PDF', 'File Link',
+            'Alasan Penolakan', 'Catatan Penilai', 'Waktu Kumpul', 'Diapprove Oleh',
+        ];
+        $exportRows = [];
+        foreach ($rows as $idx => $r) {
+            $exportRows[] = [
+                $idx + 1,
+                $r['nama'],
+                $r['niy'],
+                $r['unit_penugasan'],
+                $r['jabatan_penugasan'],
+                $r['nilai_kpi'] !== null ? (float)$r['nilai_kpi'] : '-',
+                $r['predikat'] ?: '-',
+                strtoupper($r['status']),
+                !empty($r['file_pdf']) ? KpiModel::buildPublicUrl($r['file_pdf']) : '-',
+                $r['file_link'] ?: '-',
+                $r['alasan_penolakan'] ?: '-',
+                $r['catatan_penilai'] ?: '-',
+                $r['submitted_at'] ? KpiModel::formatTanggalIndo($r['submitted_at'], true) : '-',
+                $r['approved_by_nama'] ?: '-',
+            ];
+        }
+
+        $safeName = preg_replace('/[^A-Za-z0-9\-_]/', '_', (string)$folder['nama_folder']);
+        ExcelHelper::exportExcel('data_kpi_' . $safeName . '.xlsx', $headers, $exportRows, 'Data KPI');
     }
 }

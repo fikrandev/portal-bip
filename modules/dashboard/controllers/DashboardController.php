@@ -74,6 +74,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Data KPI otomatis terdaftar, tabel siap & permission RBAC aktif
+        if (empty($_SESSION['_kelola_kpi_bootstrapped_v1'])) {
+            $kpiModelFile = MODULES_PATH . '/kelola-kpi/models/KpiModel.php';
+            if (is_file($kpiModelFile)) {
+                require_once $kpiModelFile;
+                KpiModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_kelola_kpi_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');
@@ -698,6 +710,66 @@ class DashboardController
                             ['label' => 'Ajukan Cuti',     'url' => url('kelola-cuti?tab=pengajuan')],
                         ];
                         $progressValues[] = $pctSisa;
+                        break;
+
+                    case 'kelola-kpi':
+                        $kpiModelFile = MODULES_PATH . '/kelola-kpi/models/KpiModel.php';
+                        if (is_file($kpiModelFile)) {
+                            require_once $kpiModelFile;
+                            KpiModel::init();
+                            $kpiHist = KpiModel::getPegawaiKpiHistory($pegawaiId);
+                            $kpiStats = $kpiHist['stats'] ?? [];
+                            $kpiFolders = KpiModel::getFolderList('aktif');
+                            $activeKpiFolder = $kpiFolders[0] ?? null;
+
+                            $latestNilai = $kpiStats['latest_nilai'] ?? null;
+                            $avgNilai    = $kpiStats['avg_nilai'] ?? null;
+                            $totalPer    = (int)($kpiStats['total_periode'] ?? 0);
+
+                            $currSub = null;
+                            if ($activeKpiFolder && $pegawaiId > 0) {
+                                $currSub = $db->find(
+                                    "SELECT * FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+                                    [(int)$activeKpiFolder['id'], $pegawaiId]
+                                );
+                            }
+                            $currStatus = $currSub['status'] ?? 'belum';
+                            $statusMap = [
+                                'disetujui' => ['Disetujui', 100],
+                                'menunggu'  => ['Menunggu Review', 70],
+                                'ditolak'   => ['Perlu Revisi', 35],
+                                'belum'     => ['Belum Kumpul', 0],
+                            ];
+                            [$badgeTxt, $subPct] = $statusMap[$currStatus] ?? ['Belum Kumpul', 0];
+                            $kpiPct = $latestNilai !== null ? min(100, max(0, (int)round((float)$latestNilai))) : $subPct;
+
+                            $widget['color'] = 'indigo';
+                            $widget['progress_pct'] = $kpiPct;
+                            $widget['progress_label'] = $activeKpiFolder
+                                ? ('Periode Aktif: ' . $activeKpiFolder['nama_folder'])
+                                : 'Capaian KPI Pegawai';
+                            $widget['status_badge'] = $badgeTxt;
+                            $widget['headline_value'] = $latestNilai !== null ? number_format((float)$latestNilai, 1) : $badgeTxt;
+                            $widget['headline_sub'] = $latestNilai !== null
+                                ? ('Predikat: ' . (KpiModel::computePredikat((float)$latestNilai) ?: '-') . ' • ' . $totalPer . ' periode tercatat')
+                                : ($activeKpiFolder ? ('Silakan kumpulkan berkas KPI untuk ' . $activeKpiFolder['nama_folder']) : 'Belum ada folder KPI aktif');
+                            $widget['metrics'] = [
+                                ['label' => 'Status Aktif', 'value' => $badgeTxt],
+                                ['label' => 'Rata-Rata',    'value' => $avgNilai !== null ? number_format((float)$avgNilai, 1) : '-'],
+                                ['label' => 'Periode',      'value' => $totalPer . ' Folder'],
+                            ];
+                            $widget['breakdown'] = [
+                                ['label' => 'Status Pengumpulan Aktif', 'pct' => $subPct, 'text' => $badgeTxt],
+                            ];
+                            $submitLink = $activeKpiFolder
+                                ? url('kelola-kpi?tab=data&folder_id=' . (int)$activeKpiFolder['id'] . '&submit=1')
+                                : url('kelola-kpi?tab=data');
+                            $widget['actions'] = [
+                                ['label' => 'Dashboard KPI',  'url' => url('kelola-kpi')],
+                                ['label' => 'Kumpulkan KPI',  'url' => $submitLink],
+                            ];
+                            $progressValues[] = $kpiPct;
+                        }
                         break;
 
                     default:

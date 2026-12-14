@@ -788,12 +788,13 @@ class PusatNotifikasiModel
         $link = strtolower(ltrim(trim((string)($notif['link_url'] ?? '')), '/'));
         $judul = trim((string)($notif['judul'] ?? ''));
 
-        // Abaikan notifikasi hasil pribadi ke pemohon di Portal Mobile
+        // Abaikan notifikasi hasil pribadi ke pemohon di Portal Mobile / link broadcast submit personal KPI
         if (
             str_starts_with($link, 'mobile/izin')
             || str_starts_with($link, 'mobile/cuti')
             || str_starts_with($link, 'mobile/absen')
             || str_starts_with($link, 'mobile/hafalan')
+            || str_contains($link, 'submit=1')
         ) {
             return false;
         }
@@ -817,6 +818,7 @@ class PusatNotifikasiModel
             'kelola-spmb',
             'pembayaran-siswa',
             'penggajian',
+            'kelola-kpi',
         ];
         foreach ($adminLinkPrefixes as $pref) {
             if ($link !== '' && str_starts_with($link, $pref)) {
@@ -838,6 +840,7 @@ class PusatNotifikasiModel
             'pengajuan pembelian',
             'pelanggaran siswa',
             'keterlambatan siswa',
+            'pengumpulan kpi',
         ];
         $judulLower = strtolower($judul);
         foreach ($adminTitleKeywords as $kw) {

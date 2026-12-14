@@ -1,0 +1,1528 @@
+<?php
+/**
+ * KpiModel - Model Modul Data KPI (Key Performance Indicator) Pegawai
+ * Portal BIP - Yayasan Bina Insan Palu
+ *
+ * Fitur:
+ * - Folder KPI per periode & unit (misal: KPI Ganjil 2026)
+ * - Data KPI terfilter unit sesuai Penugasan Pegawai aktif (pegawai_penugasan -> master_unit_tugas)
+ * - Upload File PDF & File Link KPI dari Akun Personal maupun Admin
+ * - Data Penilaian KPI (Nilai 0-100, Predikat, Catatan Penilai, Simpan Massal & Export Excel)
+ * - Riwayat & Grafik Perkembangan Nilai KPI per Pegawai lintas folder/periode
+ * - Broadcast Link Pengumpulan berdasarkan Filter Unit (WhatsApp + Push Notifikasi & Lonceng)
+ * - Approval / Penolakan oleh Admin (+ Alasan Penolakan) dengan notifikasi otomatis WA + Push Notifikasi
+ * - Granular RBAC permissions
+ */
+
+class KpiModel
+{
+    private static bool $initialized = false;
+
+    public static function db(): Database
+    {
+        return Database::getInstance();
+    }
+
+    public static function init(): void
+    {
+        if (self::$initialized) {
+            return;
+        }
+        self::$initialized = true;
+
+        $needsSchema = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v1')) {
+            $needsSchema = false;
+        }
+
+        if ($needsSchema) {
+            $pdo = self::db()->getConnection();
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `kpi_folders` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `nama_folder` VARCHAR(180) NOT NULL,
+                    `semester` VARCHAR(30) NOT NULL DEFAULT 'Ganjil',
+                    `tahun` SMALLINT(4) NOT NULL DEFAULT 2026,
+                    `unit` VARCHAR(80) NOT NULL DEFAULT 'Semua Unit',
+                    `batas_tanggal` DATETIME DEFAULT NULL,
+                    `status` ENUM('aktif','tutup') NOT NULL DEFAULT 'aktif',
+                    `keterangan` TEXT DEFAULT NULL,
+                    `broadcast_count` INT(11) NOT NULL DEFAULT 0,
+                    `last_broadcast_at` DATETIME DEFAULT NULL,
+                    `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_kf_unit_status` (`unit`, `status`),
+                    KEY `idx_kf_tahun` (`tahun`, `semester`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `kpi_submissions` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `folder_id` INT(11) NOT NULL,
+                    `pegawai_id` BIGINT(20) UNSIGNED NOT NULL,
+                    `unit_penugasan` VARCHAR(100) DEFAULT NULL,
+                    `jabatan_penugasan` VARCHAR(150) DEFAULT NULL,
+                    `file_pdf` VARCHAR(255) DEFAULT NULL,
+                    `file_pdf_nama` VARCHAR(200) DEFAULT NULL,
+                    `file_link` VARCHAR(500) DEFAULT NULL,
+                    `catatan_pegawai` TEXT DEFAULT NULL,
+                    `nilai_kpi` DECIMAL(6,2) DEFAULT NULL,
+                    `predikat` VARCHAR(40) DEFAULT NULL,
+                    `catatan_penilai` TEXT DEFAULT NULL,
+                    `dinilai_oleh` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `dinilai_oleh_nama` VARCHAR(150) DEFAULT NULL,
+                    `dinilai_at` DATETIME DEFAULT NULL,
+                    `status` ENUM('belum','menunggu','disetujui','ditolak') NOT NULL DEFAULT 'belum',
+                    `alasan_penolakan` TEXT DEFAULT NULL,
+                    `approved_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `approved_by_nama` VARCHAR(150) DEFAULT NULL,
+                    `approved_at` DATETIME DEFAULT NULL,
+                    `submitted_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `submitted_at` DATETIME DEFAULT NULL,
+                    `sumber` ENUM('personal','web_admin') NOT NULL DEFAULT 'personal',
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_kpi_folder_pegawai` (`folder_id`, `pegawai_id`),
+                    KEY `idx_ks_folder_status` (`folder_id`, `status`),
+                    KEY `idx_ks_pegawai` (`pegawai_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `kpi_logs` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `folder_id` INT(11) NOT NULL,
+                    `submission_id` INT(11) DEFAULT NULL,
+                    `pegawai_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `aksi` VARCHAR(40) NOT NULL,
+                    `nilai_kpi` DECIMAL(6,2) DEFAULT NULL,
+                    `keterangan` TEXT DEFAULT NULL,
+                    `actor_id` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `actor_nama` VARCHAR(150) DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_kl_pegawai` (`pegawai_id`, `created_at`),
+                    KEY `idx_kl_folder` (`folder_id`, `created_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('kelola_kpi', 'v1');
+            }
+        }
+
+        self::ensureModuleAndPermissions();
+    }
+
+    /**
+     * Daftarkan modul Data KPI & seluruh granular RBAC permissions secara idempoten
+     */
+    public static function ensureModuleAndPermissions(): void
+    {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
+
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi_rbac', 'v1')) {
+            return;
+        }
+
+        try {
+            $pdo = self::db()->getConnection();
+            $iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" /></svg>';
+
+            $mod = self::db()->find("SELECT id, name, module_group, route, is_active FROM `modules` WHERE slug = 'kelola-kpi' LIMIT 1");
+            if (!$mod) {
+                self::db()->query("
+                    INSERT INTO `modules` (`name`, `slug`, `description`, `module_group`, `icon_svg`, `color`, `route`, `sort_order`, `is_active`, `created_at`, `updated_at`)
+                    VALUES (?, 'kelola-kpi', ?, 'Kepegawaian', ?, '#0284c7', '/kelola-kpi', 32, 1, NOW(), NOW())
+                ", [
+                    'Data KPI',
+                    'Pengelolaan folder periode KPI, pengumpulan file PDF/link dari akun personal, penilaian KPI, grafik perkembangan, approval, dan broadcast WA/Push per unit.',
+                    $iconSvg,
+                ]);
+                $modId = (int)self::db()->lastInsertId();
+            } else {
+                $modId = (int)$mod['id'];
+                self::db()->query(
+                    "UPDATE `modules` SET `name` = 'Data KPI', `description` = ?, `route` = '/kelola-kpi', `is_active` = 1, `updated_at` = NOW() WHERE id = ?",
+                    [
+                        'Pengelolaan folder periode KPI, pengumpulan file PDF/link dari akun personal, penilaian KPI, grafik perkembangan, approval, dan broadcast WA/Push per unit.',
+                        $modId,
+                    ]
+                );
+            }
+
+            $perms = [
+                ['kpi.view',          'Lihat Data KPI & Dashboard',        'Melihat dashboard KPI, daftar pengumpulan KPI, serta riwayat & perkembangan nilai KPI'],
+                ['kpi.folder.manage', 'Kelola Folder Periode KPI',         'Membuat, mengubah, membuka/menutup, dan menghapus folder periode pengumpulan KPI'],
+                ['kpi.submit',        'Kumpulkan / Upload File KPI',       'Mengunggah file PDF dan/atau link pengumpulan KPI (termasuk akses langsung akun personal)'],
+                ['kpi.nilai',         'Input & Kelola Penilaian KPI',      'Mengisi, memperbarui nilai KPI (0-100), predikat, dan catatan penilai'],
+                ['kpi.approve',       'Approve & Tolak Pengumpulan KPI',   'Menyetujui atau menolak pengumpulan KPI pegawai beserta alasan penolakan & notifikasi WA/Push'],
+                ['kpi.broadcast',     'Broadcast Link Pengumpulan KPI',    'Mengirim broadcast link pengumpulan KPI via WhatsApp dan Push Notifikasi berdasarkan filter unit'],
+            ];
+
+            $hasMp = !empty($pdo->query("SHOW TABLES LIKE 'module_permissions'")->fetchAll());
+            $slugToId = [];
+            foreach ($perms as [$slug, $name, $desc]) {
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE slug = ? LIMIT 1", [$slug]);
+                if (!$pRow) {
+                    self::db()->query(
+                        "INSERT INTO `permissions` (`name`, `slug`, `description`, `module_id`, `created_at`) VALUES (?, ?, ?, ?, NOW())",
+                        [$name, $slug, $desc, $modId]
+                    );
+                    $permId = (int)self::db()->lastInsertId();
+                } else {
+                    $permId = (int)$pRow['id'];
+                    self::db()->query("UPDATE `permissions` SET `name` = ?, `description` = ?, `module_id` = ? WHERE id = ?", [$name, $desc, $modId, $permId]);
+                }
+                $slugToId[$slug] = $permId;
+                if ($hasMp && $modId > 0 && $permId > 0) {
+                    self::db()->query("INSERT IGNORE INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$modId, $permId]);
+                }
+            }
+
+            $stmtGrant = $pdo->prepare("INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`, `granted_at`) VALUES (?, ?, NOW())");
+            $adminRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(slug) IN ('super_admin','super-admin','admin','operator') OR LOWER(name) LIKE '%admin%'")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($adminRoles as $rid) {
+                foreach ($slugToId as $pid) {
+                    $stmtGrant->execute([(int)$rid, (int)$pid]);
+                }
+            }
+
+            // Pastikan role personal/guru/pegawai otomatis mendapat kpi.view & kpi.submit agar langsung muncul di dashboard personal
+            $personalRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(slug) IN ('guru','pegawai','personal','staff','staf','support_system','karyawan') OR LOWER(name) LIKE '%guru%' OR LOWER(name) LIKE '%pegawai%'")->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($personalRoles as $rid) {
+                foreach (['kpi.view', 'kpi.submit'] as $ps) {
+                    if (!empty($slugToId[$ps])) {
+                        $stmtGrant->execute([(int)$rid, (int)$slugToId[$ps]]);
+                    }
+                }
+            }
+
+            if (class_exists('RBAC')) {
+                RBAC::clearCache();
+            }
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('kelola_kpi_rbac', 'v1');
+            }
+        } catch (Throwable $e) {
+            error_log('KpiModel ensureModuleAndPermissions warning: ' . $e->getMessage());
+        }
+    }
+
+    public static function normalizeUnit(?string $unit): string
+    {
+        $u = trim((string)$unit);
+        if ($u === '' || strcasecmp($u, 'Semua Unit') === 0 || strcasecmp($u, 'ALL') === 0) {
+            return '';
+        }
+        $up = strtoupper(preg_replace('/\s+/', ' ', $u));
+        if (in_array($up, ['TK', 'KB', 'PAUD/TK', 'TK/PAUD', 'PAUD IT', 'TK IT', 'PAUDIT', 'TKIT'], true) || preg_match('/^(PAUD|TK|KB)\b/', $up)) {
+            return 'PAUD';
+        }
+        if (preg_match('/^(SD|SMP|SMA)(?:\s*IT)?\b/', $up, $m)) {
+            return $m[1];
+        }
+        if (str_contains($up, 'YAYASAN')) {
+            return 'Yayasan';
+        }
+        return $u;
+    }
+
+    public static function getAllowedUnitsForUser(): array
+    {
+        if (!class_exists('Auth') || !Auth::isJenjangRestricted()) {
+            return []; // kosong = semua unit
+        }
+        $out = [];
+        foreach (Auth::getAllowedJenjang() as $j) {
+            $n = self::normalizeUnit((string)$j);
+            if ($n !== '' && !in_array($n, $out, true)) {
+                $out[] = $n;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Daftar unit resmi dari Penugasan Pegawai aktif + master_unit_tugas (menghormati RBAC jenjang)
+     */
+    public static function getUnitsList(): array
+    {
+        $units = [];
+        $seen = [];
+        try {
+            $rows = self::db()->findAll("
+                SELECT DISTINCT TRIM(mu.nama) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                ORDER BY mu.id ASC, unit_nama ASC
+            ");
+            foreach ($rows as $r) {
+                $u = trim((string)($r['unit_nama'] ?? ''));
+                if ($u !== '' && !isset($seen[strtolower($u)])) {
+                    $seen[strtolower($u)] = true;
+                    $units[] = $u;
+                }
+            }
+        } catch (Throwable $e) {}
+
+        try {
+            $master = self::db()->findAll("SELECT TRIM(nama) AS unit_nama FROM `master_unit_tugas` WHERE nama IS NOT NULL AND TRIM(nama) != '' ORDER BY id ASC, nama ASC");
+            foreach ($master as $r) {
+                $u = trim((string)($r['unit_nama'] ?? ''));
+                if ($u !== '' && !isset($seen[strtolower($u)])) {
+                    $seen[strtolower($u)] = true;
+                    $units[] = $u;
+                }
+            }
+        } catch (Throwable $e) {}
+
+        if (empty($units)) {
+            $units = ['Yayasan', 'PAUD', 'SD', 'SMP', 'SMA'];
+        }
+
+        $allowed = self::getAllowedUnitsForUser();
+        if (!empty($allowed)) {
+            $allowedLow = array_map(static fn($v) => strtolower(self::normalizeUnit($v)), $allowed);
+            $filtered = array_values(array_filter($units, static function ($u) use ($allowedLow) {
+                return in_array(strtolower(self::normalizeUnit($u)), $allowedLow, true);
+            }));
+            if (!empty($filtered)) {
+                return $filtered;
+            }
+        }
+
+        return $units;
+    }
+
+    public static function computePredikat(?float $nilai): ?string
+    {
+        if ($nilai === null) {
+            return null;
+        }
+        if ($nilai >= 90) return 'Sangat Baik';
+        if ($nilai >= 75) return 'Baik';
+        if ($nilai >= 60) return 'Cukup';
+        return 'Kurang';
+    }
+
+    public static function formatTanggalIndo(?string $dt, bool $withTime = false): string
+    {
+        if (!$dt) return '-';
+        $ts = strtotime($dt);
+        if (!$ts) return (string)$dt;
+        $bln = [1=>'Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+        $base = date('d', $ts) . ' ' . ($bln[(int)date('n', $ts)] ?? date('M', $ts)) . ' ' . date('Y', $ts);
+        return $withTime ? ($base . ' ' . date('H:i', $ts)) : $base;
+    }
+
+    // =========================================================================
+    // 1. FOLDER PERIODE KPI
+    // =========================================================================
+
+    public static function getFolderList(?string $unitFilter = null, ?int $personalPegawaiId = null): array
+    {
+        self::init();
+        $rows = self::db()->findAll("
+            SELECT f.*,
+                   COALESCE(st.total_sub, 0) AS total_submitted,
+                   COALESCE(st.cnt_menunggu, 0) AS cnt_menunggu,
+                   COALESCE(st.cnt_disetujui, 0) AS cnt_disetujui,
+                   COALESCE(st.cnt_ditolak, 0) AS cnt_ditolak,
+                   COALESCE(st.cnt_dinilai, 0) AS cnt_dinilai,
+                   ROUND(st.avg_nilai, 2) AS avg_nilai
+            FROM `kpi_folders` f
+            LEFT JOIN (
+                SELECT folder_id,
+                       SUM(CASE WHEN status IN ('menunggu','disetujui','ditolak') THEN 1 ELSE 0 END) AS total_sub,
+                       SUM(CASE WHEN status = 'menunggu' THEN 1 ELSE 0 END) AS cnt_menunggu,
+                       SUM(CASE WHEN status = 'disetujui' THEN 1 ELSE 0 END) AS cnt_disetujui,
+                       SUM(CASE WHEN status = 'ditolak' THEN 1 ELSE 0 END) AS cnt_ditolak,
+                       SUM(CASE WHEN nilai_kpi IS NOT NULL THEN 1 ELSE 0 END) AS cnt_dinilai,
+                       AVG(nilai_kpi) AS avg_nilai
+                FROM `kpi_submissions`
+                GROUP BY folder_id
+            ) st ON st.folder_id = f.id
+            ORDER BY f.tahun DESC, FIELD(f.semester, 'Genap', 'Ganjil', 'Tahunan') ASC, f.id DESC
+        ");
+
+        $allowedUnits = self::getAllowedUnitsForUser();
+        $allowedLow = array_map(static fn($v) => strtolower(self::normalizeUnit($v)), $allowedUnits);
+        $filterNorm = self::normalizeUnit($unitFilter);
+
+        $personalUnitsLow = [];
+        if ($personalPegawaiId !== null && $personalPegawaiId > 0) {
+            foreach (self::getPegawaiPenugasanUnits($personalPegawaiId) as $pu) {
+                $personalUnitsLow[] = strtolower(self::normalizeUnit($pu));
+            }
+        }
+
+        $out = [];
+        foreach ($rows as $r) {
+            $fUnitNorm = self::normalizeUnit($r['unit'] ?? '');
+            if ($filterNorm !== '' && $fUnitNorm !== '' && strcasecmp($fUnitNorm, $filterNorm) !== 0) {
+                continue;
+            }
+            if (!empty($allowedLow) && $fUnitNorm !== '' && !in_array(strtolower($fUnitNorm), $allowedLow, true)) {
+                continue;
+            }
+            if ($personalPegawaiId !== null && $personalPegawaiId > 0 && $fUnitNorm !== '' && !empty($personalUnitsLow)) {
+                if (!in_array(strtolower($fUnitNorm), $personalUnitsLow, true)) {
+                    continue;
+                }
+            }
+            $out[] = $r;
+        }
+        return $out;
+    }
+
+    public static function getFolderById(int $id): ?array
+    {
+        self::init();
+        if ($id <= 0) return null;
+        return self::db()->find("SELECT * FROM `kpi_folders` WHERE id = ? LIMIT 1", [$id]) ?: null;
+    }
+
+    public static function saveFolder(array $data, int $userId = 1): int
+    {
+        self::init();
+        $id = (int)($data['id'] ?? 0);
+        $nama = trim((string)($data['nama_folder'] ?? ''));
+        if ($nama === '') {
+            throw new InvalidArgumentException('Nama Folder KPI wajib diisi (contoh: KPI Ganjil 2026).');
+        }
+
+        $semester = trim((string)($data['semester'] ?? 'Ganjil'));
+        if (!in_array($semester, ['Ganjil', 'Genap', 'Tahunan'], true)) {
+            $semester = 'Ganjil';
+        }
+        $tahun = max(2020, min(2100, (int)($data['tahun'] ?? date('Y'))));
+        $unitRaw = trim((string)($data['unit'] ?? 'Semua Unit'));
+        $unit = ($unitRaw === '' || strcasecmp($unitRaw, 'ALL') === 0) ? 'Semua Unit' : $unitRaw;
+
+        // Enforce RBAC unit restriction
+        $allowedUnits = self::getAllowedUnitsForUser();
+        if (!empty($allowedUnits)) {
+            $allowedLow = array_map(static fn($v) => strtolower(self::normalizeUnit($v)), $allowedUnits);
+            $unitNorm = self::normalizeUnit($unit);
+            if ($unitNorm === '' || !in_array(strtolower($unitNorm), $allowedLow, true)) {
+                $unit = $allowedUnits[0];
+            }
+        }
+
+        $status = (($data['status'] ?? 'aktif') === 'tutup') ? 'tutup' : 'aktif';
+        $ket = trim((string)($data['keterangan'] ?? '')) ?: null;
+        $batasRaw = trim((string)($data['batas_tanggal'] ?? ''));
+        $batasDb = null;
+        if ($batasRaw !== '') {
+            $ts = strtotime($batasRaw);
+            if ($ts !== false) {
+                $batasDb = date('Y-m-d H:i:s', $ts);
+            }
+        }
+
+        if ($id > 0) {
+            self::db()->query("
+                UPDATE `kpi_folders`
+                SET nama_folder = ?, semester = ?, tahun = ?, unit = ?, batas_tanggal = ?, status = ?, keterangan = ?, updated_at = NOW()
+                WHERE id = ?
+            ", [$nama, $semester, $tahun, $unit, $batasDb, $status, $ket, $id]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `kpi_folders` (`nama_folder`, `semester`, `tahun`, `unit`, `batas_tanggal`, `status`, `keterangan`, `created_by`)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ", [$nama, $semester, $tahun, $unit, $batasDb, $status, $ket, $userId > 0 ? $userId : 1]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function toggleFolderStatus(int $id): ?string
+    {
+        self::init();
+        $f = self::getFolderById($id);
+        if (!$f) return null;
+        $next = ($f['status'] === 'aktif') ? 'tutup' : 'aktif';
+        self::db()->query("UPDATE `kpi_folders` SET status = ?, updated_at = NOW() WHERE id = ?", [$next, $id]);
+        return $next;
+    }
+
+    public static function deleteFolder(int $id): bool
+    {
+        self::init();
+        $f = self::getFolderById($id);
+        if (!$f) return false;
+        // Hapus file PDF yang terupload pada folder ini
+        $files = self::db()->findAll("SELECT file_pdf FROM `kpi_submissions` WHERE folder_id = ? AND file_pdf IS NOT NULL", [$id]);
+        foreach ($files as $fl) {
+            $p = BASE_PATH . '/' . ltrim((string)$fl['file_pdf'], '/');
+            if (is_file($p)) {
+                @unlink($p);
+            }
+        }
+        self::db()->query("DELETE FROM `kpi_logs` WHERE folder_id = ?", [$id]);
+        self::db()->query("DELETE FROM `kpi_submissions` WHERE folder_id = ?", [$id]);
+        self::db()->query("DELETE FROM `kpi_folders` WHERE id = ?", [$id]);
+        return true;
+    }
+
+    // =========================================================================
+    // 2. DAFTAR PEGAWAI BERDASARKAN PENUGASAN AKTIF (STRICT UNIT PENUGASAN)
+    // =========================================================================
+
+    public static function getPegawaiPenugasanUnits(int $pegawaiId): array
+    {
+        if ($pegawaiId <= 0) return [];
+        try {
+            $rows = self::db()->findAll("
+                SELECT DISTINCT TRIM(mu.nama) AS unit_nama
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE pp.pegawai_id = ? AND pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+            ", [$pegawaiId]);
+            return array_values(array_filter(array_map(static fn($r) => trim((string)$r['unit_nama']), $rows)));
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Ambil seluruh pegawai aktif yang SUDAH MEMILIKI PENUGASAN AKTIF, terfilter unit sesuai Penugasan Pegawai.
+     */
+    public static function getAssignedPegawaiList(?string $unitFilter = null, ?string $search = null, ?int $onlyPegawaiId = null): array
+    {
+        $where = ["p.is_active = 1"];
+        $params = [];
+        $paramExpr = "CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci";
+
+        if ($onlyPegawaiId !== null && $onlyPegawaiId > 0) {
+            $where[] = "p.id = ?";
+            $params[] = $onlyPegawaiId;
+        }
+
+        // Unit filter (dari folder atau dropdown filter)
+        $unitNorm = self::normalizeUnit($unitFilter);
+        if ($unitNorm !== '') {
+            $where[] = "EXISTS (
+                SELECT 1
+                FROM `pegawai_penugasan` ppf
+                INNER JOIN `penugasan_grup` pgf ON pgf.id = ppf.grup_id AND pgf.is_active = 1
+                INNER JOIN `master_unit_tugas` muf ON muf.id = ppf.unit_tugas_id
+                WHERE ppf.pegawai_id = p.id
+                  AND ppf.status = 'Aktif'
+                  AND (
+                      LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr})
+                      OR LOWER(TRIM(CONVERT(muf.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) LIKE LOWER({$paramExpr})
+                  )
+            )";
+            $params[] = $unitNorm;
+            $params[] = $unitNorm . '%';
+        }
+
+        // RBAC unit scope (jika bukan personal scope)
+        if ($onlyPegawaiId === null) {
+            $allowed = self::getAllowedUnitsForUser();
+            if (!empty($allowed)) {
+                $orParts = [];
+                foreach ($allowed as $au) {
+                    $orParts[] = "LOWER(TRIM(CONVERT(muf2.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) = LOWER({$paramExpr}) OR LOWER(TRIM(CONVERT(muf2.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci)) LIKE LOWER({$paramExpr})";
+                    $params[] = $au;
+                    $params[] = $au . '%';
+                }
+                $where[] = "EXISTS (
+                    SELECT 1
+                    FROM `pegawai_penugasan` ppf2
+                    INNER JOIN `penugasan_grup` pgf2 ON pgf2.id = ppf2.grup_id AND pgf2.is_active = 1
+                    INNER JOIN `master_unit_tugas` muf2 ON muf2.id = ppf2.unit_tugas_id
+                    WHERE ppf2.pegawai_id = p.id
+                      AND ppf2.status = 'Aktif'
+                      AND (" . implode(' OR ', $orParts) . ")
+                )";
+            }
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $like = '%' . trim($search) . '%';
+            $where[] = "(
+                CONVERT(p.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(COALESCE(p.niy, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(COALESCE(pen.jabatan_all, p.jabatan, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+                OR CONVERT(COALESCE(pen.unit_all, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE {$paramExpr}
+            )";
+            array_push($params, $like, $like, $like, $like);
+        }
+
+        $joinType = ($onlyPegawaiId !== null && $onlyPegawaiId > 0) ? 'LEFT JOIN' : 'INNER JOIN';
+        $sql = "
+            SELECT p.id, p.nama, p.gelar, p.niy, p.email, p.no_wa, p.foto, p.jenis_pegawai,
+                   COALESCE(
+                       NULLIF(TRIM(CONVERT(pen.unit_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       NULLIF(TRIM(CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       (_utf8mb4'Belum Ditugaskan' COLLATE utf8mb4_unicode_ci)
+                   ) AS unit_penugasan,
+                   COALESCE(
+                       NULLIF(TRIM(CONVERT(pen.jabatan_all USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       NULLIF(TRIM(CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                       (_utf8mb4'-' COLLATE utf8mb4_unicode_ci)
+                   ) AS jabatan_penugasan
+            FROM `pegawai` p
+            {$joinType} (
+                SELECT pp.pegawai_id,
+                       GROUP_CONCAT(DISTINCT TRIM(mu.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS unit_all,
+                       GROUP_CONCAT(DISTINCT TRIM(mj.nama) ORDER BY pp.id ASC SEPARATOR ', ') AS jabatan_all
+                FROM `pegawai_penugasan` pp
+                INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+                INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                WHERE pp.status = 'Aktif'
+                  AND mu.nama IS NOT NULL AND TRIM(mu.nama) != ''
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY unit_penugasan ASC, p.nama ASC
+        ";
+
+        $rows = self::db()->findAll($sql, $params);
+        foreach ($rows as &$r) {
+            $gelar = trim((string)($r['gelar'] ?? ''));
+            $nama  = trim((string)($r['nama'] ?? ''));
+            $r['nama_tampil'] = ($gelar !== '' && stripos($nama, $gelar) === false) ? ($nama . ', ' . $gelar) : $nama;
+        }
+        unset($r);
+        return $rows;
+    }
+
+    // =========================================================================
+    // 3. DATA KPI & DATA PENILAIAN KPI (MERGED PER FOLDER + FILTER PENUGASAN)
+    // =========================================================================
+
+    public static function getFolderKpiRows(
+        int $folderId,
+        ?string $unitFilter = null,
+        ?string $statusFilter = null,
+        ?string $search = null,
+        ?int $onlyPegawaiId = null
+    ): array {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            return [];
+        }
+
+        // Jika folder sudah spesifik unit (misal SD), kunci ke unit folder kecuali unitFilter lebih spesifik
+        $effectiveUnit = trim((string)$unitFilter);
+        if ($effectiveUnit === '' && self::normalizeUnit($folder['unit'] ?? '') !== '') {
+            $effectiveUnit = (string)$folder['unit'];
+        }
+
+        $pegList = self::getAssignedPegawaiList($effectiveUnit !== '' ? $effectiveUnit : null, $search, $onlyPegawaiId);
+        if (empty($pegList)) {
+            return [];
+        }
+
+        $subRows = self::db()->findAll("SELECT * FROM `kpi_submissions` WHERE folder_id = ?", [$folderId]);
+        $subMap = [];
+        foreach ($subRows as $sr) {
+            $subMap[(int)$sr['pegawai_id']] = $sr;
+        }
+
+        // Ambil ringkasan jumlah riwayat periode & nilai sebelumnya untuk indikator perkembangan (delta)
+        $pIds = array_map(static fn($p) => (int)$p['id'], $pegList);
+        $ph = implode(',', array_fill(0, count($pIds), '?'));
+        $prevMap = [];
+        try {
+            $histRows = self::db()->findAll("
+                SELECT s.pegawai_id, s.folder_id, s.nilai_kpi, f.tahun, f.semester, f.nama_folder
+                FROM `kpi_submissions` s
+                INNER JOIN `kpi_folders` f ON f.id = s.folder_id
+                WHERE s.pegawai_id IN ({$ph}) AND s.nilai_kpi IS NOT NULL
+                ORDER BY f.tahun ASC, FIELD(f.semester, 'Ganjil', 'Genap', 'Tahunan') ASC, f.id ASC
+            ", $pIds);
+            foreach ($histRows as $hr) {
+                $pid = (int)$hr['pegawai_id'];
+                $prevMap[$pid][] = $hr;
+            }
+        } catch (Throwable $e) {}
+
+        $out = [];
+        foreach ($pegList as $p) {
+            $pid = (int)$p['id'];
+            $sub = $subMap[$pid] ?? null;
+            $status = $sub ? (string)$sub['status'] : 'belum';
+
+            if ($statusFilter !== null && $statusFilter !== '' && $statusFilter !== 'semua' && $status !== $statusFilter) {
+                continue;
+            }
+
+            $nilaiCurr = ($sub && $sub['nilai_kpi'] !== null) ? (float)$sub['nilai_kpi'] : null;
+            $delta = null;
+            $histCount = count($prevMap[$pid] ?? []);
+            if ($nilaiCurr !== null && $histCount >= 2) {
+                $listH = $prevMap[$pid];
+                $prevNilai = null;
+                foreach ($listH as $idxH => $hItem) {
+                    if ((int)$hItem['folder_id'] === $folderId && $idxH > 0) {
+                        $prevNilai = (float)$listH[$idxH - 1]['nilai_kpi'];
+                        break;
+                    }
+                }
+                if ($prevNilai !== null) {
+                    $delta = round($nilaiCurr - $prevNilai, 2);
+                }
+            }
+
+            $out[] = [
+                'pegawai_id'        => $pid,
+                'nama'              => $p['nama_tampil'],
+                'niy'               => (string)($p['niy'] ?? '-'),
+                'no_wa'             => (string)($p['no_wa'] ?? ''),
+                'foto'              => $p['foto'] ?? null,
+                'unit_penugasan'    => (string)$p['unit_penugasan'],
+                'jabatan_penugasan' => (string)$p['jabatan_penugasan'],
+                'submission_id'     => $sub ? (int)$sub['id'] : 0,
+                'folder_id'         => $folderId,
+                'file_pdf'          => $sub['file_pdf'] ?? null,
+                'file_pdf_nama'     => $sub['file_pdf_nama'] ?? null,
+                'file_link'         => $sub['file_link'] ?? null,
+                'catatan_pegawai'   => $sub['catatan_pegawai'] ?? null,
+                'nilai_kpi'         => $nilaiCurr,
+                'predikat'          => $sub ? ($sub['predikat'] ?: self::computePredikat($nilaiCurr)) : null,
+                'catatan_penilai'   => $sub['catatan_penilai'] ?? null,
+                'dinilai_oleh_nama' => $sub['dinilai_oleh_nama'] ?? null,
+                'dinilai_at'        => $sub['dinilai_at'] ?? null,
+                'status'            => $status,
+                'alasan_penolakan'  => $sub['alasan_penolakan'] ?? null,
+                'approved_by_nama'  => $sub['approved_by_nama'] ?? null,
+                'approved_at'       => $sub['approved_at'] ?? null,
+                'submitted_at'      => $sub['submitted_at'] ?? null,
+                'sumber'            => $sub['sumber'] ?? 'personal',
+                'delta_nilai'       => $delta,
+                'history_count'     => $histCount,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Ambil Riwayat & Perkembangan Nilai KPI lengkap untuk 1 pegawai lintas seluruh folder/periode
+     */
+    public static function getPegawaiKpiHistory(int $pegawaiId): array
+    {
+        self::init();
+        if ($pegawaiId <= 0) {
+            return ['pegawai' => null, 'timeline' => [], 'logs' => [], 'stats' => []];
+        }
+
+        $pegRows = self::getAssignedPegawaiList(null, null, $pegawaiId);
+        $peg = $pegRows[0] ?? null;
+
+        $timeline = self::db()->findAll("
+            SELECT s.*, f.nama_folder, f.semester, f.tahun, f.unit AS folder_unit, f.batas_tanggal
+            FROM `kpi_submissions` s
+            INNER JOIN `kpi_folders` f ON f.id = s.folder_id
+            WHERE s.pegawai_id = ?
+            ORDER BY f.tahun ASC, FIELD(f.semester, 'Ganjil', 'Genap', 'Tahunan') ASC, f.id ASC
+        ", [$pegawaiId]);
+
+        $prev = null;
+        $scores = [];
+        foreach ($timeline as &$t) {
+            $t['nilai_num'] = ($t['nilai_kpi'] !== null) ? (float)$t['nilai_kpi'] : null;
+            $t['predikat'] = $t['predikat'] ?: self::computePredikat($t['nilai_num']);
+            $t['delta'] = ($t['nilai_num'] !== null && $prev !== null) ? round($t['nilai_num'] - $prev, 2) : null;
+            if ($t['nilai_num'] !== null) {
+                $prev = $t['nilai_num'];
+                $scores[] = $t['nilai_num'];
+            }
+            $t['submitted_fmt'] = self::formatTanggalIndo($t['submitted_at'], true);
+            $t['approved_fmt']  = self::formatTanggalIndo($t['approved_at'], true);
+            $t['file_pdf_url']  = !empty($t['file_pdf']) ? (function_exists('url') ? url(ltrim((string)$t['file_pdf'], '/')) : ('/' . ltrim((string)$t['file_pdf'], '/'))) : '';
+        }
+        unset($t);
+
+        $logs = self::db()->findAll("
+            SELECT l.*, f.nama_folder
+            FROM `kpi_logs` l
+            LEFT JOIN `kpi_folders` f ON f.id = l.folder_id
+            WHERE l.pegawai_id = ?
+            ORDER BY l.id DESC
+            LIMIT 40
+        ", [$pegawaiId]);
+        foreach ($logs as &$lg) {
+            $lg['waktu_fmt'] = self::formatTanggalIndo($lg['created_at'], true);
+        }
+        unset($lg);
+
+        $avg = !empty($scores) ? round(array_sum($scores) / count($scores), 2) : null;
+        $best = !empty($scores) ? max($scores) : null;
+        $latest = !empty($scores) ? end($scores) : null;
+        $growth = count($scores) >= 2 ? round(end($scores) - $scores[0], 2) : null;
+
+        return [
+            'pegawai'  => $peg,
+            'timeline' => $timeline,
+            'logs'     => $logs,
+            'stats'    => [
+                'total_periode' => count($timeline),
+                'avg_nilai'     => $avg,
+                'best_nilai'    => $best,
+                'latest_nilai'  => $latest,
+                'growth'        => $growth,
+            ],
+        ];
+    }
+
+    // =========================================================================
+    // 4. UPLOAD / SUBMIT FILE PDF & LINK KPI (PERSONAL & ADMIN)
+    // =========================================================================
+
+    public static function uploadPdfFile(?array $file): ?array
+    {
+        if (empty($file) || empty($file['name']) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
+            return null;
+        }
+        if (($file['error'] ?? 0) !== UPLOAD_ERR_OK) {
+            throw new InvalidArgumentException('Gagal mengunggah file PDF (kode error upload: ' . (int)$file['error'] . ').');
+        }
+        $size = (int)($file['size'] ?? 0);
+        if ($size <= 0 || $size > 10 * 1024 * 1024) {
+            throw new InvalidArgumentException('Ukuran file PDF maksimal 10 MB.');
+        }
+        $origName = basename((string)$file['name']);
+        $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+        if ($ext !== 'pdf') {
+            throw new InvalidArgumentException('File yang diunggah wajib berformat PDF (.pdf).');
+        }
+
+        // Validasi header magic bytes %PDF
+        $tmp = (string)$file['tmp_name'];
+        $fp = @fopen($tmp, 'rb');
+        $head = $fp ? fread($fp, 5) : '';
+        if ($fp) fclose($fp);
+        if (strpos((string)$head, '%PDF') !== 0) {
+            throw new InvalidArgumentException('Isi file tidak valid sebagai dokumen PDF.');
+        }
+
+        $uploadDir = BASE_PATH . '/public/uploads/kpi';
+        if (!is_dir($uploadDir)) {
+            @mkdir($uploadDir, 0775, true);
+        }
+        $filename = 'kpi_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
+        if (!@move_uploaded_file($tmp, $uploadDir . '/' . $filename)) {
+            throw new RuntimeException('Gagal menyimpan file PDF ke server.');
+        }
+
+        return [
+            'path' => 'public/uploads/kpi/' . $filename,
+            'nama' => mb_substr($origName, 0, 190),
+        ];
+    }
+
+    public static function submitKpi(
+        int $folderId,
+        int $pegawaiId,
+        array $data,
+        ?array $pdfFile,
+        int $actorUserId,
+        string $actorNama,
+        string $sumber = 'personal',
+        bool $isAdminDirect = false
+    ): array {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
+        }
+        if ($folder['status'] === 'tutup' && !$isAdminDirect) {
+            throw new InvalidArgumentException('Folder KPI ini sudah ditutup oleh Admin. Hubungi Admin jika perlu memperbarui.');
+        }
+        if ($pegawaiId <= 0) {
+            throw new InvalidArgumentException('Data pegawai tidak valid.');
+        }
+
+        $pegRows = self::getAssignedPegawaiList(null, null, $pegawaiId);
+        $peg = $pegRows[0] ?? null;
+        if (!$peg) {
+            throw new InvalidArgumentException('Pegawai tidak ditemukan.');
+        }
+
+        $existing = self::db()->find("SELECT * FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1", [$folderId, $pegawaiId]);
+
+        $uploaded = self::uploadPdfFile($pdfFile);
+        $filePdfPath = $uploaded ? $uploaded['path'] : ($existing['file_pdf'] ?? null);
+        $filePdfNama = $uploaded ? $uploaded['nama'] : ($existing['file_pdf_nama'] ?? null);
+
+        $fileLink = trim((string)($data['file_link'] ?? ''));
+        if ($fileLink !== '') {
+            if (!preg_match('#^https?://#i', $fileLink)) {
+                $fileLink = 'https://' . ltrim($fileLink, '/');
+            }
+            if (!filter_var($fileLink, FILTER_VALIDATE_URL)) {
+                throw new InvalidArgumentException('Format File Link tidak valid. Pastikan diawali https://...');
+            }
+            $fileLink = mb_substr($fileLink, 0, 495);
+        } elseif ($uploaded === null && $existing && array_key_exists('file_link', $data) && trim((string)$data['file_link']) === '') {
+            $fileLink = null;
+        } elseif (!array_key_exists('file_link', $data)) {
+            $fileLink = $existing['file_link'] ?? null;
+        } else {
+            $fileLink = null;
+        }
+
+        if (empty($filePdfPath) && empty($fileLink)) {
+            throw new InvalidArgumentException('Harap unggah File PDF KPI atau masukkan File Link KPI (minimal salah satu wajib diisi).');
+        }
+
+        // Hapus file lama jika ada file baru yang diupload
+        if ($uploaded && !empty($existing['file_pdf']) && $existing['file_pdf'] !== $uploaded['path']) {
+            $oldFull = BASE_PATH . '/' . ltrim((string)$existing['file_pdf'], '/');
+            if (is_file($oldFull)) {
+                @unlink($oldFull);
+            }
+        }
+
+        $catatanPeg = trim((string)($data['catatan_pegawai'] ?? '')) ?: null;
+        $statusBaru = $isAdminDirect && !empty($data['langsung_approve']) ? 'disetujui' : 'menunggu';
+        $sumberNorm = ($sumber === 'web_admin') ? 'web_admin' : 'personal';
+
+        $nilaiKpi = $existing['nilai_kpi'] ?? null;
+        $predikat = $existing['predikat'] ?? null;
+        if ($isAdminDirect && isset($data['nilai_kpi']) && $data['nilai_kpi'] !== '') {
+            $nilaiKpi = max(0, min(100, round((float)str_replace(',', '.', (string)$data['nilai_kpi']), 2)));
+            $predikat = self::computePredikat($nilaiKpi);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        if ($existing) {
+            self::db()->query("
+                UPDATE `kpi_submissions`
+                SET unit_penugasan = ?, jabatan_penugasan = ?,
+                    file_pdf = ?, file_pdf_nama = ?, file_link = ?, catatan_pegawai = ?,
+                    nilai_kpi = ?, predikat = ?,
+                    status = ?, alasan_penolakan = NULL,
+                    submitted_by = ?, submitted_at = ?, sumber = ?, updated_at = NOW()
+                WHERE id = ?
+            ", [
+                $peg['unit_penugasan'],
+                $peg['jabatan_penugasan'],
+                $filePdfPath,
+                $filePdfNama,
+                $fileLink,
+                $catatanPeg,
+                $nilaiKpi,
+                $predikat,
+                $statusBaru,
+                $actorUserId,
+                $now,
+                $sumberNorm,
+                (int)$existing['id'],
+            ]);
+            $subId = (int)$existing['id'];
+            $aksiLog = 'resubmit';
+        } else {
+            self::db()->query("
+                INSERT INTO `kpi_submissions` (
+                    folder_id, pegawai_id, unit_penugasan, jabatan_penugasan,
+                    file_pdf, file_pdf_nama, file_link, catatan_pegawai,
+                    nilai_kpi, predikat, status, submitted_by, submitted_at, sumber
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ", [
+                $folderId,
+                $pegawaiId,
+                $peg['unit_penugasan'],
+                $peg['jabatan_penugasan'],
+                $filePdfPath,
+                $filePdfNama,
+                $fileLink,
+                $catatanPeg,
+                $nilaiKpi,
+                $predikat,
+                $statusBaru,
+                $actorUserId,
+                $now,
+                $sumberNorm,
+            ]);
+            $subId = (int)self::db()->lastInsertId();
+            $aksiLog = 'submit';
+        }
+
+        if ($statusBaru === 'disetujui') {
+            self::db()->query(
+                "UPDATE `kpi_submissions` SET approved_by = ?, approved_by_nama = ?, approved_at = NOW() WHERE id = ?",
+                [$actorUserId, $actorNama, $subId]
+            );
+        }
+
+        $lampiranInfo = trim(($filePdfPath ? 'PDF' : '') . ($filePdfPath && $fileLink ? ' + ' : '') . ($fileLink ? 'Link' : ''));
+        self::addLog($folderId, $subId, $pegawaiId, $aksiLog, $nilaiKpi !== null ? (float)$nilaiKpi : null, "Mengumpulkan KPI ({$lampiranInfo})" . ($catatanPeg ? " — {$catatanPeg}" : ''), $actorUserId, $actorNama);
+
+        // Kirim notifikasi ke Lonceng & Push Admin saat pegawai mengumpulkan KPI
+        if (!$isAdminDirect) {
+            try {
+                if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                    require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                    PusatNotifikasiModel::notifyAdmins([
+                        'judul'           => "📊 Pengumpulan KPI Baru: {$peg['nama_tampil']}",
+                        'pesan'           => "{$peg['nama_tampil']} ({$peg['unit_penugasan']}) mengumpulkan file KPI ({$lampiranInfo}) pada folder {$folder['nama_folder']}. Menunggu verifikasi/approval Admin.",
+                        'link_url'        => "/kelola-kpi?tab=data&folder_id={$folderId}",
+                        'link_label'      => 'Periksa & Approve KPI',
+                        'prioritas'       => 'warning',
+                        'target_platform' => 'both',
+                        'topic'           => 'kpi_submit_baru',
+                        'created_by'      => $actorUserId,
+                        'created_by_name' => $peg['nama_tampil'],
+                    ], $peg['unit_penugasan'], ['kpi.approve', 'kpi.nilai'], $actorUserId);
+                }
+            } catch (Throwable $e) {
+                error_log('KpiModel submit notifyAdmins error: ' . $e->getMessage());
+            }
+        }
+
+        return ['id' => $subId, 'status' => $statusBaru];
+    }
+
+    // =========================================================================
+    // 5. APPROVE / TOLAK PENGUMPULAN KPI (+ WA & PUSH NOTIFIKASI)
+    // =========================================================================
+
+    public static function processApproval(
+        int $submissionId,
+        string $keputusan,
+        string $alasanPenolakan,
+        ?float $nilaiKpi,
+        ?string $catatanPenilai,
+        int $adminUserId,
+        string $adminNama
+    ): array {
+        self::init();
+        $sub = self::db()->find("
+            SELECT s.*, f.nama_folder, f.unit AS folder_unit,
+                   p.nama, p.gelar, p.no_wa, p.email
+            FROM `kpi_submissions` s
+            INNER JOIN `kpi_folders` f ON f.id = s.folder_id
+            INNER JOIN `pegawai` p ON p.id = s.pegawai_id
+            WHERE s.id = ? LIMIT 1
+        ", [$submissionId]);
+
+        if (!$sub) {
+            throw new InvalidArgumentException('Data pengumpulan KPI tidak ditemukan.');
+        }
+
+        $isApprove = ($keputusan === 'disetujui');
+        $isReject  = ($keputusan === 'ditolak');
+        if (!$isApprove && !$isReject) {
+            throw new InvalidArgumentException('Keputusan harus disetujui atau ditolak.');
+        }
+
+        $alasanClean = trim($alasanPenolakan);
+        if ($isReject && $alasanClean === '') {
+            throw new InvalidArgumentException('Alasan penolakan wajib diisi agar pegawai mengetahui hal yang perlu diperbaiki.');
+        }
+
+        $nilaiSave = $sub['nilai_kpi'] !== null ? (float)$sub['nilai_kpi'] : null;
+        $predSave  = $sub['predikat'] ?? null;
+        $dinilaiOleh = $sub['dinilai_oleh'] ?? null;
+        $dinilaiNama = $sub['dinilai_oleh_nama'] ?? null;
+        $dinilaiAt   = $sub['dinilai_at'] ?? null;
+        $catPenSave  = $sub['catatan_penilai'] ?? null;
+
+        if ($nilaiKpi !== null) {
+            $nilaiSave   = max(0, min(100, round($nilaiKpi, 2)));
+            $predSave    = self::computePredikat($nilaiSave);
+            $dinilaiOleh = $adminUserId;
+            $dinilaiNama = $adminNama;
+            $dinilaiAt   = date('Y-m-d H:i:s');
+        }
+        if ($catatanPenilai !== null && trim($catatanPenilai) !== '') {
+            $catPenSave = trim($catatanPenilai);
+        }
+
+        self::db()->query("
+            UPDATE `kpi_submissions`
+            SET status = ?,
+                alasan_penolakan = ?,
+                nilai_kpi = ?,
+                predikat = ?,
+                catatan_penilai = ?,
+                dinilai_oleh = ?,
+                dinilai_oleh_nama = ?,
+                dinilai_at = ?,
+                approved_by = ?,
+                approved_by_nama = ?,
+                approved_at = NOW(),
+                updated_at = NOW()
+            WHERE id = ?
+        ", [
+            $isApprove ? 'disetujui' : 'ditolak',
+            $isReject ? $alasanClean : null,
+            $nilaiSave,
+            $predSave,
+            $catPenSave,
+            $dinilaiOleh,
+            $dinilaiNama,
+            $dinilaiAt,
+            $adminUserId,
+            $adminNama,
+            $submissionId,
+        ]);
+
+        $pegawaiId = (int)$sub['pegawai_id'];
+        $folderId  = (int)$sub['folder_id'];
+        $gelar = trim((string)($sub['gelar'] ?? ''));
+        $namaPeg = trim((string)$sub['nama'] . ($gelar !== '' && stripos((string)$sub['nama'], $gelar) === false ? ', ' . $gelar : ''));
+
+        self::addLog(
+            $folderId,
+            $submissionId,
+            $pegawaiId,
+            $isApprove ? 'approve' : 'reject',
+            $nilaiSave,
+            $isApprove
+                ? ('Disetujui oleh ' . $adminNama . ($nilaiSave !== null ? " (Nilai: {$nilaiSave} - {$predSave})" : ''))
+                : ('Ditolak oleh ' . $adminNama . ': ' . $alasanClean),
+            $adminUserId,
+            $adminNama
+        );
+
+        // Kirim Notifikasi 2 Kanal: (1) Push Notifikasi + Lonceng Portal, (2) WhatsApp Gateway
+        $portalLink = '/kelola-kpi?tab=data&folder_id=' . $folderId;
+        $fullLink = self::buildPublicUrl($portalLink);
+        $nilaiInfo = ($nilaiSave !== null) ? ("\nNilai KPI: *" . number_format($nilaiSave, 2) . "* ({$predSave})") : '';
+
+        $pushSent = false;
+        try {
+            if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                $judul = $isApprove
+                    ? "✅ Pengumpulan KPI Disetujui ({$sub['nama_folder']})"
+                    : "❌ Pengumpulan KPI Ditolak ({$sub['nama_folder']})";
+                $pesan = $isApprove
+                    ? "Alhamdulillah, pengumpulan KPI Anda pada folder {$sub['nama_folder']} telah DISETUJUI oleh {$adminNama}."
+                        . ($nilaiSave !== null ? " Nilai KPI: " . number_format($nilaiSave, 2) . " ({$predSave})." : '')
+                        . ($catPenSave ? "\nCatatan: {$catPenSave}" : '')
+                    : "Pengumpulan KPI Anda pada folder {$sub['nama_folder']} DITOLAK oleh {$adminNama}.\nAlasan Penolakan: {$alasanClean}\nSilakan perbaiki dan unggah ulang melalui menu Data KPI.";
+                $resPush = PusatNotifikasiModel::sendPersonalNotification([], [$pegawaiId], [
+                    'judul'           => $judul,
+                    'pesan'           => $pesan,
+                    'link_url'        => $portalLink,
+                    'link_label'      => $isApprove ? 'Lihat Hasil KPI' : 'Perbaiki & Kirim Ulang KPI',
+                    'prioritas'       => $isApprove ? 'success' : 'urgent',
+                    'target_platform' => 'both',
+                    'topic'           => $isApprove ? 'kpi_approved' : 'kpi_rejected',
+                    'created_by'      => $adminUserId,
+                    'created_by_name' => $adminNama,
+                ]);
+                $pushSent = !empty($resPush['success']);
+            }
+        } catch (Throwable $e) {
+            error_log('KpiModel processApproval Push error: ' . $e->getMessage());
+        }
+
+        $waSent = false;
+        $waPhone = trim((string)($sub['no_wa'] ?? ''));
+        if ($waPhone !== '') {
+            try {
+                require_once BASE_PATH . '/core/WaGateway.php';
+                if (class_exists('WaGateway') && WaGateway::isEnabled()) {
+                    $waMsg = $isApprove
+                        ? "*✅ PENGUMPULAN KPI DISETUJUI*\n\n"
+                            . "Yth. *{$namaPeg}*\n"
+                            . "Folder  : *{$sub['nama_folder']}*\n"
+                            . "Status  : *DISETUJUI*\n"
+                            . "Penilai : {$adminNama}"
+                            . $nilaiInfo
+                            . ($catPenSave ? "\nCatatan : {$catPenSave}" : '')
+                            . "\n\nLihat detail & perkembangan KPI Anda di:\n{$fullLink}"
+                        : "*❌ PENGUMPULAN KPI DITOLAK / PERLU REVISI*\n\n"
+                            . "Yth. *{$namaPeg}*\n"
+                            . "Folder  : *{$sub['nama_folder']}*\n"
+                            . "Status  : *DITOLAK*\n"
+                            . "Oleh    : {$adminNama}\n"
+                            . "Alasan  : *{$alasanClean}*\n\n"
+                            . "Mohon segera perbaiki dan kirim ulang file/link KPI Anda melalui tautan berikut:\n{$fullLink}";
+                    $waRes = WaGateway::send($waPhone, $waMsg, ['module' => 'kelola-kpi']);
+                    $waSent = !empty($waRes['success']);
+                }
+            } catch (Throwable $e) {
+                error_log('KpiModel processApproval WA error: ' . $e->getMessage());
+            }
+        }
+
+        return [
+            'status'    => $isApprove ? 'disetujui' : 'ditolak',
+            'push_sent' => $pushSent,
+            'wa_sent'   => $waSent,
+            'nama'      => $namaPeg,
+        ];
+    }
+
+    // =========================================================================
+    // 6. SIMPAN DATA PENILAIAN KPI (SATUAN / MASSAL)
+    // =========================================================================
+
+    public static function savePenilaianBatch(int $folderId, array $items, int $actorUserId, string $actorNama): int
+    {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
+        }
+
+        $saved = 0;
+        $now = date('Y-m-d H:i:s');
+        foreach ($items as $pegIdRaw => $cfg) {
+            $pegId = (int)$pegIdRaw;
+            if ($pegId <= 0 || !is_array($cfg)) continue;
+            $nilaiStr = trim((string)($cfg['nilai_kpi'] ?? ''));
+            $catatan  = trim((string)($cfg['catatan_penilai'] ?? ''));
+
+            if ($nilaiStr === '' && $catatan === '') {
+                continue;
+            }
+            $nilai = ($nilaiStr !== '') ? max(0, min(100, round((float)str_replace(',', '.', $nilaiStr), 2))) : null;
+            $pred  = self::computePredikat($nilai);
+
+            $existing = self::db()->find("SELECT id, nilai_kpi, status FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1", [$folderId, $pegId]);
+            if ($existing) {
+                self::db()->query("
+                    UPDATE `kpi_submissions`
+                    SET nilai_kpi = ?, predikat = ?, catatan_penilai = ?,
+                        dinilai_oleh = ?, dinilai_oleh_nama = ?, dinilai_at = ?, updated_at = NOW()
+                    WHERE id = ?
+                ", [$nilai, $pred, $catatan ?: null, $actorUserId, $actorNama, $now, (int)$existing['id']]);
+                $subId = (int)$existing['id'];
+            } else {
+                $pegRows = self::getAssignedPegawaiList(null, null, $pegId);
+                $peg = $pegRows[0] ?? null;
+                self::db()->query("
+                    INSERT INTO `kpi_submissions` (
+                        folder_id, pegawai_id, unit_penugasan, jabatan_penugasan,
+                        nilai_kpi, predikat, catatan_penilai,
+                        dinilai_oleh, dinilai_oleh_nama, dinilai_at, status, sumber
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'belum', 'web_admin')
+                ", [
+                    $folderId,
+                    $pegId,
+                    $peg['unit_penugasan'] ?? null,
+                    $peg['jabatan_penugasan'] ?? null,
+                    $nilai,
+                    $pred,
+                    $catatan ?: null,
+                    $actorUserId,
+                    $actorNama,
+                    $now,
+                ]);
+                $subId = (int)self::db()->lastInsertId();
+            }
+
+            if ($nilai !== null) {
+                self::addLog($folderId, $subId, $pegId, 'nilai', $nilai, "Penilaian KPI: {$nilai} ({$pred})" . ($catatan ? " — {$catatan}" : ''), $actorUserId, $actorNama);
+            }
+            $saved++;
+        }
+
+        return $saved;
+    }
+
+    // =========================================================================
+    // 7. BROADCAST LINK PENGUMPULAN KPI BERDASARKAN FILTER UNIT (WA + PUSH)
+    // =========================================================================
+
+    public static function broadcastLinkPengumpulan(
+        int $folderId,
+        ?string $unitFilter,
+        string $targetMode,
+        string $customPesan,
+        bool $sendWa,
+        bool $sendPush,
+        int $actorUserId,
+        string $actorNama
+    ): array {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
+        }
+
+        $rows = self::getFolderKpiRows($folderId, $unitFilter ?: null);
+        $targets = [];
+        foreach ($rows as $r) {
+            if ($targetMode === 'belum_dan_ditolak') {
+                if (!in_array($r['status'], ['belum', 'ditolak'], true)) {
+                    continue;
+                }
+            } elseif ($targetMode === 'belum') {
+                if ($r['status'] !== 'belum') {
+                    continue;
+                }
+            }
+            $targets[] = $r;
+        }
+
+        if (empty($targets)) {
+            throw new RuntimeException('Tidak ada pegawai target yang cocok dengan filter unit & status tersebut.');
+        }
+
+        $relLink  = "/kelola-kpi?tab=data&folder_id={$folderId}&submit=1";
+        $fullLink = self::buildPublicUrl($relLink);
+        $batasStr = !empty($folder['batas_tanggal']) ? self::formatTanggalIndo($folder['batas_tanggal'], true) : 'Secepatnya';
+        $unitLabel = trim((string)$unitFilter) !== '' ? trim((string)$unitFilter) : ($folder['unit'] ?: 'Semua Unit');
+
+        $pegawaiIds = array_map(static fn($t) => (int)$t['pegawai_id'], $targets);
+        $pushCount = 0;
+        if ($sendPush) {
+            try {
+                if (is_file(MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php')) {
+                    require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                    $pesanPush = trim($customPesan) !== ''
+                        ? trim($customPesan)
+                        : "Pengumpulan KPI untuk folder {$folder['nama_folder']} (Unit: {$unitLabel}) telah dibuka. Batas waktu: {$batasStr}. Klik tautan untuk mengunggah file PDF atau Link KPI Anda.";
+                    $pRes = PusatNotifikasiModel::sendPersonalNotification([], $pegawaiIds, [
+                        'judul'           => "📢 Pengumpulan KPI: {$folder['nama_folder']}",
+                        'pesan'           => $pesanPush,
+                        'link_url'        => $relLink,
+                        'link_label'      => 'Kumpulkan KPI Sekarang',
+                        'prioritas'       => 'warning',
+                        'target_platform' => 'both',
+                        'topic'           => 'kpi_broadcast_pengumpulan',
+                        'unit'            => $unitFilter ?: $folder['unit'],
+                        'created_by'      => $actorUserId,
+                        'created_by_name' => $actorNama,
+                    ]);
+                    $pushCount = (int)($pRes['sent_users'] ?? 0);
+                }
+            } catch (Throwable $e) {
+                error_log('KpiModel broadcast Push error: ' . $e->getMessage());
+            }
+        }
+
+        $waSent = 0;
+        $waSkipped = 0;
+        $waFailed = 0;
+        if ($sendWa) {
+            try {
+                require_once BASE_PATH . '/core/WaGateway.php';
+                $waActive = class_exists('WaGateway') && WaGateway::isEnabled();
+                if ($waActive) {
+                    foreach ($targets as $idx => $t) {
+                        $phone = trim((string)($t['no_wa'] ?? ''));
+                        if ($phone === '') {
+                            $waSkipped++;
+                            continue;
+                        }
+                        $body = trim($customPesan) !== ''
+                            ? str_replace(
+                                ['{nama}', '{unit}', '{folder}', '{batas}', '{link}'],
+                                [$t['nama'], $t['unit_penugasan'], $folder['nama_folder'], $batasStr, $fullLink],
+                                trim($customPesan)
+                            )
+                            : "*📢 PENGUMPULAN DATA KPI PEGAWAI*\n\n"
+                                . "Yth. *{$t['nama']}*\n"
+                                . "Unit    : {$t['unit_penugasan']}\n"
+                                . "Folder  : *{$folder['nama_folder']}*\n"
+                                . "Batas   : {$batasStr}\n\n"
+                                . "Silakan mengumpulkan *File PDF* atau *Link KPI* Anda langsung melalui akun personal pada tautan berikut:\n"
+                                . "{$fullLink}\n\n"
+                                . "_Terima kasih atas kerja samanya._";
+                        if (strpos($body, $fullLink) === false) {
+                            $body .= "\n\nLink Pengumpulan:\n{$fullLink}";
+                        }
+                        $res = WaGateway::send($phone, $body, ['module' => 'kelola-kpi']);
+                        if (!empty($res['success'])) {
+                            $waSent++;
+                        } else {
+                            $waFailed++;
+                        }
+                        if ($idx > 0 && $idx < count($targets) - 1) {
+                            usleep(250000); // jeda 0.25 detik agar aman dari rate-limit WA
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('KpiModel broadcast WA error: ' . $e->getMessage());
+            }
+        }
+
+        self::db()->query(
+            "UPDATE `kpi_folders` SET broadcast_count = broadcast_count + 1, last_broadcast_at = NOW() WHERE id = ?",
+            [$folderId]
+        );
+        self::addLog(
+            $folderId,
+            null,
+            null,
+            'broadcast',
+            null,
+            "Broadcast link pengumpulan Unit {$unitLabel} ({$targetMode}): " . count($targets) . " target (WA terkirim: {$waSent}, gagal: {$waFailed}, tanpa WA: {$waSkipped}; Push akun: {$pushCount})",
+            $actorUserId,
+            $actorNama
+        );
+
+        return [
+            'total_target' => count($targets),
+            'wa_sent'      => $waSent,
+            'wa_failed'    => $waFailed,
+            'wa_skipped'   => $waSkipped,
+            'push_users'   => $pushCount,
+            'link'         => $fullLink,
+        ];
+    }
+
+    // =========================================================================
+    // 8. DASHBOARD SUMMARY & TREND GRAFIK
+    // =========================================================================
+
+    public static function getDashboardData(?int $selectedFolderId, ?string $unitFilter = null, ?int $onlyPegawaiId = null): array
+    {
+        self::init();
+        $folders = self::getFolderList(null, $onlyPegawaiId);
+        $activeFolder = null;
+        if ($selectedFolderId && $selectedFolderId > 0) {
+            foreach ($folders as $f) {
+                if ((int)$f['id'] === $selectedFolderId) {
+                    $activeFolder = $f;
+                    break;
+                }
+            }
+        }
+        if (!$activeFolder && !empty($folders)) {
+            $activeFolder = $folders[0];
+        }
+
+        $rows = $activeFolder
+            ? self::getFolderKpiRows((int)$activeFolder['id'], $unitFilter ?: null, null, null, $onlyPegawaiId)
+            : [];
+
+        $stats = [
+            'total_pegawai' => count($rows),
+            'sudah_kumpul'  => 0,
+            'belum_kumpul'  => 0,
+            'menunggu'      => 0,
+            'disetujui'     => 0,
+            'ditolak'       => 0,
+            'dinilai'       => 0,
+            'avg_nilai'     => 0.0,
+            'pct_kumpul'    => 0.0,
+            'predikat'      => ['Sangat Baik' => 0, 'Baik' => 0, 'Cukup' => 0, 'Kurang' => 0],
+        ];
+
+        $byUnit = [];
+        $sumNilai = 0.0;
+        foreach ($rows as $r) {
+            $st = $r['status'];
+            if ($st === 'belum') {
+                $stats['belum_kumpul']++;
+            } else {
+                $stats['sudah_kumpul']++;
+                if (isset($stats[$st])) $stats[$st]++;
+            }
+            if ($r['nilai_kpi'] !== null) {
+                $stats['dinilai']++;
+                $sumNilai += (float)$r['nilai_kpi'];
+                $pr = $r['predikat'] ?: self::computePredikat((float)$r['nilai_kpi']);
+                if ($pr && isset($stats['predikat'][$pr])) {
+                    $stats['predikat'][$pr]++;
+                }
+            }
+
+            $uKey = $r['unit_penugasan'] ?: 'Lainnya';
+            if (!isset($byUnit[$uKey])) {
+                $byUnit[$uKey] = ['unit' => $uKey, 'total' => 0, 'kumpul' => 0, 'disetujui' => 0, 'menunggu' => 0, 'ditolak' => 0, 'sum_nilai' => 0.0, 'cnt_nilai' => 0];
+            }
+            $byUnit[$uKey]['total']++;
+            if ($st !== 'belum') $byUnit[$uKey]['kumpul']++;
+            if ($st === 'disetujui') $byUnit[$uKey]['disetujui']++;
+            if ($st === 'menunggu') $byUnit[$uKey]['menunggu']++;
+            if ($st === 'ditolak') $byUnit[$uKey]['ditolak']++;
+            if ($r['nilai_kpi'] !== null) {
+                $byUnit[$uKey]['sum_nilai'] += (float)$r['nilai_kpi'];
+                $byUnit[$uKey]['cnt_nilai']++;
+            }
+        }
+
+        if ($stats['total_pegawai'] > 0) {
+            $stats['pct_kumpul'] = round(($stats['sudah_kumpul'] / $stats['total_pegawai']) * 100, 1);
+        }
+        if ($stats['dinilai'] > 0) {
+            $stats['avg_nilai'] = round($sumNilai / $stats['dinilai'], 2);
+        }
+
+        $unitSummary = [];
+        foreach ($byUnit as $u) {
+            $u['pct_kumpul'] = $u['total'] > 0 ? round(($u['kumpul'] / $u['total']) * 100, 1) : 0;
+            $u['avg_nilai']  = $u['cnt_nilai'] > 0 ? round($u['sum_nilai'] / $u['cnt_nilai'], 2) : null;
+            $unitSummary[] = $u;
+        }
+
+        // Trend perkembangan rata-rata nilai KPI lintas folder (kronologis)
+        $trend = [];
+        $chronFolders = array_reverse($folders);
+        foreach (array_slice($chronFolders, -8) as $cf) {
+            if ($onlyPegawaiId !== null && $onlyPegawaiId > 0) {
+                $mySub = self::db()->find("SELECT nilai_kpi, status FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1", [(int)$cf['id'], $onlyPegawaiId]);
+                $trend[] = [
+                    'folder_id'   => (int)$cf['id'],
+                    'label'       => $cf['nama_folder'],
+                    'avg_nilai'   => ($mySub && $mySub['nilai_kpi'] !== null) ? round((float)$mySub['nilai_kpi'], 2) : 0.0,
+                    'has_nilai'   => ($mySub && $mySub['nilai_kpi'] !== null),
+                    'cnt_kumpul'  => ($mySub && $mySub['status'] !== 'belum') ? 1 : 0,
+                ];
+            } else {
+                $trend[] = [
+                    'folder_id'   => (int)$cf['id'],
+                    'label'       => $cf['nama_folder'],
+                    'avg_nilai'   => $cf['avg_nilai'] !== null ? round((float)$cf['avg_nilai'], 2) : 0.0,
+                    'has_nilai'   => $cf['avg_nilai'] !== null,
+                    'cnt_kumpul'  => (int)($cf['total_submitted'] ?? 0),
+                ];
+            }
+        }
+
+        return [
+            'active_folder' => $activeFolder,
+            'stats'         => $stats,
+            'by_unit'       => $unitSummary,
+            'trend'         => $trend,
+        ];
+    }
+
+    private static function addLog(int $folderId, ?int $subId, ?int $pegawaiId, string $aksi, ?float $nilaiKpi, string $ket, ?int $actorId, string $actorNama): void
+    {
+        try {
+            self::db()->query("
+                INSERT INTO `kpi_logs` (`folder_id`, `submission_id`, `pegawai_id`, `aksi`, `nilai_kpi`, `keterangan`, `actor_id`, `actor_nama`)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ", [$folderId, $subId, $pegawaiId, $aksi, $nilaiKpi, $ket, $actorId, $actorNama]);
+        } catch (Throwable $e) {}
+    }
+
+    public static function buildPublicUrl(string $relPath): string
+    {
+        $clean = ltrim($relPath, '/');
+        if (function_exists('url')) {
+            $u = url($clean);
+            if (preg_match('#^https?://#i', $u)) {
+                return $u;
+            }
+        }
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'eportal.binainsanpalu.sch.id';
+        return $scheme . '://' . $host . '/' . $clean;
+    }
+}

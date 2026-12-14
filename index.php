@@ -240,6 +240,7 @@ spl_autoload_register(static function (string $class): void {
         'QuranPegawaiModel'         => '/modules/kelola-quran-pegawai/models/QuranPegawaiModel.php',
         'CutiController'            => '/modules/kelola-cuti/controllers/CutiController.php',
         'KpiController'             => '/modules/kelola-kpi/controllers/KpiController.php',
+        'KpiModel'                  => '/modules/kelola-kpi/models/KpiModel.php',
         'IbadahGuruController'      => '/modules/kelola-ibadah-guru/controllers/IbadahGuruController.php',
         'SpmbController'            => '/modules/kelola-spmb/controllers/SpmbController.php',
         'PelanggaranSiswaController'=> '/modules/kelola-pelanggaran-siswa/controllers/PelanggaranSiswaController.php',
@@ -835,7 +836,17 @@ $router->post('/kelola-cuti/hierarki/delete', [CutiController::class, 'deleteHie
 $router->post('/kelola-cuti/hierarki/reset', [CutiController::class, 'resetHierarki'], [Middleware::permissionRequired('cuti.master.update')]);
 $router->get('/kelola-cuti/cetak/{id}', [CutiController::class, 'cetakSurat'], [Middleware::permissionRequired('cuti.pengajuan.view')]);
 $router->get('/kelola-cuti/export', [CutiController::class, 'exportCsv'], [Middleware::permissionRequired('cuti.export')]);
-$router->get('/kelola-kpi', [KpiController::class, 'index'], [Middleware::permissionRequired('kpi.view')]);
+// -- Modul Data KPI Pegawai (Folder, Dashboard, Data KPI, Penilaian, Broadcast WA/Push, Approval & Akun Personal) --
+$router->get('/kelola-kpi', [KpiController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/folder/store', [KpiController::class, 'storeFolder'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/folder/toggle', [KpiController::class, 'toggleFolder'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/folder/delete', [KpiController::class, 'deleteFolder'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/submit', [KpiController::class, 'submitKpi'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/approve', [KpiController::class, 'approveSubmission'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/penilaian/save', [KpiController::class, 'savePenilaian'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/broadcast', [KpiController::class, 'broadcastLink'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-kpi/api/history/{id}', [KpiController::class, 'apiHistory'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-kpi/export', [KpiController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-ibadah-guru', [IbadahGuruController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/store', [IbadahGuruController::class, 'store'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/delete/{id}', [IbadahGuruController::class, 'delete'], [Middleware::permissionRequired('ibadah_guru.delete')]);
