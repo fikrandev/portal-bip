@@ -54,7 +54,7 @@ class KpiController
         $personalPid = $access['personal_pid'];
 
         $tab = trim((string)($_GET['tab'] ?? 'dashboard'));
-        $allowedTabs = $isPersonal ? ['dashboard', 'data'] : ['dashboard', 'data', 'penilaian', 'folder'];
+        $allowedTabs = $isPersonal ? ['dashboard', 'data', 'riwayat'] : ['dashboard', 'data', 'penilaian', 'riwayat', 'folder'];
         if (!in_array($tab, $allowedTabs, true)) {
             $tab = 'dashboard';
         }
@@ -62,7 +62,7 @@ class KpiController
             $tab = 'data';
         }
         if ($tab === 'folder' && !$access['can_manage_folder']) {
-            $tab = 'dashboard';
+            $tab = 'riwayat';
         }
 
         $units   = KpiModel::getUnitsList();
@@ -109,6 +109,10 @@ class KpiController
             'unit'             => $isPersonal ? '' : trim((string)($_GET['unit'] ?? '')),
             'status'           => trim((string)($_GET['status'] ?? '')),
             'search'           => trim((string)($_GET['search'] ?? '')),
+            'jenjang'          => $isPersonal ? '' : trim((string)($_GET['jenjang'] ?? '')),
+            'tahun'            => !empty($_GET['tahun']) ? (int)$_GET['tahun'] : 0,
+            'predikat'         => trim((string)($_GET['predikat'] ?? '')),
+            'terbaik'          => !empty($_GET['terbaik']),
             'auto_open_submit' => !empty($_GET['submit']),
         ];
 
@@ -118,7 +122,7 @@ class KpiController
             $isPersonal ? $personalPid : null
         );
 
-        $kpiRows = (!$isDataFolderListMode && $selectedFolderId > 0)
+        $kpiRows = (!$isDataFolderListMode && $selectedFolderId > 0 && in_array($tab, ['data', 'penilaian'], true))
             ? KpiModel::getFolderKpiRows(
                 $selectedFolderId,
                 $filters['unit'] ?: null,
@@ -127,6 +131,18 @@ class KpiController
                 $isPersonal ? $personalPid : null
             )
             : [];
+
+        $riwayatData = ($tab === 'riwayat')
+            ? KpiModel::getAllPegawaiRiwayatKpi(
+                $filters['jenjang'] ?: null,
+                $filters['unit'] ?: null,
+                $filters['tahun'] > 0 ? $filters['tahun'] : null,
+                $filters['predikat'] ?: null,
+                $filters['terbaik'],
+                $filters['search'] ?: null,
+                $isPersonal ? $personalPid : null
+            )
+            : ['years' => [], 'jenjang_list' => KpiModel::getJenjangOptions(), 'rows' => [], 'summary' => ['total_pegawai' => 0, 'sudah_ada_nilai' => 0, 'avg_all' => null, 'total_awards' => 0]];
 
         $personalHistory = ($isPersonal && $personalPid > 0)
             ? KpiModel::getPegawaiKpiHistory($personalPid)
@@ -149,6 +165,7 @@ class KpiController
             ['label' => match ($tab) {
                 'data'      => 'Data KPI',
                 'penilaian' => 'Data Penilaian KPI',
+                'riwayat'   => 'Riwayat KPI',
                 'folder'    => 'Folder KPI',
                 default     => 'Dashboard',
             }],
@@ -512,6 +529,98 @@ class KpiController
         } catch (Throwable $e) {
             Response::redirect($redirect, 'Gagal menyimpan penilaian KPI: ' . $e->getMessage(), 'error');
         }
+    }
+
+    public static function savePenghargaan(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if ($access['is_personal'] || (!$access['can_approve'] && !$access['can_nilai'] && !$access['can_manage_folder'])) {
+            Response::forbidden('Anda tidak memiliki izin menetapkan status terbaik / penghargaan KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $folderId   = (int)($_POST['folder_id'] ?? 0);
+        $pegawaiId  = (int)($_POST['pegawai_id'] ?? 0);
+        $unit       = trim((string)($_POST['unit'] ?? ''));
+        $returnTab  = trim((string)($_POST['return_tab'] ?? 'data'));
+        $clearAward = !empty($_POST['clear_award']);
+        $penghargaan = $clearAward ? '' : trim((string)($_POST['penghargaan'] ?? ''));
+        $keterangan  = $clearAward ? '' : trim((string)($_POST['keterangan_penghargaan'] ?? ''));
+
+        $redirect = url('kelola-kpi?tab=' . urlencode($returnTab) . ($folderId > 0 ? '&folder_id=' . $folderId : '') . ($unit !== '' ? '&unit=' . urlencode($unit) : ''));
+
+        try {
+            $res = KpiModel::savePenghargaan(
+                $folderId,
+                $pegawaiId,
+                $penghargaan,
+                $keterangan,
+                (int)(Auth::id() ?? 1),
+                Auth::name() ?: 'Admin'
+            );
+            $msg = !empty($res['penghargaan'])
+                ? ('Status terbaik "' . $res['penghargaan'] . '" berhasil disimpan & tercatat di Riwayat KPI.')
+                : 'Status terbaik / penghargaan KPI berhasil dihapus.';
+            Response::redirect($redirect, $msg, 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan status terbaik KPI: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function cetakRiwayat(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view']) {
+            Response::forbidden('Anda tidak memiliki izin mencetak Riwayat KPI.');
+            return;
+        }
+
+        $isPersonal  = $access['is_personal'];
+        $personalPid = (int)$access['personal_pid'];
+        $pegawaiId   = $isPersonal ? $personalPid : (int)($_GET['pegawai_id'] ?? 0);
+
+        if ($pegawaiId > 0) {
+            $singleHistory = KpiModel::getPegawaiKpiHistory($pegawaiId);
+            if (empty($singleHistory['pegawai'])) {
+                Response::redirect(url('kelola-kpi?tab=riwayat'), 'Data pegawai tidak ditemukan.', 'error');
+                return;
+            }
+            $printMode = 'single';
+            $printedAt = (new DateTimeImmutable('now', KpiModel::getWitaTimezone()))->format('d M Y H:i') . ' WITA';
+            include MODULES_PATH . '/kelola-kpi/views/cetak_riwayat.php';
+            return;
+        }
+
+        $jenjang  = $isPersonal ? '' : trim((string)($_GET['jenjang'] ?? ''));
+        $unit     = $isPersonal ? '' : trim((string)($_GET['unit'] ?? ''));
+        $tahun    = !empty($_GET['tahun']) ? (int)$_GET['tahun'] : 0;
+        $predikat = trim((string)($_GET['predikat'] ?? ''));
+        $terbaik  = !empty($_GET['terbaik']);
+        $search   = trim((string)($_GET['search'] ?? ''));
+
+        $riwayatData = KpiModel::getAllPegawaiRiwayatKpi(
+            $jenjang ?: null,
+            $unit ?: null,
+            $tahun > 0 ? $tahun : null,
+            $predikat ?: null,
+            $terbaik,
+            $search ?: null,
+            null
+        );
+        $printMode = 'rekap';
+        $printFilters = [
+            'jenjang'  => $jenjang,
+            'unit'     => $unit,
+            'tahun'    => $tahun,
+            'predikat' => $predikat,
+            'terbaik'  => $terbaik,
+            'search'   => $search,
+        ];
+        $printedAt = (new DateTimeImmutable('now', KpiModel::getWitaTimezone()))->format('d M Y H:i') . ' WITA';
+        include MODULES_PATH . '/kelola-kpi/views/cetak_riwayat.php';
     }
 
     public static function broadcastLink(): void

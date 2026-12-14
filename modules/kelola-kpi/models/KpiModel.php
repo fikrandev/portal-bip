@@ -31,7 +31,7 @@ class KpiModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v3')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v4')) {
             $needsSchema = false;
         }
 
@@ -72,6 +72,8 @@ class KpiModel
                     `catatan_pegawai` TEXT DEFAULT NULL,
                     `nilai_kpi` DECIMAL(6,2) DEFAULT NULL,
                     `predikat` VARCHAR(40) DEFAULT NULL,
+                    `penghargaan` VARCHAR(150) DEFAULT NULL,
+                    `keterangan_penghargaan` TEXT DEFAULT NULL,
                     `catatan_penilai` TEXT DEFAULT NULL,
                     `dinilai_oleh` BIGINT(20) UNSIGNED DEFAULT NULL,
                     `dinilai_oleh_nama` VARCHAR(150) DEFAULT NULL,
@@ -139,8 +141,22 @@ class KpiModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
+            // Migrasi idempoten kolom Penghargaan / Terbaik pada kpi_submissions
+            try {
+                $colPenghargaan = $pdo->query("SHOW COLUMNS FROM `kpi_submissions` LIKE 'penghargaan'")->fetch();
+                if (!$colPenghargaan) {
+                    $pdo->exec("ALTER TABLE `kpi_submissions` ADD COLUMN `penghargaan` VARCHAR(150) DEFAULT NULL AFTER `predikat`");
+                }
+                $colKetPenghargaan = $pdo->query("SHOW COLUMNS FROM `kpi_submissions` LIKE 'keterangan_penghargaan'")->fetch();
+                if (!$colKetPenghargaan) {
+                    $pdo->exec("ALTER TABLE `kpi_submissions` ADD COLUMN `keterangan_penghargaan` TEXT DEFAULT NULL AFTER `penghargaan`");
+                }
+            } catch (Throwable $e) {
+                error_log('KpiModel award columns migration note: ' . $e->getMessage());
+            }
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_kpi', 'v3');
+                SecurityHelper::markSchemaStamp('kelola_kpi', 'v4');
             }
         }
 
@@ -1158,9 +1174,11 @@ class KpiModel
                 'file_pdf_nama'     => $sub['file_pdf_nama'] ?? null,
                 'file_link'         => $sub['file_link'] ?? null,
                 'catatan_pegawai'   => $sub['catatan_pegawai'] ?? null,
-                'nilai_kpi'         => $nilaiCurr,
-                'predikat'          => $sub ? ($sub['predikat'] ?: self::computePredikat($nilaiCurr)) : null,
-                'catatan_penilai'   => $sub['catatan_penilai'] ?? null,
+                'nilai_kpi'              => $nilaiCurr,
+                'predikat'               => $sub ? ($sub['predikat'] ?: self::computePredikat($nilaiCurr)) : null,
+                'penghargaan'            => $sub['penghargaan'] ?? null,
+                'keterangan_penghargaan' => $sub['keterangan_penghargaan'] ?? null,
+                'catatan_penilai'        => $sub['catatan_penilai'] ?? null,
                 'dinilai_oleh_nama' => $sub['dinilai_oleh_nama'] ?? null,
                 'dinilai_at'        => $sub['dinilai_at'] ?? null,
                 'status'            => $status,
@@ -1200,9 +1218,15 @@ class KpiModel
 
         $prev = null;
         $scores = [];
+        $totalPenghargaan = 0;
         foreach ($timeline as &$t) {
             $t['nilai_num'] = ($t['nilai_kpi'] !== null) ? (float)$t['nilai_kpi'] : null;
             $t['predikat'] = $t['predikat'] ?: self::computePredikat($t['nilai_num']);
+            $t['penghargaan'] = isset($t['penghargaan']) && trim((string)$t['penghargaan']) !== '' ? trim((string)$t['penghargaan']) : null;
+            $t['keterangan_penghargaan'] = isset($t['keterangan_penghargaan']) && trim((string)$t['keterangan_penghargaan']) !== '' ? trim((string)$t['keterangan_penghargaan']) : null;
+            if ($t['penghargaan'] !== null) {
+                $totalPenghargaan++;
+            }
             $t['delta'] = ($t['nilai_num'] !== null && $prev !== null) ? round($t['nilai_num'] - $prev, 2) : null;
             if ($t['nilai_num'] !== null) {
                 $prev = $t['nilai_num'];
@@ -1241,9 +1265,10 @@ class KpiModel
             'stats'    => [
                 'total_periode' => count($timeline),
                 'avg_nilai'     => $avg,
-                'best_nilai'    => $best,
-                'latest_nilai'  => $latest,
-                'growth'        => $growth,
+                'best_nilai'         => $best,
+                'latest_nilai'       => $latest,
+                'growth'             => $growth,
+                'total_penghargaan'  => $totalPenghargaan,
             ],
         ];
     }
@@ -2524,5 +2549,291 @@ class KpiModel
             [$folderId]
         );
         return $stmt ? $stmt->rowCount() : 0;
+    }
+
+    // =========================================================================
+    // 8. UPDATE STATUS TERBAIK / PENGHARGAAN & RIWAYAT KPI LINTAS TAHUN
+    // =========================================================================
+
+    public static function getJenjangOptions(): array
+    {
+        return ['TK / PAUD', 'SD', 'SMP', 'SMA', 'Yayasan / Support System'];
+    }
+
+    public static function matchesJenjang(string $unitText, string $jenjang): bool
+    {
+        $j = trim($jenjang);
+        if ($j === '') {
+            return true;
+        }
+        $u = strtolower(trim($unitText));
+        if ($u === '') {
+            return false;
+        }
+
+        return match ($j) {
+            'TK / PAUD'                => preg_match('/\b(tk|paud|ra|kb|pg)\b/i', $u) === 1,
+            'SD'                       => preg_match('/\b(sd|sdit|mi)\b/i', $u) === 1,
+            'SMP'                      => preg_match('/\b(smp|smpit|mts)\b/i', $u) === 1,
+            'SMA'                      => preg_match('/\b(sma|smait|smk|ma)\b/i', $u) === 1,
+            'Yayasan / Support System' => preg_match('/yayasan|support|admin|umum|katering|dapur|media|it|keuangan|sarpras|keamanan|kebersihan|asrama|tpq/i', $u) === 1,
+            default                    => stripos($u, $j) !== false,
+        };
+    }
+
+    /**
+     * Simpan atau hapus predikat Terbaik / Penghargaan + Keterangan pada submission folder pegawai.
+     */
+    public static function savePenghargaan(
+        int $folderId,
+        int $pegawaiId,
+        ?string $penghargaan,
+        ?string $keterangan,
+        int $actorUserId = 1,
+        string $actorNama = 'Admin'
+    ): array {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            throw new InvalidArgumentException('Folder KPI tidak ditemukan.');
+        }
+
+        $awardClean = mb_substr(trim((string)$penghargaan), 0, 150);
+        $ketClean   = trim((string)$keterangan);
+        if ($awardClean === '') {
+            $ketClean = '';
+        }
+
+        $existing = self::db()->find(
+            "SELECT id FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+            [$folderId, $pegawaiId]
+        );
+
+        if ($existing) {
+            $subId = (int)$existing['id'];
+            self::db()->query("
+                UPDATE `kpi_submissions`
+                SET penghargaan = ?, keterangan_penghargaan = ?, updated_at = NOW()
+                WHERE id = ?
+            ", [
+                $awardClean !== '' ? $awardClean : null,
+                $ketClean !== '' ? $ketClean : null,
+                $subId,
+            ]);
+        } else {
+            if ($awardClean === '') {
+                return ['id' => 0, 'penghargaan' => null];
+            }
+            $pegRows = self::getAssignedPegawaiList(null, null, $pegawaiId);
+            $peg = $pegRows[0] ?? null;
+            if (!$peg) {
+                throw new InvalidArgumentException('Pegawai tidak ditemukan atau belum memiliki penugasan aktif.');
+            }
+            self::db()->query("
+                INSERT INTO `kpi_submissions` (
+                    folder_id, pegawai_id, unit_penugasan, jabatan_penugasan,
+                    penghargaan, keterangan_penghargaan, status, sumber
+                ) VALUES (?, ?, ?, ?, ?, ?, 'belum', 'web_admin')
+            ", [
+                $folderId,
+                $pegawaiId,
+                $peg['unit_penugasan'] ?? null,
+                $peg['jabatan_penugasan'] ?? null,
+                $awardClean,
+                $ketClean !== '' ? $ketClean : null,
+            ]);
+            $subId = (int)self::db()->lastInsertId();
+        }
+
+        $logMsg = $awardClean !== ''
+            ? "Penetapan status terbaik: {$awardClean}" . ($ketClean !== '' ? " — {$ketClean}" : '')
+            : 'Penghapusan status terbaik / penghargaan KPI.';
+        self::addLog($folderId, $subId ?: null, $pegawaiId, 'penghargaan', null, $logMsg, $actorUserId, $actorNama);
+
+        return [
+            'id'                     => $subId,
+            'penghargaan'            => $awardClean !== '' ? $awardClean : null,
+            'keterangan_penghargaan' => $ketClean !== '' ? $ketClean : null,
+        ];
+    }
+
+    /**
+     * Rekap Riwayat KPI seluruh pegawai dari tahun ke tahun dengan filter Jenjang, Unit, Tahun, Predikat & Terbaik.
+     */
+    public static function getAllPegawaiRiwayatKpi(
+        ?string $jenjangFilter = null,
+        ?string $unitFilter = null,
+        ?int $tahunFilter = null,
+        ?string $predikatFilter = null,
+        bool $onlyTerbaik = false,
+        ?string $search = null,
+        ?int $onlyPegawaiId = null
+    ): array {
+        self::init();
+
+        $pegList = self::getAssignedPegawaiList($unitFilter ?: null, null, $onlyPegawaiId);
+
+        $yearsRows = self::db()->findAll("SELECT DISTINCT tahun FROM `kpi_folders` ORDER BY tahun DESC");
+        $years = array_values(array_filter(array_map(static fn($r) => (int)($r['tahun'] ?? 0), $yearsRows)));
+
+        $whereSub = [];
+        $paramsSub = [];
+        if ($onlyPegawaiId !== null && $onlyPegawaiId > 0) {
+            $whereSub[] = "s.pegawai_id = ?";
+            $paramsSub[] = $onlyPegawaiId;
+        }
+        if ($tahunFilter !== null && $tahunFilter > 0) {
+            $whereSub[] = "f.tahun = ?";
+            $paramsSub[] = $tahunFilter;
+        }
+        $whereSql = !empty($whereSub) ? ('WHERE ' . implode(' AND ', $whereSub)) : '';
+
+        $subRows = self::db()->findAll("
+            SELECT s.id, s.folder_id, s.pegawai_id, s.nilai_kpi, s.predikat,
+                   s.penghargaan, s.keterangan_penghargaan, s.status,
+                   s.catatan_penilai, s.submitted_at, s.approved_at,
+                   f.nama_folder, f.semester, f.tahun, f.unit AS folder_unit
+            FROM `kpi_submissions` s
+            INNER JOIN `kpi_folders` f ON f.id = s.folder_id
+            {$whereSql}
+            ORDER BY f.tahun ASC, FIELD(f.semester, 'Ganjil', 'Genap', 'Tahunan') ASC, f.id ASC
+        ", $paramsSub);
+
+        $subByPeg = [];
+        foreach ($subRows as $sr) {
+            $pid = (int)$sr['pegawai_id'];
+            $subByPeg[$pid][] = $sr;
+        }
+
+        $jenjangClean  = trim((string)$jenjangFilter);
+        $predikatClean = trim((string)$predikatFilter);
+        $searchClean   = mb_strtolower(trim((string)$search), 'UTF-8');
+
+        $rows = [];
+        $sumAllAvg = 0.0;
+        $cntScoredPeg = 0;
+        $totalAwardsAll = 0;
+
+        foreach ($pegList as $p) {
+            $pid = (int)$p['id'];
+            $unitText = (string)($p['unit_penugasan'] ?? '');
+            if ($jenjangClean !== '' && !self::matchesJenjang($unitText, $jenjangClean)) {
+                continue;
+            }
+
+            $rawHist = $subByPeg[$pid] ?? [];
+            $history = [];
+            $scores = [];
+            $awards = [];
+            $prevScore = null;
+
+            foreach ($rawHist as $h) {
+                $nilaiNum = ($h['nilai_kpi'] !== null) ? round((float)$h['nilai_kpi'], 2) : null;
+                $pred = $h['predikat'] ?: self::computePredikat($nilaiNum);
+                $delta = ($nilaiNum !== null && $prevScore !== null) ? round($nilaiNum - $prevScore, 2) : null;
+                if ($nilaiNum !== null) {
+                    $prevScore = $nilaiNum;
+                    $scores[] = $nilaiNum;
+                }
+
+                $awardTitle = isset($h['penghargaan']) && trim((string)$h['penghargaan']) !== '' ? trim((string)$h['penghargaan']) : null;
+                $awardKet   = isset($h['keterangan_penghargaan']) && trim((string)$h['keterangan_penghargaan']) !== '' ? trim((string)$h['keterangan_penghargaan']) : null;
+
+                if ($awardTitle !== null) {
+                    $awards[] = [
+                        'penghargaan' => $awardTitle,
+                        'keterangan'  => $awardKet,
+                        'nama_folder' => (string)$h['nama_folder'],
+                        'tahun'       => (int)$h['tahun'],
+                        'semester'    => (string)$h['semester'],
+                    ];
+                }
+
+                $history[] = [
+                    'folder_id'              => (int)$h['folder_id'],
+                    'nama_folder'            => (string)$h['nama_folder'],
+                    'semester'               => (string)$h['semester'],
+                    'tahun'                  => (int)$h['tahun'],
+                    'nilai_num'              => $nilaiNum,
+                    'predikat'               => $pred,
+                    'delta'                  => $delta,
+                    'penghargaan'            => $awardTitle,
+                    'keterangan_penghargaan' => $awardKet,
+                    'status'                 => (string)($h['status'] ?? 'belum'),
+                    'catatan_penilai'        => $h['catatan_penilai'] ?? null,
+                ];
+            }
+
+            $avgNilai    = !empty($scores) ? round(array_sum($scores) / count($scores), 2) : null;
+            $avgPredikat = self::computePredikat($avgNilai);
+            $latestScore = !empty($scores) ? end($scores) : null;
+            $latestPred  = self::computePredikat($latestScore);
+            $bestNilai   = !empty($scores) ? max($scores) : null;
+            $growth      = count($scores) >= 2 ? round(end($scores) - $scores[0], 2) : null;
+
+            if ($predikatClean !== '') {
+                $matchPred = (strcasecmp((string)$latestPred, $predikatClean) === 0 || strcasecmp((string)$avgPredikat, $predikatClean) === 0);
+                if (!$matchPred) {
+                    continue;
+                }
+            }
+
+            if ($onlyTerbaik && empty($awards)) {
+                continue;
+            }
+
+            if ($searchClean !== '') {
+                $haystackParts = [
+                    (string)$p['nama_tampil'],
+                    (string)($p['niy'] ?? ''),
+                    $unitText,
+                    (string)($p['jabatan_penugasan'] ?? ''),
+                ];
+                foreach ($awards as $aw) {
+                    $haystackParts[] = $aw['penghargaan'];
+                    $haystackParts[] = (string)($aw['keterangan'] ?? '');
+                }
+                $haystack = mb_strtolower(implode(' ', $haystackParts), 'UTF-8');
+                if (mb_strpos($haystack, $searchClean, 0, 'UTF-8') === false) {
+                    continue;
+                }
+            }
+
+            if ($avgNilai !== null) {
+                $sumAllAvg += $avgNilai;
+                $cntScoredPeg++;
+            }
+            $totalAwardsAll += count($awards);
+
+            $rows[] = [
+                'pegawai_id'        => $pid,
+                'nama'              => (string)$p['nama_tampil'],
+                'niy'               => (string)($p['niy'] ?? '-'),
+                'unit_penugasan'    => $unitText,
+                'jabatan_penugasan' => (string)($p['jabatan_penugasan'] ?? '-'),
+                'history'           => $history,
+                'total_periode'     => count($history),
+                'avg_nilai'         => $avgNilai,
+                'avg_predikat'      => $avgPredikat,
+                'latest_nilai'      => $latestScore,
+                'latest_predikat'   => $latestPred,
+                'best_nilai'        => $bestNilai,
+                'growth'            => $growth,
+                'awards'            => $awards,
+                'total_awards'      => count($awards),
+            ];
+        }
+
+        return [
+            'years'        => $years,
+            'jenjang_list' => self::getJenjangOptions(),
+            'rows'         => $rows,
+            'summary'      => [
+                'total_pegawai'   => count($rows),
+                'sudah_ada_nilai' => $cntScoredPeg,
+                'avg_all'         => $cntScoredPeg > 0 ? round($sumAllAvg / $cntScoredPeg, 2) : null,
+                'total_awards'    => $totalAwardsAll,
+            ],
+        ];
     }
 }

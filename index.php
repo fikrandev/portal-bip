@@ -850,8 +850,10 @@ $router->post('/kelola-kpi/submit', [KpiController::class, 'submitKpi'], [[Middl
 $router->post('/kelola-kpi/submission/reset', [KpiController::class, 'resetSubmission'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/approve', [KpiController::class, 'approveSubmission'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/penilaian/save', [KpiController::class, 'savePenilaian'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/penghargaan/save', [KpiController::class, 'savePenghargaan'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/broadcast', [KpiController::class, 'broadcastLink'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/api/history/{id}', [KpiController::class, 'apiHistory'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-kpi/riwayat/cetak', [KpiController::class, 'cetakRiwayat'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/export', [KpiController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/pdf/{id}', [KpiController::class, 'viewPdf'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/spinner/{id}', [KpiController::class, 'spinnerPage'], [[Middleware::class, 'authRequired']]);
