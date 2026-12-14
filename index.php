@@ -854,6 +854,10 @@ $router->post('/kelola-kpi/broadcast', [KpiController::class, 'broadcastLink'], 
 $router->get('/kelola-kpi/api/history/{id}', [KpiController::class, 'apiHistory'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/export', [KpiController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-kpi/pdf/{id}', [KpiController::class, 'viewPdf'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-kpi/spinner/{id}', [KpiController::class, 'spinnerPage'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/spinner/{id}/pick', [KpiController::class, 'spinnerMarkPicked'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/spinner/{id}/reset', [KpiController::class, 'spinnerReset'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/spinner/{id}/duration', [KpiController::class, 'spinnerSaveDuration'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-ibadah-guru', [IbadahGuruController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/store', [IbadahGuruController::class, 'store'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/delete/{id}', [IbadahGuruController::class, 'delete'], [Middleware::permissionRequired('ibadah_guru.delete')]);

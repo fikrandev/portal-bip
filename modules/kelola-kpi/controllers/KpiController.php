@@ -839,4 +839,128 @@ class KpiController
             exit;
         }
     }
+
+    /**
+     * Baca payload JSON atau POST form secara seragam untuk endpoint AJAX spinner.
+     */
+    private static function readSpinnerPayload(): array
+    {
+        if (!empty($_POST)) {
+            return $_POST;
+        }
+        $raw = @file_get_contents('php://input');
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
+        }
+        return [];
+    }
+
+    /**
+     * Validasi akses dan CSRF non-regeneratif untuk endpoint JSON Spinner Tampilan.
+     */
+    private static function guardSpinnerAjax(): array
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view'] || $access['is_personal']) {
+            Response::json(['ok' => false, 'message' => 'Anda tidak memiliki izin mengakses Spinner Tampilan KPI.'], 403);
+        }
+        if (!CSRF::validate(false)) {
+            Response::json(['ok' => false, 'message' => 'Token keamanan tidak valid. Muat ulang halaman spinner.'], 403);
+        }
+        return $access;
+    }
+
+    /**
+     * Halaman Standalone Fullscreen Spinner Tampilan & Presentasi Canva + Timer (/kelola-kpi/spinner/{id})
+     */
+    public static function spinnerPage($id): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_view'] || $access['is_personal']) {
+            Response::forbidden('Anda tidak memiliki izin mengakses Spinner Tampilan KPI.');
+            return;
+        }
+
+        $folderId = (int)$id;
+        $folder = KpiModel::getFolderById($folderId);
+        if (!$folder) {
+            Response::redirect(url('kelola-kpi?tab=data'), 'Folder KPI tidak ditemukan.', 'error');
+            return;
+        }
+
+        $participants = KpiModel::getSpinnerParticipants($folderId);
+        $unitsMap = [];
+        foreach ($participants as $p) {
+            $u = trim((string)($p['unit'] ?? ''));
+            if ($u !== '' && $u !== '-') {
+                $unitsMap[$u] = $u;
+            }
+        }
+        $unitsList = array_values($unitsMap);
+        sort($unitsList);
+
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+            header('Pragma: no-cache');
+        }
+
+        include MODULES_PATH . '/kelola-kpi/views/spinner.php';
+    }
+
+    /**
+     * AJAX: Catat peserta yang terpilih pada roda putar agar tidak terulang (kecuali di-reset).
+     */
+    public static function spinnerMarkPicked($id): void
+    {
+        self::guardSpinnerAjax();
+        $folderId = (int)$id;
+        $payload = self::readSpinnerPayload();
+        $pegawaiId = (int)($payload['pegawai_id'] ?? 0);
+        if ($folderId <= 0 || $pegawaiId <= 0) {
+            Response::json(['ok' => false, 'message' => 'Folder atau pegawai tidak valid.'], 422);
+        }
+
+        $turn = KpiModel::markSpinnerPicked($folderId, $pegawaiId, (int)(Auth::id() ?? 1));
+        Response::json(['ok' => true, 'turn' => $turn]);
+    }
+
+    /**
+     * AJAX: Reset urutan penampil (semua peserta dalam folder atau 1 pegawai) untuk mode test / ulang.
+     */
+    public static function spinnerReset($id): void
+    {
+        self::guardSpinnerAjax();
+        $folderId = (int)$id;
+        if ($folderId <= 0) {
+            Response::json(['ok' => false, 'message' => 'Folder tidak valid.'], 422);
+        }
+
+        $payload = self::readSpinnerPayload();
+        $pegawaiId = (int)($payload['pegawai_id'] ?? 0);
+        $deleted = KpiModel::resetSpinnerTurns($folderId, $pegawaiId > 0 ? $pegawaiId : null);
+        Response::json(['ok' => true, 'deleted' => $deleted]);
+    }
+
+    /**
+     * AJAX: Simpan durasi tampil (detik) saat presentasi Canva selesai.
+     */
+    public static function spinnerSaveDuration($id): void
+    {
+        self::guardSpinnerAjax();
+        $folderId = (int)$id;
+        $payload = self::readSpinnerPayload();
+        $pegawaiId = (int)($payload['pegawai_id'] ?? 0);
+        $durasiDetik = (int)($payload['durasi_detik'] ?? 0);
+        if ($folderId <= 0 || $pegawaiId <= 0) {
+            Response::json(['ok' => false, 'message' => 'Folder atau pegawai tidak valid.'], 422);
+        }
+
+        KpiModel::updateSpinnerDuration($folderId, $pegawaiId, $durasiDetik);
+        Response::json(['ok' => true]);
+    }
 }

@@ -612,6 +612,13 @@ $predBadge = static function (?string $pr): string {
                                                class="kpi-spin-link inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-extrabold shadow-xs">
                                                 <span>📂 Buka Data</span>
                                             </a>
+                                            <?php if (!$isPersonal): ?>
+                                                <a href="<?= url('kelola-kpi/spinner/' . $fId) ?>" target="_blank" rel="noopener" data-no-pjax
+                                                   class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold shadow-xs"
+                                                   title="Buka Spinner Undian Penampil &amp; Slide Canva di tab baru">
+                                                    🎡 Spinner Tampilan
+                                                </a>
+                                            <?php endif; ?>
                                             <?php if ($canFolder): ?>
                                                 <button type="button" onclick='openFolderModal(<?= $folderEditPayload ?>)'
                                                         class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 font-bold cursor-pointer" title="Ubah Nama / Pengaturan Folder">
@@ -725,6 +732,11 @@ $predBadge = static function (?string $pr): string {
                                 </button>
                             </form>
                         <?php endif; ?>
+                        <a href="<?= url('kelola-kpi/spinner/' . $selFolderId) ?>" target="_blank" rel="noopener" data-no-pjax
+                           class="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-xs"
+                           title="Buka Spinner Undian Penampil &amp; Slide Canva di tab baru">
+                            🎡 Spinner Tampilan
+                        </a>
                         <a href="<?= url('kelola-kpi/export?folder_id=' . $selFolderId . '&unit=' . urlencode($filters['unit']) . '&status=' . urlencode($filters['status'])) ?>"
                            class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
                             📥 Export Excel
@@ -1181,6 +1193,7 @@ $predBadge = static function (?string $pr): string {
                                     <td class="py-3 px-3 text-right whitespace-nowrap">
                                         <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
                                             <a href="<?= url('kelola-kpi?tab=data&folder_id=' . $fId) ?>" class="kpi-spin-link px-2.5 py-1.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 font-bold">📂 Buka Data</a>
+                                            <a href="<?= url('kelola-kpi/spinner/' . $fId) ?>" target="_blank" rel="noopener" data-no-pjax class="px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold" title="Buka Spinner Undian Penampil &amp; Slide Canva di tab baru">🎡 Spinner Tampilan</a>
                                             <button type="button" onclick='openFolderModal(<?= $fPayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 font-bold cursor-pointer">✏️ Ubah Nama</button>
                                             <button type="button" onclick='openDeadlineModal(<?= $fDeadlinePayload ?>)' class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer">⏰ Batas</button>
                                             <?php if ($fExpired && $f['status'] === 'aktif'): ?>

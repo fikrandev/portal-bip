@@ -31,7 +31,7 @@ class KpiModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v2')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_kpi', 'v3')) {
             $needsSchema = false;
         }
 
@@ -124,8 +124,23 @@ class KpiModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `kpi_spinner_turns` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `folder_id` INT(11) NOT NULL,
+                    `pegawai_id` BIGINT(20) UNSIGNED NOT NULL,
+                    `urutan` INT(11) NOT NULL DEFAULT 1,
+                    `durasi_detik` INT(11) DEFAULT NULL,
+                    `picked_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `picked_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_kst_folder_pegawai` (`folder_id`, `pegawai_id`),
+                    KEY `idx_kst_folder_urutan` (`folder_id`, `urutan`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_kpi', 'v2');
+                SecurityHelper::markSchemaStamp('kelola_kpi', 'v3');
             }
         }
 
@@ -761,6 +776,7 @@ class KpiModel
                 @unlink($p);
             }
         }
+        self::db()->query("DELETE FROM `kpi_spinner_turns` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_form_tokens` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_logs` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_submissions` WHERE folder_id = ?", [$id]);
@@ -2082,5 +2098,202 @@ class KpiModel
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $host = $_SERVER['HTTP_HOST'] ?? 'eportal.binainsanpalu.sch.id';
         return $scheme . '://' . $host . '/' . $clean;
+    }
+
+    // =========================================================================
+    // 7. SPINNER UNDIAN PENAMPIL & STAGE PRESENTASI CANVA + TIMER
+    // =========================================================================
+
+    /**
+     * Ubah tautan Canva / Google Drive / Google Slides menjadi URL embed yang ramah iframe.
+     */
+    public static function buildSmartEmbedUrl(?string $rawUrl): string
+    {
+        $str = trim((string)$rawUrl);
+        if ($str === '') {
+            return '';
+        }
+
+        $parts = @parse_url($str);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return $str;
+        }
+
+        $scheme = $parts['scheme'] ?? 'https';
+        $host   = strtolower((string)$parts['host']);
+        $path   = (string)($parts['path'] ?? '');
+        $query  = (string)($parts['query'] ?? '');
+
+        if (strpos($host, 'canva.com') !== false) {
+            if (stripos($path, '/design/') !== false) {
+                if (preg_match('#/(edit|watch)/?$#i', $path)) {
+                    $path = (string)preg_replace('#/(edit|watch)/?$#i', '/view', $path);
+                } elseif (!preg_match('#/view/?$#i', $path)) {
+                    $path = rtrim($path, '/') . '/view';
+                } else {
+                    $path = rtrim($path, '/');
+                }
+            }
+            parse_str($query, $qArr);
+            $hasEmbed = array_key_exists('embed', $qArr);
+            unset($qArr['embed']);
+            $rebuiltQuery = http_build_query($qArr);
+            $urlOut = $scheme . '://' . $parts['host'] . $path;
+            if ($rebuiltQuery !== '') {
+                $urlOut .= '?' . $rebuiltQuery . '&embed';
+            } else {
+                $urlOut .= '?embed';
+            }
+            return $urlOut;
+        }
+
+        if (strpos($host, 'drive.google.com') !== false) {
+            if (preg_match('#/file/d/([^/]+)#', $path, $m)) {
+                return 'https://drive.google.com/file/d/' . $m[1] . '/preview';
+            }
+        }
+
+        if (strpos($host, 'docs.google.com') !== false) {
+            if (preg_match('#/presentation/d/([^/]+)#', $path, $m)) {
+                return 'https://docs.google.com/presentation/d/' . $m[1] . '/embed?start=false&loop=false&delayms=3000';
+            }
+        }
+
+        return $str;
+    }
+
+    /**
+     * Ambil daftar peserta untuk Spinner Tampilan pada sebuah folder beserta riwayat giliran yang sudah tampil.
+     */
+    public static function getSpinnerParticipants(int $folderId): array
+    {
+        self::init();
+        $rows = self::getFolderKpiRows($folderId);
+        if (empty($rows)) {
+            return [];
+        }
+
+        $turnMap = [];
+        try {
+            $turns = self::db()->findAll(
+                "SELECT pegawai_id, urutan, durasi_detik, picked_at FROM `kpi_spinner_turns` WHERE folder_id = ? ORDER BY urutan ASC, id ASC",
+                [$folderId]
+            );
+            foreach ($turns as $t) {
+                $turnMap[(int)$t['pegawai_id']] = $t;
+            }
+        } catch (Throwable $e) {}
+
+        $out = [];
+        foreach ($rows as $r) {
+            $pid = (int)$r['pegawai_id'];
+            $subId = (int)($r['submission_id'] ?? 0);
+            $rawLink = trim((string)($r['file_link'] ?? ''));
+            $isCanva = ($rawLink !== '' && stripos($rawLink, 'canva.com') !== false);
+            $pdfUrl = (!empty($r['file_pdf']) && $subId > 0) ? self::buildPublicUrl('kelola-kpi/pdf/' . $subId) : '';
+            $turn = $turnMap[$pid] ?? null;
+
+            $out[] = [
+                'pegawai_id'      => $pid,
+                'nama'            => (string)$r['nama'],
+                'niy'             => (string)($r['niy'] ?? '-'),
+                'unit'            => (string)($r['unit_penugasan'] ?? '-'),
+                'jabatan'         => (string)($r['jabatan_penugasan'] ?? '-'),
+                'status'          => (string)($r['status'] ?? 'belum'),
+                'submission_id'   => $subId,
+                'nilai_kpi'       => $r['nilai_kpi'],
+                'file_link'       => $rawLink,
+                'canva_embed_url' => $rawLink !== '' ? self::buildSmartEmbedUrl($rawLink) : '',
+                'is_canva'        => $isCanva,
+                'has_link'        => ($rawLink !== ''),
+                'file_pdf_nama'   => (string)($r['file_pdf_nama'] ?? ''),
+                'pdf_url'         => $pdfUrl,
+                'already_picked'  => ($turn !== null),
+                'urutan'          => $turn ? (int)$turn['urutan'] : null,
+                'durasi_detik'    => ($turn && $turn['durasi_detik'] !== null) ? (int)$turn['durasi_detik'] : null,
+                'picked_at'       => $turn ? (string)$turn['picked_at'] : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Tandai pegawai terpilih di roda spinner (idempoten per folder + pegawai).
+     */
+    public static function markSpinnerPicked(int $folderId, int $pegawaiId, int $actorUserId = 1): array
+    {
+        self::init();
+        $existing = self::db()->find(
+            "SELECT pegawai_id, urutan, durasi_detik, picked_at FROM `kpi_spinner_turns` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+            [$folderId, $pegawaiId]
+        );
+        if ($existing) {
+            return [
+                'pegawai_id' => (int)$existing['pegawai_id'],
+                'urutan'     => (int)$existing['urutan'],
+                'picked_at'  => (string)$existing['picked_at'],
+            ];
+        }
+
+        $maxRow = self::db()->find(
+            "SELECT COALESCE(MAX(urutan), 0) AS max_urutan FROM `kpi_spinner_turns` WHERE folder_id = ?",
+            [$folderId]
+        );
+        $nextUrutan = ((int)($maxRow['max_urutan'] ?? 0)) + 1;
+        $nowWita = (new DateTimeImmutable('now', self::getWitaTimezone()))->format('Y-m-d H:i:s');
+
+        self::db()->query(
+            "INSERT INTO `kpi_spinner_turns` (`folder_id`, `pegawai_id`, `urutan`, `picked_at`, `picked_by`) VALUES (?, ?, ?, ?, ?)",
+            [$folderId, $pegawaiId, $nextUrutan, $nowWita, $actorUserId > 0 ? $actorUserId : null]
+        );
+
+        return [
+            'pegawai_id' => $pegawaiId,
+            'urutan'     => $nextUrutan,
+            'picked_at'  => $nowWita,
+        ];
+    }
+
+    /**
+     * Simpan durasi tampil (detik) saat presentasi Canva selesai.
+     */
+    public static function updateSpinnerDuration(int $folderId, int $pegawaiId, int $durasiDetik): bool
+    {
+        self::init();
+        $cleanSec = max(0, min(86400, $durasiDetik));
+        $existing = self::db()->find(
+            "SELECT id FROM `kpi_spinner_turns` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+            [$folderId, $pegawaiId]
+        );
+        if (!$existing) {
+            self::markSpinnerPicked($folderId, $pegawaiId, 0);
+        }
+        self::db()->query(
+            "UPDATE `kpi_spinner_turns` SET durasi_detik = ? WHERE folder_id = ? AND pegawai_id = ?",
+            [$cleanSec, $folderId, $pegawaiId]
+        );
+        return true;
+    }
+
+    /**
+     * Reset urutan penampil spinner (1 pegawai atau semua pegawai dalam folder). Tidak menghapus data pengumpulan KPI.
+     */
+    public static function resetSpinnerTurns(int $folderId, ?int $pegawaiId = null): int
+    {
+        self::init();
+        if ($pegawaiId !== null && $pegawaiId > 0) {
+            $stmt = self::db()->query(
+                "DELETE FROM `kpi_spinner_turns` WHERE folder_id = ? AND pegawai_id = ?",
+                [$folderId, $pegawaiId]
+            );
+            return $stmt ? $stmt->rowCount() : 0;
+        }
+
+        $stmt = self::db()->query(
+            "DELETE FROM `kpi_spinner_turns` WHERE folder_id = ?",
+            [$folderId]
+        );
+        return $stmt ? $stmt->rowCount() : 0;
     }
 }
