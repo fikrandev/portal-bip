@@ -844,8 +844,10 @@ $router->get('/kelola-kpi', [KpiController::class, 'index'], [[Middleware::class
 $router->post('/kelola-kpi/folder/store', [KpiController::class, 'storeFolder'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/folder/toggle', [KpiController::class, 'toggleFolder'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/folder/deadline', [KpiController::class, 'updateFolderDeadline'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/folder/reset', [KpiController::class, 'resetFolderSubmissions'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/folder/delete', [KpiController::class, 'deleteFolder'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/submit', [KpiController::class, 'submitKpi'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-kpi/submission/reset', [KpiController::class, 'resetSubmission'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/approve', [KpiController::class, 'approveSubmission'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/penilaian/save', [KpiController::class, 'savePenilaian'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-kpi/broadcast', [KpiController::class, 'broadcastLink'], [[Middleware::class, 'authRequired']]);

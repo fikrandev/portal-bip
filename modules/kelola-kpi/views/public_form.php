@@ -11,7 +11,8 @@ $isExpired = ($folder && KpiModel::isFolderExpired($folder));
 $isClosed = $isClosedManual || $isExpired;
 $isApproved = ($status === 'disetujui');
 $canEditForm = $folder && !$isClosed && !$isApproved;
-$deadlineIso = ($folder && !empty($folder['batas_tanggal'])) ? date('c', strtotime((string)$folder['batas_tanggal'])) : '';
+$remainingSeconds = ($folder && !empty($folder['batas_tanggal'])) ? KpiModel::getRemainingSeconds($folder) : null;
+$serverNowWita = (new DateTimeImmutable('now', KpiModel::getWitaTimezone()))->format('d M Y H:i') . ' WITA';
 
 $statusMap = [
     'disetujui' => ['✓ Disetujui Admin', '#059669', '#ecfdf5', '#a7f3d0'],
@@ -482,7 +483,7 @@ $existingPred = (string)($submission['predikat'] ?? '');
                         <?php elseif ($isExpired): ?>
                             <strong>⏰ Pemberitahuan: Waktu Pengisian KPI Sudah Habis!</strong>
                             <div style="font-size:12.5px;margin-top:6px;">
-                                Batas pengumpulan berakhir pada <strong><?= e(KpiModel::formatTanggalIndo((string)$folder['batas_tanggal'], true)) ?> WITA</strong> sehingga tautan pengisian ini otomatis terkunci dan tidak dapat diisi lagi.
+                                Batas pengumpulan berakhir pada <strong><?= e(KpiModel::formatTanggalIndo((string)$folder['batas_tanggal'], true)) ?> WITA</strong> (waktu server saat ini: <strong><?= e($serverNowWita) ?></strong>), sehingga tautan pengisian ini otomatis terkunci dan tidak dapat diisi lagi.
                             </div>
                             <div style="font-size:12px;margin-top:6px;opacity:0.9;">
                                 Hubungi Admin SDM jika Anda memerlukan perpanjangan waktu. Jika Admin membuka kembali tautan ini, Anda akan menerima pemberitahuan otomatis via WhatsApp.
@@ -533,7 +534,8 @@ $existingPred = (string)($submission['predikat'] ?? '');
 
 <script>
 const HAS_EXISTING_PDF = <?= !empty($submission['file_pdf']) ? 'true' : 'false' ?>;
-const KPI_DEADLINE_ISO = <?= json_encode($deadlineIso) ?>;
+const KPI_REMAINING_MS = <?= ($canEditForm && $remainingSeconds !== null) ? ((int)$remainingSeconds * 1000) : 'null' ?>;
+const KPI_PAGE_LOADED_AT = Date.now();
 
 function pubUpdatePredikat(el) {
     const badge = document.getElementById('pub_pred_badge');
@@ -574,9 +576,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const lbl = document.getElementById('pubSubmitLabel');
 
     function checkPublicFormExpired() {
-        if (!KPI_DEADLINE_ISO) return false;
-        const ts = Date.parse(KPI_DEADLINE_ISO);
-        if (!isNaN(ts) && Date.now() > ts) {
+        if (KPI_REMAINING_MS === null) return false;
+        if ((Date.now() - KPI_PAGE_LOADED_AT) >= KPI_REMAINING_MS) {
             if (errBox) {
                 errBox.textContent = '⏰ Waktu pengisian KPI sudah habis. Tautan formulir ini telah terkunci dan tidak dapat dikirim lagi. Muat ulang halaman untuk detailnya.';
                 errBox.style.display = 'block';
@@ -591,7 +592,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return false;
     }
 
-    if (form && KPI_DEADLINE_ISO) {
+    if (form && KPI_REMAINING_MS !== null) {
         checkPublicFormExpired();
         setInterval(checkPublicFormExpired, 15000);
     }

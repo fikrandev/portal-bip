@@ -345,6 +345,54 @@ class KpiController
         Response::redirect(url('kelola-kpi?tab=folder'), 'Folder KPI tidak ditemukan.', 'error');
     }
 
+    public static function resetFolderSubmissions(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin mereset data pengumpulan Folder KPI.');
+            return;
+        }
+        CSRF::validate();
+        $id = (int)($_POST['id'] ?? 0);
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'data'));
+        $returnFid = isset($_POST['return_folder_id']) ? (int)$_POST['return_folder_id'] : 0;
+        $redirUrl = ($returnTab === 'data' && $returnFid <= 0)
+            ? url('kelola-kpi?tab=data')
+            : url('kelola-kpi?tab=' . urlencode($returnTab) . ($returnFid > 0 ? '&folder_id=' . $returnFid : ''));
+
+        if ($id <= 0 || !KpiModel::getFolderById($id)) {
+            Response::redirect($redirUrl, 'Folder KPI tidak ditemukan.', 'error');
+        }
+        $cnt = KpiModel::resetFolderSubmissions($id, (int)(Auth::id() ?? 1), Auth::name() ?: 'Admin');
+        Response::redirect($redirUrl, "Berhasil mereset {$cnt} data pengumpulan KPI test pada folder ini.", 'success');
+    }
+
+    public static function resetSubmission(): void
+    {
+        KpiModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_approve'] && !$access['can_manage_folder']) {
+            Response::forbidden('Anda tidak memiliki izin mereset data pengumpulan KPI.');
+            return;
+        }
+        CSRF::validate();
+
+        $subId = (int)($_POST['submission_id'] ?? 0);
+        $folderId = (int)($_POST['folder_id'] ?? 0);
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'data'));
+        $unitQ = !empty($_POST['unit']) ? '&unit=' . urlencode((string)$_POST['unit']) : '';
+
+        $res = KpiModel::resetSubmission($subId, (int)(Auth::id() ?? 1), Auth::name() ?: 'Admin');
+        $targetFid = $folderId > 0 ? $folderId : (int)($res['folder_id'] ?? 0);
+        $redirUrl = url('kelola-kpi?tab=' . urlencode($returnTab) . ($targetFid > 0 ? '&folder_id=' . $targetFid : '') . $unitQ);
+
+        if ($res) {
+            Response::redirect($redirUrl, 'Data pengumpulan KPI pegawai berhasil direset kembali ke Belum Kumpul.', 'success');
+        }
+        Response::redirect($redirUrl, 'Data pengumpulan KPI tidak ditemukan atau sudah dalam status Belum Kumpul.', 'error');
+    }
+
     public static function submitKpi(): void
     {
         KpiModel::init();
@@ -707,6 +755,11 @@ class KpiController
      */
     public static function publicForm(string $token): void
     {
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+            header('Pragma: no-cache');
+            header('Expires: 0');
+        }
         KpiModel::init();
         $resolved = KpiModel::resolvePersonalToken($token);
         if (!$resolved) {

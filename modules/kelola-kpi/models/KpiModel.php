@@ -343,16 +343,59 @@ class KpiModel
     }
 
     // =========================================================================
-    // 1. FOLDER PERIODE KPI & DEADLINE HELPERS
+    // 1. FOLDER PERIODE KPI & DEADLINE HELPERS (WITA / Asia/Makassar)
     // =========================================================================
+
+    public static function getWitaTimezone(): DateTimeZone
+    {
+        return new DateTimeZone(defined('APP_TIMEZONE') ? APP_TIMEZONE : 'Asia/Makassar');
+    }
+
+    public static function nowWitaTimestamp(): int
+    {
+        return (new DateTimeImmutable('now', self::getWitaTimezone()))->getTimestamp();
+    }
+
+    public static function parseWitaTimestamp(?string $raw): ?int
+    {
+        $clean = trim((string)$raw);
+        if ($clean === '') {
+            return null;
+        }
+        $norm = str_replace('T', ' ', $clean);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $norm)) {
+            $norm .= ' 23:59:59';
+        } elseif (preg_match('/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/', $norm)) {
+            $norm .= ':59';
+        }
+        try {
+            $dt = new DateTimeImmutable($norm, self::getWitaTimezone());
+            return $dt->getTimestamp();
+        } catch (Throwable $e) {
+            $ts = strtotime($clean);
+            return ($ts !== false) ? $ts : null;
+        }
+    }
+
+    public static function getRemainingSeconds(?array $folder): ?int
+    {
+        if (!$folder || empty($folder['batas_tanggal'])) {
+            return null;
+        }
+        $ts = self::parseWitaTimestamp((string)$folder['batas_tanggal']);
+        if ($ts === null) {
+            return null;
+        }
+        return max(0, $ts - self::nowWitaTimestamp());
+    }
 
     public static function isFolderExpired(?array $folder): bool
     {
         if (!$folder || empty($folder['batas_tanggal'])) {
             return false;
         }
-        $ts = strtotime((string)$folder['batas_tanggal']);
-        return $ts !== false && time() > $ts;
+        $ts = self::parseWitaTimestamp((string)$folder['batas_tanggal']);
+        return $ts !== null && self::nowWitaTimestamp() > $ts;
     }
 
     public static function isFolderAccepting(?array $folder): bool
@@ -507,9 +550,11 @@ class KpiModel
         $batasRaw = trim((string)($data['batas_tanggal'] ?? ''));
         $batasDb = null;
         if ($batasRaw !== '') {
-            $ts = strtotime($batasRaw);
-            if ($ts !== false) {
-                $batasDb = date('Y-m-d H:i:s', $ts);
+            $ts = self::parseWitaTimestamp($batasRaw);
+            if ($ts !== null) {
+                $batasDb = (new DateTimeImmutable('@' . $ts))
+                    ->setTimezone(self::getWitaTimezone())
+                    ->format('Y-m-d H:i:s');
             }
         }
 
@@ -665,11 +710,13 @@ class KpiModel
         $batasTrim = trim((string)$batasRaw);
         $batasDb = null;
         if ($batasTrim !== '') {
-            $ts = strtotime($batasTrim);
-            if ($ts === false) {
+            $ts = self::parseWitaTimestamp($batasTrim);
+            if ($ts === null) {
                 throw new InvalidArgumentException('Format tanggal batas pengisian tidak valid.');
             }
-            $batasDb = date('Y-m-d H:i:s', $ts);
+            $batasDb = (new DateTimeImmutable('@' . $ts))
+                ->setTimezone(self::getWitaTimezone())
+                ->format('Y-m-d H:i:s');
         }
 
         $newStatus = ($status === null || trim($status) === '')
@@ -719,6 +766,52 @@ class KpiModel
         self::db()->query("DELETE FROM `kpi_submissions` WHERE folder_id = ?", [$id]);
         self::db()->query("DELETE FROM `kpi_folders` WHERE id = ?", [$id]);
         return true;
+    }
+
+    /**
+     * Reset 1 data pengumpulan KPI pegawai kembali ke Belum Kumpul (berguna saat test / ulang)
+     */
+    public static function resetSubmission(int $submissionId, int $actorUserId = 1, string $actorNama = 'Admin'): ?array
+    {
+        self::init();
+        $sub = self::getSubmissionById($submissionId);
+        if (!$sub) {
+            return null;
+        }
+        $pdfPath = self::resolveSubmissionPdfFullPath($sub);
+        if ($pdfPath && is_file($pdfPath)) {
+            @unlink($pdfPath);
+        }
+        $folderId = (int)$sub['folder_id'];
+        $pegawaiId = (int)$sub['pegawai_id'];
+        self::db()->query("DELETE FROM `kpi_submissions` WHERE id = ?", [$submissionId]);
+        self::addLog($folderId, null, $pegawaiId, 'reset_submission', null, 'Data pengumpulan KPI pegawai direset (test/ulang) kembali ke Belum Kumpul.', $actorUserId, $actorNama);
+
+        return ['folder_id' => $folderId, 'pegawai_id' => $pegawaiId];
+    }
+
+    /**
+     * Reset seluruh data pengumpulan KPI dalam 1 folder (folder & token tetap aktif)
+     */
+    public static function resetFolderSubmissions(int $folderId, int $actorUserId = 1, string $actorNama = 'Admin'): int
+    {
+        self::init();
+        $folder = self::getFolderById($folderId);
+        if (!$folder) {
+            return 0;
+        }
+        $subs = self::db()->findAll("SELECT * FROM `kpi_submissions` WHERE folder_id = ?", [$folderId]);
+        $count = count($subs);
+        foreach ($subs as $s) {
+            $pdfPath = self::resolveSubmissionPdfFullPath($s);
+            if ($pdfPath && is_file($pdfPath)) {
+                @unlink($pdfPath);
+            }
+        }
+        self::db()->query("DELETE FROM `kpi_submissions` WHERE folder_id = ?", [$folderId]);
+        self::addLog($folderId, null, null, 'reset_folder_data', null, "Reset seluruh data pengumpulan test pada folder ({$count} data dihapus, folder tetap aktif).", $actorUserId, $actorNama);
+
+        return $count;
     }
 
     // =========================================================================
