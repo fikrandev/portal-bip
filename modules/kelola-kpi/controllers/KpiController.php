@@ -963,4 +963,30 @@ class KpiController
         KpiModel::updateSpinnerDuration($folderId, $pegawaiId, $durasiDetik);
         Response::json(['ok' => true]);
     }
+
+    /**
+     * AJAX: Resolve short-link & cek izin iframe sebelum dimuat di stage presentasi.
+     */
+    public static function spinnerResolveLink($id): void
+    {
+        self::guardSpinnerAjax();
+        $folderId = (int)$id;
+        $payload = self::readSpinnerPayload();
+        $pegawaiId = (int)($payload['pegawai_id'] ?? 0);
+        if ($folderId <= 0 || $pegawaiId <= 0) {
+            Response::json(['ok' => false, 'message' => 'Folder atau pegawai tidak valid.'], 422);
+        }
+
+        $row = KpiModel::db()->find(
+            "SELECT file_link FROM `kpi_submissions` WHERE folder_id = ? AND pegawai_id = ? LIMIT 1",
+            [$folderId, $pegawaiId]
+        );
+        $rawLink = trim((string)($row['file_link'] ?? ''));
+        if ($rawLink === '') {
+            Response::json(['ok' => true, 'info' => null]);
+        }
+
+        $info = KpiModel::resolveEmbedInfo($rawLink);
+        Response::json(['ok' => true, 'info' => $info]);
+    }
 }

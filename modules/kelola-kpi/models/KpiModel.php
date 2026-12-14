@@ -2105,11 +2105,39 @@ class KpiModel
     // =========================================================================
 
     /**
-     * Ubah tautan Canva / Google Drive / Google Slides menjadi URL embed yang ramah iframe.
+     * Cek apakah tautan termasuk domain Canva (canva.com / canva.link / canva.site).
+     */
+    public static function isCanvaUrl(?string $rawUrl): bool
+    {
+        $str = strtolower(trim((string)$rawUrl));
+        if ($str === '') {
+            return false;
+        }
+        return strpos($str, 'canva.com') !== false
+            || strpos($str, 'canva.link') !== false
+            || strpos($str, 'canva.site') !== false;
+    }
+
+    /**
+     * Ekstrak URL murni jika pengguna menempelkan potongan HTML <iframe src="..."> dari menu Embed Canva.
+     */
+    private static function extractUrlFromInput(string $rawUrl): string
+    {
+        $str = trim($rawUrl);
+        if ($str !== '' && stripos($str, '<iframe') !== false) {
+            if (preg_match('/src\s*=\s*["\']([^"\']+)["\']/i', $str, $m)) {
+                return html_entity_decode(trim($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
+        }
+        return $str;
+    }
+
+    /**
+     * Ubah tautan Canva / Google Drive / Google Docs / Sheets / Slides menjadi URL embed yang ramah iframe.
      */
     public static function buildSmartEmbedUrl(?string $rawUrl): string
     {
-        $str = trim((string)$rawUrl);
+        $str = self::extractUrlFromInput((string)$rawUrl);
         if ($str === '') {
             return '';
         }
@@ -2126,24 +2154,19 @@ class KpiModel
 
         if (strpos($host, 'canva.com') !== false) {
             if (stripos($path, '/design/') !== false) {
-                if (preg_match('#/(edit|watch)/?$#i', $path)) {
-                    $path = (string)preg_replace('#/(edit|watch)/?$#i', '/view', $path);
-                } elseif (!preg_match('#/view/?$#i', $path)) {
-                    $path = rtrim($path, '/') . '/view';
+                if (preg_match('#/(edit|watch|present|view)/?$#i', $path)) {
+                    $path = (string)preg_replace('#/(edit|watch|present|view)/?$#i', '/view', $path);
                 } else {
-                    $path = rtrim($path, '/');
+                    $path = rtrim($path, '/') . '/view';
                 }
             }
             parse_str($query, $qArr);
-            $hasEmbed = array_key_exists('embed', $qArr);
-            unset($qArr['embed']);
+            foreach (['utm_content', 'utm_campaign', 'utm_medium', 'utm_source', 'utlId', 'embed'] as $stripKey) {
+                unset($qArr[$stripKey]);
+            }
             $rebuiltQuery = http_build_query($qArr);
             $urlOut = $scheme . '://' . $parts['host'] . $path;
-            if ($rebuiltQuery !== '') {
-                $urlOut .= '?' . $rebuiltQuery . '&embed';
-            } else {
-                $urlOut .= '?embed';
-            }
+            $urlOut .= ($rebuiltQuery !== '') ? ('?' . $rebuiltQuery . '&embed') : '?embed';
             return $urlOut;
         }
 
@@ -2157,9 +2180,215 @@ class KpiModel
             if (preg_match('#/presentation/d/([^/]+)#', $path, $m)) {
                 return 'https://docs.google.com/presentation/d/' . $m[1] . '/embed?start=false&loop=false&delayms=3000';
             }
+            if (preg_match('#/document/d/([^/]+)#', $path, $m)) {
+                return 'https://docs.google.com/document/d/' . $m[1] . '/preview';
+            }
+            if (preg_match('#/spreadsheets/d/([^/]+)#', $path, $m)) {
+                return 'https://docs.google.com/spreadsheets/d/' . $m[1] . '/preview';
+            }
         }
 
         return $str;
+    }
+
+    /**
+     * Validasi URL publik HTTP/HTTPS untuk mencegah SSRF pada resolve link eksternal.
+     */
+    private static function isPublicHttpUrl(string $url): bool
+    {
+        $parts = @parse_url(trim($url));
+        if (!is_array($parts)) {
+            return false;
+        }
+        $scheme = strtolower((string)($parts['scheme'] ?? ''));
+        $host   = strtolower((string)($parts['host'] ?? ''));
+        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+            return false;
+        }
+        if ($host === 'localhost' || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
+            return false;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
+        }
+        $ips = @gethostbynamel($host);
+        if (is_array($ips) && !empty($ips)) {
+            foreach ($ips as $ip) {
+                if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static function resolveRelativeRedirectUrl(string $baseUrl, string $location): string
+    {
+        $loc = trim($location);
+        if ($loc === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $loc)) {
+            return $loc;
+        }
+        $b = @parse_url($baseUrl);
+        if (!is_array($b) || empty($b['host'])) {
+            return $loc;
+        }
+        $scheme = $b['scheme'] ?? 'https';
+        if (str_starts_with($loc, '//')) {
+            return $scheme . ':' . $loc;
+        }
+        $port = isset($b['port']) ? (':' . $b['port']) : '';
+        $origin = $scheme . '://' . $b['host'] . $port;
+        if (str_starts_with($loc, '/')) {
+            return $origin . $loc;
+        }
+        $dir = preg_replace('#/[^/]*$#', '/', (string)($b['path'] ?? '/'));
+        return $origin . $dir . $loc;
+    }
+
+    private static function parseHttpResponseHeaders(string $rawHeaderBlock): array
+    {
+        $status = 0;
+        $headers = [];
+        $blocks = preg_split("/\r\n\r\n|\n\n|\r\r/", trim($rawHeaderBlock));
+        $lastBlock = is_array($blocks) && !empty($blocks) ? end($blocks) : $rawHeaderBlock;
+        $lines = preg_split("/\r\n|\n|\r/", (string)$lastBlock);
+        foreach ($lines as $i => $line) {
+            if ($i === 0 && preg_match('#HTTP/\S+\s+(\d{3})#i', $line, $m)) {
+                $status = (int)$m[1];
+                continue;
+            }
+            $pos = strpos($line, ':');
+            if ($pos !== false) {
+                $k = strtolower(trim(substr($line, 0, $pos)));
+                $v = trim(substr($line, $pos + 1));
+                $headers[$k] = isset($headers[$k]) ? ($headers[$k] . ', ' . $v) : $v;
+            }
+        }
+        return ['status' => $status, 'headers' => $headers];
+    }
+
+    private static function probeUrlHeaders(string $url, bool $useRangeGet = false): array
+    {
+        if (!function_exists('curl_init') || !self::isPublicHttpUrl($url)) {
+            return ['status' => 0, 'headers' => []];
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER         => true,
+            CURLOPT_NOBODY         => !$useRangeGet,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT        => 3,
+            CURLOPT_CONNECTTIMEOUT => 2,
+            CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_HTTPHEADER     => $useRangeGet ? ['Range: bytes=0-0'] : [],
+        ]);
+        $resp = curl_exec($ch);
+        $hdrSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if (!is_string($resp) || $resp === '') {
+            return ['status' => $httpCode, 'headers' => []];
+        }
+        $hdrBlock = $hdrSize > 0 ? substr($resp, 0, $hdrSize) : $resp;
+        $parsed = self::parseHttpResponseHeaders($hdrBlock);
+        if ($parsed['status'] === 0 && $httpCode > 0) {
+            $parsed['status'] = $httpCode;
+        }
+        return $parsed;
+    }
+
+    /**
+     * Resolve short-link (misal canva.link) ke URL Canva/tujuan, bangun URL embed, lalu deteksi header X-Frame-Options/CSP.
+     */
+    public static function resolveEmbedInfo(string $rawUrl): array
+    {
+        $cleanRaw = self::extractUrlFromInput($rawUrl);
+        $resolvedUrl = $cleanRaw;
+
+        if ($cleanRaw !== '' && function_exists('curl_init') && self::isPublicHttpUrl($cleanRaw)) {
+            $curUrl = $cleanRaw;
+            for ($hop = 0; $hop < 5; $hop++) {
+                if (stripos($curUrl, 'canva.com/design/') !== false) {
+                    $resolvedUrl = $curUrl;
+                    break;
+                }
+                $probe = self::probeUrlHeaders($curUrl, false);
+                $st = (int)$probe['status'];
+                $loc = (string)($probe['headers']['location'] ?? '');
+                if ($st >= 300 && $st < 400 && $loc !== '') {
+                    $nextUrl = self::resolveRelativeRedirectUrl($curUrl, $loc);
+                    if ($nextUrl !== '' && self::isPublicHttpUrl($nextUrl)) {
+                        $curUrl = $nextUrl;
+                        $resolvedUrl = $curUrl;
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+
+        $embedUrl = self::buildSmartEmbedUrl($resolvedUrl);
+        $isCanva = self::isCanvaUrl($cleanRaw) || self::isCanvaUrl($resolvedUrl);
+        $embeddable = 'unknown';
+        $reason = '';
+
+        if ($embedUrl !== '' && function_exists('curl_init') && self::isPublicHttpUrl($embedUrl)) {
+            $probe = self::probeUrlHeaders($embedUrl, false);
+            if ((int)$probe['status'] === 405) {
+                $probe = self::probeUrlHeaders($embedUrl, true);
+            }
+            $st = (int)$probe['status'];
+            $hdrs = $probe['headers'] ?? [];
+            $loc = strtolower((string)($hdrs['location'] ?? ''));
+
+            if ($st >= 300 && $st < 400 && (
+                strpos($loc, '/login') !== false ||
+                strpos($loc, 'accounts.google.com/servicelogin') !== false ||
+                strpos($loc, 'accounts.google.com/v3/signin') !== false
+            )) {
+                $embeddable = 'no';
+                $reason = 'Tautan membutuhkan login terlebih dahulu sehingga tidak dapat dimuat langsung di iframe.';
+            } elseif ($st >= 200 && $st < 300) {
+                $xfo = strtoupper((string)($hdrs['x-frame-options'] ?? ''));
+                $csp = strtolower((string)($hdrs['content-security-policy'] ?? ''));
+                $blockedByXfo = (strpos($xfo, 'DENY') !== false || strpos($xfo, 'SAMEORIGIN') !== false);
+                $blockedByCsp = false;
+
+                if (preg_match('/frame-ancestors\s+([^;]+)/i', $csp, $cm)) {
+                    $ancestors = trim($cm[1]);
+                    $currHost = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+                    $allowsAll = (preg_match('/(^|\s)\*(\s|$)/', $ancestors) === 1);
+                    $allowsHttps = (preg_match('/(^|\s)https:(\s|$)/', $ancestors) === 1);
+                    $allowsSelfHost = ($currHost !== '' && strpos($ancestors, $currHost) !== false);
+                    if (!$allowsAll && !$allowsHttps && !$allowsSelfHost) {
+                        $blockedByCsp = true;
+                    }
+                }
+
+                if ($blockedByXfo || $blockedByCsp) {
+                    $embeddable = 'no';
+                    $reason = $isCanva
+                        ? 'Desain Canva ini belum mengaktifkan izin Embed (Bagikan -> Lainnya -> Sematkan / Embed).'
+                        : 'Situs tujuan memblokir tampilan iframe (X-Frame-Options / CSP frame-ancestors).';
+                } else {
+                    $embeddable = 'yes';
+                }
+            }
+        }
+
+        return [
+            'raw_url'      => $cleanRaw,
+            'resolved_url' => $resolvedUrl,
+            'embed_url'    => $embedUrl,
+            'is_canva'     => $isCanva,
+            'embeddable'   => $embeddable,
+            'reason'       => $reason,
+        ];
     }
 
     /**
@@ -2189,7 +2418,7 @@ class KpiModel
             $pid = (int)$r['pegawai_id'];
             $subId = (int)($r['submission_id'] ?? 0);
             $rawLink = trim((string)($r['file_link'] ?? ''));
-            $isCanva = ($rawLink !== '' && stripos($rawLink, 'canva.com') !== false);
+            $isCanva = self::isCanvaUrl($rawLink);
             $pdfUrl = (!empty($r['file_pdf']) && $subId > 0) ? self::buildPublicUrl('kelola-kpi/pdf/' . $subId) : '';
             $turn = $turnMap[$pid] ?? null;
 

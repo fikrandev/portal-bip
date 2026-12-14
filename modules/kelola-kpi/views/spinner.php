@@ -8,8 +8,9 @@ $folderId  = (int)($folder['id'] ?? 0);
 $csrfToken = CSRF::token();
 $pickUrl   = url('kelola-kpi/spinner/' . $folderId . '/pick');
 $resetUrl  = url('kelola-kpi/spinner/' . $folderId . '/reset');
-$durUrl    = url('kelola-kpi/spinner/' . $folderId . '/duration');
-$backUrl   = url('kelola-kpi?tab=data&folder_id=' . $folderId);
+$durUrl     = url('kelola-kpi/spinner/' . $folderId . '/duration');
+$resolveUrl = url('kelola-kpi/spinner/' . $folderId . '/resolve');
+$backUrl    = url('kelola-kpi?tab=data&folder_id=' . $folderId);
 
 $participantsJson = json_encode(array_values($participants ?? []), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
 $unitsJson        = json_encode(array_values($unitsList ?? []), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
@@ -636,6 +637,32 @@ $unitsJson        = json_encode(array_values($unitsList ?? []), JSON_HEX_TAG | J
             background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
             z-index: 6;
         }
+        .stage-notice {
+            background: linear-gradient(90deg, rgba(120, 53, 15, 0.92), rgba(76, 29, 149, 0.92));
+            border-bottom: 1px solid rgba(251, 191, 36, 0.45);
+            padding: 8px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 12px;
+            color: #fef3c7;
+            z-index: 48;
+        }
+        .stage-bottom-help {
+            background: rgba(15, 23, 42, 0.96);
+            border-top: 1px solid rgba(148, 163, 184, 0.2);
+            padding: 6px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11.5px;
+            color: #cbd5e1;
+            z-index: 48;
+        }
 
         /* ================= FLOATING DRAGGABLE TIMER PILL (OVERLAY INSIDE CANVA) ================= */
         .floating-timer {
@@ -878,12 +905,25 @@ $unitsJson        = json_encode(array_values($unitsList ?? []), JSON_HEX_TAG | J
             <button type="button" onclick="adjustStageSeconds(60)" class="btn btn-xs">+1m</button>
             <button type="button" onclick="reloadStageIframe()" class="btn btn-xs" title="Muat ulang slide Canva / PDF">🔄 Muat Ulang</button>
             <a id="btnOpenRawNewTab" href="#" target="_blank" rel="noopener" class="btn btn-xs" title="Buka link asli di tab baru">↗ Tab Baru</a>
+            <button type="button" id="btnOpenPip" onclick="openPipTimerWindow()" class="btn btn-xs btn-primary" title="Munculkan jendela kecil Timer Mengambang (Always-on-Top) saat presentasi di tab Canva">🪟 Timer PiP</button>
             <button type="button" onclick="setFloatingTimerMode(true)" class="btn btn-xs btn-amber" title="Sembunyikan toolbar agar Canva tampil 100% layar penuh dengan timer melayang">🖼️ Mode Melayang</button>
             <button type="button" onclick="finishStageAndBackToWheel()" class="btn btn-xs btn-primary">🎡 Selesai &amp; Putar Lagi</button>
         </div>
 
         <div class="stage-progress-track">
             <div id="hudProgressFill" class="stage-progress-fill"></div>
+        </div>
+    </div>
+
+    <!-- Banner Pemberitahuan jika Iframe Diblokir / Auto Fallback PDF -->
+    <div id="stageEmbedNotice" class="stage-notice hidden">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <span style="font-size:16px;">⚠️</span>
+            <span id="stageEmbedNoticeText">Link Canva belum mengizinkan tampilan iframe langsung.</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+            <button type="button" onclick="openCanvaWithPipTimer()" class="btn btn-xs btn-emerald">🎨 Buka Canva + 🪟 Timer Mengambang ↗</button>
+            <button type="button" onclick="forceLoadCanvaIframe()" class="btn btn-xs">Coba Tetap Muat Iframe</button>
         </div>
     </div>
 
@@ -924,9 +964,19 @@ $unitsJson        = json_encode(array_values($unitsList ?? []), JSON_HEX_TAG | J
                 Timer presentasi di atas tetap berjalan untuk memantau waktu tampil peserta.
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
-                <a id="stageFallbackNewTab" href="#" target="_blank" rel="noopener" class="btn btn-primary hidden">🎨 Buka Link Canva di Tab Baru ↗</a>
+                <button type="button" id="stageFallbackCanvaPipBtn" onclick="openCanvaWithPipTimer()" class="btn btn-primary hidden">🎨 Buka Canva + 🪟 Timer Mengambang ↗</button>
+                <a id="stageFallbackNewTab" href="#" target="_blank" rel="noopener" class="btn hidden">↗ Buka Link di Tab Baru</a>
                 <button type="button" onclick="finishStageAndBackToWheel()" class="btn btn-emerald">🎡 Selesai &amp; Kembali ke Roda Putar</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Slim Bottom Helper Strip -->
+    <div id="stageBottomHelp" class="stage-bottom-help hidden">
+        <span>💡 Jika layar Canva tampil ikon abu-abu / diblokir Canva (karena desain belum di-set <em>Bagikan → Sematkan/Embed</em>), gunakan tombol di samping:</span>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+            <button type="button" id="btnBottomCanvaPip" onclick="openCanvaWithPipTimer()" class="btn btn-xs btn-emerald hidden">🎨 Buka Canva + 🪟 Timer Mengambang ↗</button>
+            <button type="button" id="btnBottomSwitchPdf" onclick="switchStageDoc('pdf')" class="btn btn-xs btn-rose hidden">📄 Beralih ke PDF</button>
         </div>
     </div>
 </div>
@@ -937,6 +987,7 @@ const KPI_CSRF_TOKEN = <?= json_encode($csrfToken) ?>;
 const KPI_PICK_URL = <?= json_encode($pickUrl) ?>;
 const KPI_RESET_URL = <?= json_encode($resetUrl) ?>;
 const KPI_DUR_URL = <?= json_encode($durUrl) ?>;
+const KPI_RESOLVE_URL = <?= json_encode($resolveUrl) ?>;
 const INITIAL_PARTICIPANTS = <?= $participantsJson ?>;
 const AVAILABLE_UNITS = <?= $unitsJson ?>;
 
@@ -974,7 +1025,9 @@ const state = {
         loadTimer: null,
         warnedMinute: false,
         alarmedZero: false,
-        floatingMode: false
+        floatingMode: false,
+        loadSeq: 0,
+        pipWin: null
     }
 };
 
@@ -1567,16 +1620,72 @@ function hideStageLoading() {
     document.getElementById('stageLoading').classList.add('hidden');
 }
 
+function updateBottomHelpStrip(person) {
+    const strip = document.getElementById('stageBottomHelp');
+    const pipBtn = document.getElementById('btnBottomCanvaPip');
+    const pdfBtn = document.getElementById('btnBottomSwitchPdf');
+    if (!strip) return;
+
+    const showStrip = !!person && !state.stage.floatingMode && state.stage.docMode === 'canva' && !!person.has_link;
+    strip.classList.toggle('hidden', !showStrip);
+    if (pipBtn) pipBtn.classList.toggle('hidden', !person || !person.has_link);
+    if (pdfBtn) pdfBtn.classList.toggle('hidden', !person || !person.pdf_url);
+}
+
+function showEmbedNotice(reasonText) {
+    const box = document.getElementById('stageEmbedNotice');
+    const txt = document.getElementById('stageEmbedNoticeText');
+    if (!box || !txt) return;
+    txt.textContent = reasonText || 'Link ini belum mengizinkan embed iframe langsung.';
+    box.classList.remove('hidden');
+}
+
+function hideEmbedNotice() {
+    const box = document.getElementById('stageEmbedNotice');
+    if (box) box.classList.add('hidden');
+}
+
+async function ensureResolvedLink(person) {
+    if (!person || !person.has_link) return null;
+    if (person._resolvedInfo) return person._resolvedInfo;
+    try {
+        const res = await postJson(KPI_RESOLVE_URL, { pegawai_id: person.pegawai_id });
+        const info = res.info || null;
+        if (info) {
+            person._resolvedInfo = info;
+            if (info.embed_url) person.canva_embed_url = info.embed_url;
+            person.is_canva = !!info.is_canva;
+            const tCanva = document.getElementById('stTabCanva');
+            if (tCanva) tCanva.textContent = person.is_canva ? '🎨 Canva' : '🔗 Link';
+        }
+        return info;
+    } catch (e) {
+        return null;
+    }
+}
+
+function forceLoadCanvaIframe() {
+    const p = state.stage.presenter;
+    if (!p || !p.has_link) return;
+    hideEmbedNotice();
+    state.stage.docMode = 'canva';
+    const tCanva = document.getElementById('stTabCanva');
+    const tPdf = document.getElementById('stTabPdf');
+    if (tCanva) tCanva.className = 'btn btn-xs btn-primary';
+    if (tPdf) tPdf.className = 'btn btn-xs';
+    loadStageDocument(true);
+}
+
 function switchStageDoc(mode) {
     state.stage.docMode = mode;
     const tCanva = document.getElementById('stTabCanva');
     const tPdf = document.getElementById('stTabPdf');
     if (tCanva) tCanva.className = mode === 'canva' ? 'btn btn-xs btn-primary' : 'btn btn-xs';
     if (tPdf) tPdf.className = mode === 'pdf' ? 'btn btn-xs btn-rose' : 'btn btn-xs';
-    loadStageDocument();
+    loadStageDocument(mode === 'canva');
 }
 
-function loadStageDocument() {
+async function loadStageDocument(forceEmbed = false) {
     const p = state.stage.presenter;
     const iframe = document.getElementById('stageIframe');
     const fallback = document.getElementById('stageFallback');
@@ -1584,18 +1693,63 @@ function loadStageDocument() {
     const loadTxt = document.getElementById('stageLoadingText');
     const rawBtn = document.getElementById('btnOpenRawNewTab');
     const fbNewTab = document.getElementById('stageFallbackNewTab');
+    const fbPipBtn = document.getElementById('stageFallbackCanvaPipBtn');
+    const fbTitle = document.getElementById('stageFallbackTitle');
+    const fbDesc = document.getElementById('stageFallbackDesc');
 
     if (!p) return;
+    const seq = ++state.stage.loadSeq;
+
+    if (!forceEmbed) {
+        hideEmbedNotice();
+    }
+
+    if (state.stage.docMode === 'canva' && p.has_link && !forceEmbed) {
+        fallback.classList.add('hidden');
+        iframe.classList.add('hidden');
+        loadTxt.textContent = 'Memeriksa & menyiapkan tautan slide presentasi...';
+        loading.classList.remove('hidden');
+
+        const info = await ensureResolvedLink(p);
+        if (seq !== state.stage.loadSeq || state.stage.presenter !== p) return;
+
+        if (info && info.embeddable === 'no') {
+            showEmbedNotice(info.reason || 'Link Canva ini memblokir tampilan iframe langsung.');
+            if (p.pdf_url) {
+                state.stage.docMode = 'pdf';
+                const tCanva = document.getElementById('stTabCanva');
+                const tPdf = document.getElementById('stTabPdf');
+                if (tCanva) tCanva.className = 'btn btn-xs';
+                if (tPdf) tPdf.className = 'btn btn-xs btn-rose';
+            } else {
+                hideStageLoading();
+                iframe.src = 'about:blank';
+                iframe.classList.add('hidden');
+                rawBtn.href = (info.resolved_url || p.file_link);
+                rawBtn.classList.remove('hidden');
+                fbNewTab.href = (info.resolved_url || p.file_link);
+                fbNewTab.classList.remove('hidden');
+                if (fbPipBtn) fbPipBtn.classList.remove('hidden');
+                fbTitle.textContent = p.is_canva
+                    ? 'Slide Canva belum mengizinkan tampilan iframe'
+                    : 'Tautan tidak mengizinkan tampilan iframe di dalam frame';
+                fbDesc.textContent = (info.reason || '') + ' Klik "Buka Canva + Timer Mengambang" agar presentasi terbuka di tab baru dengan Timer Mengambang selalu di atas layar.';
+                fallback.classList.remove('hidden');
+                updateBottomHelpStrip(p);
+                return;
+            }
+        }
+    }
 
     let embedUrl = '';
     let rawUrl = '';
     if (state.stage.docMode === 'canva' && p.has_link) {
         embedUrl = p.canva_embed_url || p.file_link;
-        rawUrl = p.file_link;
+        rawUrl = (p._resolvedInfo && p._resolvedInfo.resolved_url) ? p._resolvedInfo.resolved_url : p.file_link;
         loadTxt.textContent = p.is_canva ? 'Membuka slide presentasi Canva...' : 'Membuka dokumen KPI...';
     } else if (state.stage.docMode === 'pdf' && p.pdf_url) {
         embedUrl = p.pdf_url + '#toolbar=1&navpanes=0';
-        rawUrl = p.pdf_url;
+        rawUrl = p.has_link ? p.file_link : p.pdf_url;
         loadTxt.textContent = 'Membuka berkas PDF KPI...';
     }
 
@@ -1604,15 +1758,21 @@ function loadStageDocument() {
         rawBtn.classList.remove('hidden');
         fbNewTab.href = rawUrl;
         fbNewTab.classList.remove('hidden');
+        if (fbPipBtn) fbPipBtn.classList.toggle('hidden', !p.has_link);
     } else {
         rawBtn.classList.add('hidden');
         fbNewTab.classList.add('hidden');
+        if (fbPipBtn) fbPipBtn.classList.add('hidden');
     }
+
+    updateBottomHelpStrip(p);
 
     if (!embedUrl) {
         hideStageLoading();
         iframe.src = 'about:blank';
         iframe.classList.add('hidden');
+        fbTitle.textContent = 'Pegawai ini belum melampirkan Link Canva atau PDF';
+        fbDesc.textContent = 'Timer presentasi di atas tetap berjalan untuk memantau waktu tampil peserta.';
         fallback.classList.remove('hidden');
         return;
     }
@@ -1629,7 +1789,7 @@ function reloadStageIframe() {
     const iframe = document.getElementById('stageIframe');
     if (!iframe) return;
     iframe.src = 'about:blank';
-    setTimeout(loadStageDocument, 100);
+    setTimeout(() => loadStageDocument(state.stage.docMode === 'canva'), 100);
 }
 
 function startStageTimer() {
@@ -1705,6 +1865,144 @@ function setFloatingTimerMode(enabled) {
     state.stage.floatingMode = !!enabled;
     document.getElementById('stageHud').classList.toggle('hidden', state.stage.floatingMode);
     document.getElementById('floatingTimer').classList.toggle('hidden', !state.stage.floatingMode);
+    updateBottomHelpStrip(state.stage.presenter);
+}
+
+function closePipTimerWindow() {
+    if (state.stage.pipWin && !state.stage.pipWin.closed) {
+        try { state.stage.pipWin.close(); } catch (e) {}
+    }
+    state.stage.pipWin = null;
+}
+
+async function openPipTimerWindow() {
+    const p = state.stage.presenter;
+    if (state.stage.pipWin && !state.stage.pipWin.closed) {
+        try { state.stage.pipWin.focus(); } catch (e) {}
+        syncPipWindow();
+        return;
+    }
+
+    let pip = null;
+    if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+        try {
+            pip = await window.documentPictureInPicture.requestWindow({ width: 320, height: 185 });
+        } catch (e) {
+            pip = null;
+        }
+    }
+    if (!pip) {
+        pip = window.open('', 'kpi_timer_pip_' + KPI_FOLDER_ID, 'width=320,height=195,menubar=no,toolbar=no,location=no,status=no,resizable=yes');
+    }
+    if (!pip) {
+        alert('Popup Timer Mengambang diblokir browser. Aktifkan izin popup untuk menampilkan timer di atas Canva.');
+        return;
+    }
+
+    state.stage.pipWin = pip;
+    const doc = pip.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Timer Tampil KPI</title>
+    <style>
+        *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+        body{background:#090d1a;color:#f8fafc;padding:10px 12px;height:100vh;display:flex;flex-direction:column;justify-content:space-between;border:2px solid #38bdf8;overflow:hidden;}
+        body.warn{border-color:#f59e0b;background:#271506;}
+        body.over{border-color:#f43f5e;background:#2f0713;}
+        .hdr{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#cbd5e1;}
+        .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .badge{padding:2px 7px;border-radius:99px;font-size:9.5px;background:rgba(16,185,129,0.2);color:#6ee7b7;flex-shrink:0;}
+        body.warn .badge{background:rgba(245,158,11,0.25);color:#fde047;}
+        body.over .badge{background:rgba(244,63,94,0.3);color:#fda4af;}
+        .digits{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:44px;font-weight:900;line-height:1;text-align:center;color:#34d399;margin:4px 0;}
+        body.warn .digits{color:#fde047;}
+        body.over .digits{color:#fda4af;}
+        .bar-bg{height:4px;background:rgba(148,163,184,0.22);border-radius:99px;overflow:hidden;margin-bottom:6px;}
+        .bar-fill{height:100%;width:100%;background:linear-gradient(90deg,#10b981,#06b6d4);transition:width 0.35s linear;}
+        .btns{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;}
+        button{padding:6px 4px;border-radius:8px;border:1px solid rgba(148,163,184,0.3);background:#1e293b;color:#fff;font-size:11px;font-weight:800;cursor:pointer;}
+        button:hover{background:#334155;}
+        .done{background:#6d28d9;border-color:#a78bfa;}
+    </style></head><body>
+        <div class="hdr">
+            <div class="name" id="pipName">#${p ? (p.urutan || 1) : 1} ${escHtml(p ? p.nama : '')}</div>
+            <div class="badge" id="pipBadge">BERJALAN</div>
+        </div>
+        <div class="digits" id="pipDigits">05:00</div>
+        <div class="bar-bg"><div class="bar-fill" id="pipBar"></div></div>
+        <div class="btns">
+            <button id="pipPlay">⏸ Jeda</button>
+            <button id="pipReset">↺</button>
+            <button id="pipPlus">+1m</button>
+            <button id="pipDone" class="done">Selesai</button>
+        </div>
+    </body></html>`);
+    doc.close();
+
+    doc.getElementById('pipPlay').onclick = () => toggleTimerPlayPause();
+    doc.getElementById('pipReset').onclick = () => resetStageTimer();
+    doc.getElementById('pipPlus').onclick = () => adjustStageSeconds(60);
+    doc.getElementById('pipDone').onclick = () => {
+        closePipTimerWindow();
+        finishStageAndBackToWheel();
+        try { window.focus(); } catch (e) {}
+    };
+    pip.addEventListener('pagehide', () => { state.stage.pipWin = null; });
+    syncPipWindow();
+}
+
+function openCanvaWithPipTimer() {
+    const p = state.stage.presenter;
+    if (!p) return;
+    const targetUrl = (p._resolvedInfo && p._resolvedInfo.resolved_url) ? p._resolvedInfo.resolved_url : (p.file_link || p.pdf_url);
+    // Panggil PiP sinkron di click event sebelum/bersamaan membuka tab Canva baru
+    openPipTimerWindow();
+    if (targetUrl) {
+        window.open(targetUrl, '_blank', 'noopener');
+    }
+}
+
+function syncPipWindow() {
+    const pip = state.stage.pipWin;
+    if (!pip || pip.closed) return;
+    try {
+        const doc = pip.document;
+        const p = state.stage.presenter;
+        const isCountdown = state.stage.countMode === 'countdown';
+        const shownSec = isCountdown ? state.stage.remainingSeconds : state.stage.elapsedSeconds;
+        const textVal = isCountdown && shownSec < 0
+            ? '+' + formatMMSS(Math.abs(shownSec)).replace(/^\+/, '')
+            : formatMMSS(Math.max(0, shownSec));
+
+        const nameEl = doc.getElementById('pipName');
+        const digEl = doc.getElementById('pipDigits');
+        const badgeEl = doc.getElementById('pipBadge');
+        const barEl = doc.getElementById('pipBar');
+        const playEl = doc.getElementById('pipPlay');
+        if (nameEl && p) nameEl.textContent = `#${p.urutan || 1} ${p.nama || ''}`;
+        if (digEl) digEl.textContent = textVal;
+        if (playEl) playEl.textContent = state.stage.running ? '⏸ Jeda' : '▶ Mulai';
+
+        doc.body.classList.remove('warn', 'over');
+        if (isCountdown) {
+            if (shownSec <= 0) {
+                doc.body.classList.add('over');
+                if (badgeEl) badgeEl.textContent = 'WAKTU HABIS';
+                if (barEl) { barEl.style.width = '100%'; barEl.style.background = '#f43f5e'; }
+            } else if (shownSec <= 60) {
+                doc.body.classList.add('warn');
+                if (badgeEl) badgeEl.textContent = 'HAMPIR HABIS';
+                const pct = Math.max(0, Math.min(100, (shownSec / Math.max(1, state.stage.totalSeconds)) * 100));
+                if (barEl) { barEl.style.width = pct + '%'; barEl.style.background = '#f59e0b'; }
+            } else {
+                if (badgeEl) badgeEl.textContent = state.stage.running ? 'BERJALAN' : 'JEDA';
+                const pct = Math.max(0, Math.min(100, (shownSec / Math.max(1, state.stage.totalSeconds)) * 100));
+                if (barEl) { barEl.style.width = pct + '%'; barEl.style.background = 'linear-gradient(90deg, #10b981, #06b6d4)'; }
+            }
+        } else {
+            if (badgeEl) badgeEl.textContent = state.stage.running ? 'STOPWATCH' : 'JEDA';
+            if (barEl) { barEl.style.width = '100%'; barEl.style.background = 'linear-gradient(90deg, #6366f1, #06b6d4)'; }
+        }
+    } catch (e) {}
 }
 
 function updateStageTimerUI() {
@@ -1766,6 +2064,7 @@ function updateStageTimerUI() {
 
     btnPlay.textContent = state.stage.running ? '⏸ Jeda' : '▶ Mulai';
     ftPlay.textContent = state.stage.running ? '⏸' : '▶';
+    syncPipWindow();
 }
 
 async function finishStageAndBackToWheel() {
@@ -1773,6 +2072,7 @@ async function finishStageAndBackToWheel() {
     const elapsed = Math.max(0, Math.floor(state.stage.elapsedSeconds));
     pauseStageTimer();
     hideStageLoading();
+    closePipTimerWindow();
 
     const iframe = document.getElementById('stageIframe');
     if (iframe) iframe.src = 'about:blank';
