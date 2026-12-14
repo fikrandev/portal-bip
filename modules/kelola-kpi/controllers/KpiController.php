@@ -356,6 +356,10 @@ class KpiController
             Response::redirect($redirect, 'Pilih minimal satu kanal pengiriman (WhatsApp atau Push Notifikasi).', 'error');
         }
 
+        // Hindari PHP timeout saat mengirim broadcast link pribadi sekaligus ke puluhan/ratusan pegawai
+        @set_time_limit(300);
+        @ignore_user_abort(true);
+
         try {
             $res = KpiModel::broadcastLinkPengumpulan(
                 $folderId,

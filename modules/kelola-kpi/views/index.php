@@ -75,7 +75,7 @@ $predBadge = static function (?string $pr): string {
                 <?php endif; ?>
                 <?php if ($canBroadcast && $activeFolder): ?>
                     <button type="button" onclick="openBroadcastModal()" class="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm cursor-pointer">
-                        📢 Broadcast Link (WA + Push)
+                        📢 Kirim Link Sekaligus (WA + Push)
                     </button>
                 <?php endif; ?>
                 <?php if ($isPersonal && $activeFolder && ($activeFolder['status'] ?? 'aktif') === 'aktif'):
@@ -447,10 +447,31 @@ $predBadge = static function (?string $pr): string {
                 </form>
             <?php endif; ?>
 
+            <?php if ($canBroadcast && !$isPersonal && $activeFolder && !empty($kpiRows)): ?>
+                <div id="kpiBulkBar" class="hidden flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs">
+                    <div class="font-bold text-emerald-900">
+                        ✅ <span id="kpiBulkCount">0</span> pegawai dipilih dari tabel untuk dikirimi <strong>Link Form Pribadi masing-masing</strong>.
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="clearTableBroadcastSelection()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold cursor-pointer">
+                            Batal Pilih
+                        </button>
+                        <button type="button" onclick="openBroadcastModalForSelectedRows()" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold shadow-xs cursor-pointer">
+                            📢 Kirim Link Pribadi Sekaligus
+                        </button>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
                 <table class="w-full text-left border-collapse text-xs">
                     <thead>
                         <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                            <?php if ($canBroadcast && !$isPersonal): ?>
+                                <th class="py-3 px-2.5 w-9 text-center">
+                                    <input type="checkbox" id="kpiCheckAll" onchange="toggleAllTableKpiRows(this.checked)" title="Pilih Semua Pegawai di Halaman Ini" class="rounded border-slate-300 text-emerald-600 cursor-pointer">
+                                </th>
+                            <?php endif; ?>
                             <th class="py-3 px-3 w-10 text-center">No</th>
                             <th class="py-3 px-3">Nama &amp; Unit Penugasan</th>
                             <th class="py-3 px-3 text-center">Nilai KPI</th>
@@ -461,10 +482,11 @@ $predBadge = static function (?string $pr): string {
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
+                        <?php $kpiColSpan = ($canBroadcast && !$isPersonal) ? 8 : 7; ?>
                         <?php if (!$activeFolder): ?>
-                            <tr><td colspan="7" class="py-10 text-center text-slate-400">Buat atau pilih Folder KPI terlebih dahulu.</td></tr>
+                            <tr><td colspan="<?= $kpiColSpan ?>" class="py-10 text-center text-slate-400">Buat atau pilih Folder KPI terlebih dahulu.</td></tr>
                         <?php elseif (empty($kpiRows)): ?>
-                            <tr><td colspan="7" class="py-10 text-center text-slate-400">Tidak ada data pegawai yang cocok dengan filter unit penugasan ini.</td></tr>
+                            <tr><td colspan="<?= $kpiColSpan ?>" class="py-10 text-center text-slate-400">Tidak ada data pegawai yang cocok dengan filter unit penugasan ini.</td></tr>
                         <?php else: foreach ($kpiRows as $idx => $r):
                             [$stLbl, $stCls] = $statusBadge($r['status']);
                             $submitPayload = json_encode([
@@ -505,6 +527,12 @@ $predBadge = static function (?string $pr): string {
                             ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
                         ?>
                             <tr class="hover:bg-slate-50/70">
+                                <?php if ($canBroadcast && !$isPersonal): ?>
+                                    <td class="py-3 px-2.5 text-center">
+                                        <input type="checkbox" value="<?= (int)$r['pegawai_id'] ?>" onchange="syncTableBroadcastBar()"
+                                               class="kpi-row-cb rounded border-slate-300 text-emerald-600 cursor-pointer">
+                                    </td>
+                                <?php endif; ?>
                                 <td class="py-3 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
                                 <td class="py-3 px-3">
                                     <div class="font-extrabold text-slate-900"><?= e($r['nama']) ?></div>
@@ -1097,15 +1125,21 @@ $predBadge = static function (?string $pr): string {
 
             <!-- Opsi 2: Pilih Masing-Masing Pegawai -->
             <div id="mkb_individual_wrap" class="hidden space-y-2">
-                <div class="flex items-center justify-between">
-                    <label class="font-bold text-slate-700">Pilih Pegawai Penerima Link</label>
-                    <span id="mkb_selected_count" class="text-[10.5px] font-extrabold text-indigo-700">0 dipilih</span>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="font-bold text-slate-700">Pilih Pegawai Penerima Link (Bisa Banyak / Sekaligus)</label>
+                    <div class="flex items-center gap-1.5 text-[10.5px]">
+                        <button type="button" onclick="selectBroadcastPegawaiMode('all')" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold cursor-pointer">Pilih Semua</button>
+                        <button type="button" onclick="selectBroadcastPegawaiMode('pending')" class="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer">Belum Kumpul</button>
+                        <button type="button" onclick="selectBroadcastPegawaiMode('none')" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold cursor-pointer">Reset</button>
+                        <span id="mkb_selected_count" class="font-extrabold text-indigo-700 ml-1">0 dipilih</span>
+                    </div>
                 </div>
                 <input type="text" id="mkb_search_peg" oninput="filterBroadcastPegawai()" placeholder="Cari nama / jabatan / unit pegawai..."
                        class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
                 <div id="mkb_pegawai_list" class="max-h-44 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-slate-50/40">
                     <?php foreach ($kpiRows as $bp): ?>
                         <label class="mkb-peg-item flex items-center justify-between gap-2 px-3 py-2 hover:bg-white cursor-pointer"
+                               data-status="<?= e($bp['status']) ?>"
                                data-search="<?= e(strtolower($bp['nama'] . ' ' . $bp['jabatan_penugasan'] . ' ' . $bp['unit_penugasan'])) ?>">
                             <div class="flex items-center gap-2 min-w-0">
                                 <input type="checkbox" name="pegawai_ids[]" value="<?= (int)$bp['pegawai_id'] ?>" onchange="updateBroadcastSelectedCount()"
@@ -1297,6 +1331,64 @@ function updateBroadcastSelectedCount() {
     const cnt = document.querySelectorAll('#mkb_pegawai_list .mkb-peg-cb:checked').length;
     const el = document.getElementById('mkb_selected_count');
     if (el) el.textContent = cnt + ' dipilih';
+}
+
+function selectBroadcastPegawaiMode(mode) {
+    document.querySelectorAll('#mkb_pegawai_list .mkb-peg-item').forEach(row => {
+        const cb = row.querySelector('.mkb-peg-cb');
+        if (!cb) return;
+        const isHidden = row.classList.contains('hidden');
+        const st = row.getAttribute('data-status') || '';
+        if (mode === 'all') {
+            if (!isHidden) cb.checked = true;
+        } else if (mode === 'pending') {
+            if (!isHidden) cb.checked = (st === 'belum' || st === 'ditolak');
+        } else {
+            cb.checked = false;
+        }
+    });
+    updateBroadcastSelectedCount();
+}
+
+function toggleAllTableKpiRows(checked) {
+    document.querySelectorAll('.kpi-row-cb').forEach(cb => { cb.checked = checked; });
+    syncTableBroadcastBar();
+}
+
+function clearTableBroadcastSelection() {
+    const allCb = document.getElementById('kpiCheckAll');
+    if (allCb) allCb.checked = false;
+    toggleAllTableKpiRows(false);
+}
+
+function syncTableBroadcastBar() {
+    const checked = document.querySelectorAll('.kpi-row-cb:checked');
+    const bar = document.getElementById('kpiBulkBar');
+    const cntEl = document.getElementById('kpiBulkCount');
+    if (cntEl) cntEl.textContent = String(checked.length);
+    if (bar) {
+        bar.classList.toggle('hidden', checked.length === 0);
+        bar.classList.toggle('flex', checked.length > 0);
+    }
+}
+
+function openBroadcastModalForSelectedRows() {
+    const ids = Array.from(document.querySelectorAll('.kpi-row-cb:checked')).map(cb => String(cb.value));
+    if (ids.length === 0) {
+        alert('Centang minimal 1 pegawai pada tabel terlebih dahulu.');
+        return;
+    }
+    clearSingleBroadcastTarget();
+    const m = document.getElementById('modalKpiBroadcast');
+    if (!m) return;
+    const indRadio = m.querySelector('input[name="broadcast_scope"][value="individual"]');
+    if (indRadio) indRadio.checked = true;
+    m.querySelectorAll('.mkb-peg-cb').forEach(cb => {
+        cb.checked = ids.includes(String(cb.value));
+    });
+    updateBroadcastSelectedCount();
+    toggleBroadcastScope();
+    m.classList.remove('hidden');
 }
 
 function openSubmitKpiModal(d) {
