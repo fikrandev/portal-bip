@@ -165,9 +165,12 @@ class AbsenPegawaiController
             $sabtuInfo = !empty($_POST['sabtu_khusus_aktif'])
                 ? ', Sabtu Khusus: ' . substr(trim($_POST['sabtu_jam_masuk_batas'] ?? '07:30'), 0, 5) . ' WITA'
                 : '';
+            $allJamInfo = !empty($_POST['apply_jam_to_all'])
+                ? ' (diseragamkan ke SEMUA pegawai & unit)'
+                : '';
             Response::redirect(
                 url('kelola-absen-pegawai?tab=' . urlencode($returnTab)),
-                "Pengaturan berhasil disimpan! Radius: {$radius}m, Lokasi: {$kantor}, Batas Jam Masuk (Senin-Jumat): " . substr($jamBatas, 0, 5) . " WITA{$sabtuInfo}.",
+                "Pengaturan berhasil disimpan! Radius: {$radius}m, Lokasi: {$kantor}, Batas Jam Masuk (Senin-Jumat): " . substr($jamBatas, 0, 5) . " WITA{$sabtuInfo}{$allJamInfo}.",
                 'success'
             );
         } catch (Throwable $e) {
@@ -205,14 +208,8 @@ class AbsenPegawaiController
         $returnTab = $_POST['return_tab'] ?? 'pegawai';
 
         try {
-            $pegawaiIds = [];
-            if (!empty($_POST['pegawai_ids']) && is_array($_POST['pegawai_ids'])) {
-                $pegawaiIds = array_map('intval', $_POST['pegawai_ids']);
-            } elseif (!empty($_POST['pegawai_ids_csv'])) {
-                $pegawaiIds = array_filter(array_map('intval', explode(',', (string)$_POST['pegawai_ids_csv'])));
-            } elseif (!empty($_POST['pegawai_id'])) {
-                $pegawaiIds = [(int)$_POST['pegawai_id']];
-            }
+            $targetScope = trim((string)($_POST['target_scope'] ?? 'pegawai'));
+            $targetUnit  = trim((string)($_POST['target_unit'] ?? ''));
 
             $namaKantor = trim($_POST['nama_kantor'] ?? '');
             $lat = (float)($_POST['latitude'] ?? 0);
@@ -238,6 +235,57 @@ class AbsenPegawaiController
             $jamMasukBatas = $customJamKerja ? trim($_POST['jam_masuk_batas'] ?? '') : null;
             $jamPulangMulai = $customJamKerja ? trim($_POST['jam_pulang_mulai'] ?? '') : null;
 
+            // Mode berdasarkan Unit (permanen): langsung gunakan saveLokasiUnit agar tercatat resmi sebagai Lokasi Unit
+            if ($targetScope === 'unit' && $tipeDurasi !== 'terjadwal') {
+                if ($targetUnit === '') {
+                    throw new Exception('Silakan pilih Unit Penugasan terlebih dahulu.');
+                }
+                $cnt = AbsenPegawaiModel::saveLokasiUnit(
+                    $targetUnit,
+                    $namaKantor,
+                    $lat,
+                    $lng,
+                    true,
+                    Auth::id(),
+                    $jamMasukMulai,
+                    $jamMasukBatas,
+                    $jamPulangMulai,
+                    $customJamKerja
+                );
+                $infoJam = $customJamKerja
+                    ? ' [Jam Unit: ' . substr((string)$jamMasukBatas, 0, 5) . ' - ' . substr((string)$jamPulangMulai, 0, 5) . ']'
+                    : '';
+                Response::redirect(
+                    url('kelola-absen-pegawai?tab=' . urlencode($returnTab)),
+                    "Lokasi absen Unit '{$targetUnit}' ({$namaKantor}: {$lat}, {$lng}){$infoJam} berhasil diterapkan ke {$cnt} pegawai.",
+                    'success'
+                );
+                return;
+            }
+
+            $pegawaiIds = [];
+            $scopeDesc = '';
+            if ($targetScope === 'all') {
+                $pegawaiIds = AbsenPegawaiModel::getActivePegawaiIdsByScope('all');
+                $scopeDesc = ' (Semua Pegawai)';
+            } elseif ($targetScope === 'unit') {
+                if ($targetUnit === '') {
+                    throw new Exception('Silakan pilih Unit Penugasan terlebih dahulu.');
+                }
+                $pegawaiIds = AbsenPegawaiModel::getActivePegawaiIdsByScope('unit', $targetUnit);
+                $scopeDesc = " (Unit {$targetUnit})";
+            } elseif (!empty($_POST['pegawai_ids']) && is_array($_POST['pegawai_ids'])) {
+                $pegawaiIds = array_map('intval', $_POST['pegawai_ids']);
+            } elseif (!empty($_POST['pegawai_ids_csv'])) {
+                $pegawaiIds = array_filter(array_map('intval', explode(',', (string)$_POST['pegawai_ids_csv'])));
+            } elseif (!empty($_POST['pegawai_id'])) {
+                $pegawaiIds = [(int)$_POST['pegawai_id']];
+            }
+
+            if (empty($pegawaiIds)) {
+                throw new Exception('Tidak ada pegawai aktif yang sesuai dengan sasaran yang dipilih.');
+            }
+
             $cnt = AbsenPegawaiModel::saveLokasiPegawai(
                 $pegawaiIds,
                 $namaKantor,
@@ -258,12 +306,12 @@ class AbsenPegawaiController
                 ? ' [Terjadwal: ' . ($hariAktif ?: 'Semua Hari') . ($tglMulai ? " ({$tglMulai} s/d {$tglSelesai})" : '') . ']'
                 : ' [Permanen]';
             $infoJam = $customJamKerja
-                ? ' [Jam Khusus: ' . substr($jamMasukBatas, 0, 5) . ' - ' . substr($jamPulangMulai, 0, 5) . ']'
+                ? ' [Jam Khusus: ' . substr((string)$jamMasukBatas, 0, 5) . ' - ' . substr((string)$jamPulangMulai, 0, 5) . ']'
                 : '';
 
             Response::redirect(
                 url('kelola-absen-pegawai?tab=' . urlencode($returnTab)),
-                "Lokasi absen custom ({$namaKantor}: {$lat}, {$lng}){$infoJadwal}{$infoJam} berhasil disimpan untuk {$cnt} pegawai.",
+                "Lokasi absen custom ({$namaKantor}: {$lat}, {$lng}){$infoJadwal}{$infoJam} berhasil disimpan untuk {$cnt} pegawai{$scopeDesc}.",
                 'success'
             );
         } catch (Throwable $e) {
@@ -280,8 +328,21 @@ class AbsenPegawaiController
         $returnTab = $_POST['return_tab'] ?? 'pegawai';
 
         try {
+            $targetScope = trim((string)($_POST['target_scope'] ?? 'pegawai'));
+            $targetUnit  = trim((string)($_POST['target_unit'] ?? ''));
+
             $pegawaiIds = [];
-            if (!empty($_POST['pegawai_ids']) && is_array($_POST['pegawai_ids'])) {
+            $scopeLabel = '';
+            if ($targetScope === 'all') {
+                $pegawaiIds = AbsenPegawaiModel::getActivePegawaiIdsByScope('all');
+                $scopeLabel = ' (Semua Pegawai)';
+            } elseif ($targetScope === 'unit') {
+                if ($targetUnit === '') {
+                    throw new Exception('Silakan pilih Unit Penugasan terlebih dahulu.');
+                }
+                $pegawaiIds = AbsenPegawaiModel::getActivePegawaiIdsByScope('unit', $targetUnit);
+                $scopeLabel = " (Unit {$targetUnit})";
+            } elseif (!empty($_POST['pegawai_ids']) && is_array($_POST['pegawai_ids'])) {
                 $pegawaiIds = array_map('intval', $_POST['pegawai_ids']);
             } elseif (!empty($_POST['pegawai_ids_csv'])) {
                 $pegawaiIds = array_filter(array_map('intval', explode(',', (string)$_POST['pegawai_ids_csv'])));
@@ -290,7 +351,7 @@ class AbsenPegawaiController
             }
 
             if (empty($pegawaiIds)) {
-                throw new Exception('Silakan pilih minimal 1 pegawai.');
+                throw new Exception('Tidak ada pegawai aktif yang sesuai dengan sasaran yang dipilih.');
             }
 
             $modeJam = $_POST['mode_jam_kerja'] ?? 'custom';
@@ -303,18 +364,36 @@ class AbsenPegawaiController
                 ? $_POST['hari_custom']
                 : null;
 
-            $cnt = AbsenPegawaiModel::saveJamKerjaPegawai(
-                $pegawaiIds,
-                $jamMasukMulai,
-                $jamMasukBatas,
-                $jamPulangMulai,
-                $resetToGlobal,
-                Auth::id(),
-                $jamHarian
-            );
+            // Jika Ubah Jam Semuanya (target_scope = 'all') dan mode sama setiap hari, sekalian perbarui jam global agar konsisten
+            $effectiveUnit = AbsenPegawaiModel::getEffectiveUserUnit();
+            if ($targetScope === 'all' && !$isPerHari && !$resetToGlobal && empty($effectiveUnit)) {
+                $globalCfg = AbsenPegawaiModel::getPengaturanGlobal();
+                $globalCfg['jam_masuk_mulai']  = $jamMasukMulai ?: ($globalCfg['jam_masuk_mulai'] ?? '06:00:00');
+                $globalCfg['jam_masuk_batas']  = $jamMasukBatas ?: ($globalCfg['jam_masuk_batas'] ?? '07:30:00');
+                $globalCfg['jam_pulang_mulai'] = $jamPulangMulai ?: ($globalCfg['jam_pulang_mulai'] ?? '15:00:00');
+                $globalCfg['apply_jam_to_all'] = 1;
+                AbsenPegawaiModel::savePengaturanGlobal($globalCfg, Auth::id());
+                $cnt = count($pegawaiIds);
+            } else {
+                $cnt = AbsenPegawaiModel::saveJamKerjaPegawai(
+                    $pegawaiIds,
+                    $jamMasukMulai,
+                    $jamMasukBatas,
+                    $jamPulangMulai,
+                    $resetToGlobal,
+                    Auth::id(),
+                    $jamHarian
+                );
+                // Jika reset global untuk semua/unit, bersihkan juga jam khusus unit terkait
+                if ($resetToGlobal && $targetScope === 'all' && empty($effectiveUnit)) {
+                    AbsenPegawaiModel::db()->query("UPDATE `absen_pegawai_lokasi_unit` SET `jam_masuk_mulai` = NULL, `jam_masuk_batas` = NULL, `jam_pulang_mulai` = NULL, `updated_by` = ?", [Auth::id()]);
+                } elseif ($resetToGlobal && $targetScope === 'unit' && $targetUnit !== '') {
+                    AbsenPegawaiModel::db()->query("UPDATE `absen_pegawai_lokasi_unit` SET `jam_masuk_mulai` = NULL, `jam_masuk_batas` = NULL, `jam_pulang_mulai` = NULL, `updated_by` = ? WHERE UPPER(TRIM(`unit_tugas`)) = UPPER(?)", [Auth::id(), $targetUnit]);
+                }
+            }
 
             if ($resetToGlobal) {
-                $msg = "Jam kerja {$cnt} pegawai berhasil di-reset kembali mengikuti Jam Kerja Global (Semua).";
+                $msg = "Jam kerja {$cnt} pegawai{$scopeLabel} berhasil di-reset kembali mengikuti Jam Kerja Global (Semua).";
             } elseif ($isPerHari) {
                 $dayShort = [1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu', 7 => 'Minggu'];
                 $parts = [];
@@ -324,9 +403,9 @@ class AbsenPegawaiController
                     }
                 }
                 $summary = !empty($parts) ? implode(', ', $parts) : 'Per Hari';
-                $msg = "Jadwal jam kerja khusus per hari ({$summary}) berhasil disimpan untuk {$cnt} pegawai.";
+                $msg = "Jadwal jam kerja khusus per hari ({$summary}) berhasil disimpan untuk {$cnt} pegawai{$scopeLabel}.";
             } else {
-                $msg = "Jam kerja khusus (Batas Masuk: " . substr($jamMasukBatas, 0, 5) . ", Pulang: " . substr($jamPulangMulai, 0, 5) . ") berhasil disimpan untuk {$cnt} pegawai.";
+                $msg = "Jam kerja (Batas Masuk: " . substr($jamMasukBatas, 0, 5) . ", Pulang: " . substr($jamPulangMulai, 0, 5) . ") berhasil diterapkan untuk {$cnt} pegawai{$scopeLabel}.";
             }
 
             Response::redirect(url('kelola-absen-pegawai?tab=' . urlencode($returnTab)), $msg, 'success');
@@ -411,12 +490,31 @@ class AbsenPegawaiController
             $lat = (float)($_POST['latitude'] ?? 0);
             $lng = (float)($_POST['longitude'] ?? 0);
             $overwriteCustom = !empty($_POST['overwrite_custom_pegawai']);
+            $useCustomJamUnit = (($_POST['tipe_jam_unit'] ?? 'global') === 'custom');
+            $jamMasukMulai = $useCustomJamUnit ? trim($_POST['jam_masuk_mulai'] ?? '') : null;
+            $jamMasukBatas = $useCustomJamUnit ? trim($_POST['jam_masuk_batas'] ?? '') : null;
+            $jamPulangMulai = $useCustomJamUnit ? trim($_POST['jam_pulang_mulai'] ?? '') : null;
 
-            $cnt = AbsenPegawaiModel::saveLokasiUnit($unitTugas, $namaKantor, $lat, $lng, $overwriteCustom, Auth::id());
+            $cnt = AbsenPegawaiModel::saveLokasiUnit(
+                $unitTugas,
+                $namaKantor,
+                $lat,
+                $lng,
+                $overwriteCustom,
+                Auth::id(),
+                $jamMasukMulai,
+                $jamMasukBatas,
+                $jamPulangMulai,
+                $useCustomJamUnit
+            );
+
+            $jamUnitInfo = $useCustomJamUnit
+                ? ' [Jam Unit: ' . substr((string)$jamMasukBatas, 0, 5) . ' - ' . substr((string)$jamPulangMulai, 0, 5) . ' WITA]'
+                : '';
 
             Response::redirect(
                 url('kelola-absen-pegawai?tab=' . urlencode($returnTab)),
-                "Lokasi absen Unit '{$unitTugas}' ({$namaKantor}) berhasil disimpan dan diterapkan ke {$cnt} pegawai.",
+                "Lokasi absen Unit '{$unitTugas}' ({$namaKantor}){$jamUnitInfo} berhasil disimpan dan diterapkan ke {$cnt} pegawai.",
                 'success'
             );
         } catch (Throwable $e) {

@@ -1487,6 +1487,55 @@ class AbsenPegawaiModel
             SET `nama_kantor` = ?, `latitude` = ?, `longitude` = ?
             WHERE `mode_lokasi` = 'default'
         ", [$namaKantor, $lat, $lng]);
+
+        // Jika opsi "Terapkan Jam Global ke SEMUA pegawai" dicentang, seragamkan seluruh pegawai & unit
+        if (!empty($data['apply_jam_to_all'])) {
+            $allIds = self::getActivePegawaiIdsByScope('all');
+            if (!empty($allIds)) {
+                $ph = implode(',', array_fill(0, count($allIds), '?'));
+                self::db()->query(
+                    "UPDATE `absen_pegawai_lokasi` SET `jam_masuk_mulai` = NULL, `jam_masuk_batas` = NULL, `jam_pulang_mulai` = NULL, `updated_by` = ? WHERE `pegawai_id` IN ({$ph})",
+                    array_merge([$userId], $allIds)
+                );
+                self::db()->query("DELETE FROM `absen_pegawai_jam_harian` WHERE `pegawai_id` IN ({$ph})", $allIds);
+            }
+            $effectiveUnit = self::getEffectiveUserUnit();
+            if (empty($effectiveUnit)) {
+                self::db()->query("UPDATE `absen_pegawai_lokasi_unit` SET `jam_masuk_mulai` = NULL, `jam_masuk_batas` = NULL, `jam_pulang_mulai` = NULL, `updated_by` = ?", [$userId]);
+            } else {
+                $uParams = [$userId];
+                $uCond = self::getUnitFilterSql('unit_tugas', $uParams, $effectiveUnit);
+                self::db()->query("UPDATE `absen_pegawai_lokasi_unit` SET `jam_masuk_mulai` = NULL, `jam_masuk_batas` = NULL, `jam_pulang_mulai` = NULL, `updated_by` = ? WHERE ({$uCond})", $uParams);
+            }
+        }
+    }
+
+    /**
+     * Ambil seluruh ID pegawai aktif berdasarkan sasaran ('all' = semua pegawai, 'unit' = berdasarkan unit penugasan aktif)
+     * Menghormati pembatasan RBAC unit/jenjang jika berlaku.
+     */
+    public static function getActivePegawaiIdsByScope(string $scope = 'all', ?string $unitTugas = null): array
+    {
+        self::init();
+        $params = [];
+        $unitColExpr = "(mu.nama COLLATE utf8mb4_unicode_ci)";
+        $reqUnit = ($scope === 'unit') ? trim((string)$unitTugas) : null;
+        if ($scope === 'unit' && ($reqUnit === null || $reqUnit === '')) {
+            return [];
+        }
+        $uCond = self::getUnitFilterSql($unitColExpr, $params, $reqUnit);
+
+        $rows = self::db()->findAll("
+            SELECT DISTINCT p.id
+            FROM `pegawai` p
+            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
+            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+            WHERE p.is_active = 1 AND ({$uCond})
+            ORDER BY p.id ASC
+        ", $params);
+
+        return array_values(array_unique(array_map(static fn($r) => (int)$r['id'], $rows)));
     }
 
     /**
@@ -1783,6 +1832,7 @@ class AbsenPegawaiModel
             $cu = $customMap[$uName] ?? null;
             $isCustomUnit = ($cu && (int)$cu['is_custom'] === 1);
 
+            $isCustomJamUnit = ($cu && (!empty($cu['jam_masuk_batas']) || !empty($cu['jam_pulang_mulai'])));
             $result[] = [
                 'unit_tugas' => $uName,
                 'total_pegawai' => (int)$ur['total_pegawai'],
@@ -1791,6 +1841,10 @@ class AbsenPegawaiModel
                 'nama_kantor' => $isCustomUnit ? $cu['nama_kantor'] : $global['nama_kantor_default'],
                 'latitude' => $isCustomUnit ? (float)$cu['latitude'] : (float)$global['latitude_default'],
                 'longitude' => $isCustomUnit ? (float)$cu['longitude'] : (float)$global['longitude_default'],
+                'is_custom_jam_unit' => $isCustomJamUnit,
+                'jam_masuk_mulai' => $isCustomJamUnit && !empty($cu['jam_masuk_mulai']) ? $cu['jam_masuk_mulai'] : ($global['jam_masuk_mulai'] ?: '06:00:00'),
+                'jam_masuk_batas' => $isCustomJamUnit && !empty($cu['jam_masuk_batas']) ? $cu['jam_masuk_batas'] : ($global['jam_masuk_batas'] ?: '07:30:00'),
+                'jam_pulang_mulai' => $isCustomJamUnit && !empty($cu['jam_pulang_mulai']) ? $cu['jam_pulang_mulai'] : ($global['jam_pulang_mulai'] ?: '15:00:00'),
                 'radius_meter' => (int)$global['radius_meter'],
                 'updated_at' => $cu['updated_at'] ?? null
             ];
@@ -1800,11 +1854,21 @@ class AbsenPegawaiModel
     }
 
     /**
-     * Simpan lokasi absen custom untuk 1 Unit Tugas
-     * Jika $forceOverwriteCustomPegawai = true, pegawai di unit tersebut yang tadinya punya custom individu juga ikut disamakan ke lokasi unit ini.
+     * Simpan lokasi absen (dan opsional jam kerja) custom untuk 1 Unit Tugas
+     * Jika $forceOverwriteCustomPegawai = true, pegawai di unit tersebut yang tadinya punya custom individu juga ikut disamakan ke lokasi/jam unit ini.
      */
-    public static function saveLokasiUnit(string $unitTugas, string $namaKantor, float $latitude, float $longitude, bool $forceOverwriteCustomPegawai = true, ?int $userId = null): int
-    {
+    public static function saveLokasiUnit(
+        string $unitTugas,
+        string $namaKantor,
+        float $latitude,
+        float $longitude,
+        bool $forceOverwriteCustomPegawai = true,
+        ?int $userId = null,
+        ?string $jamMasukMulai = null,
+        ?string $jamMasukBatas = null,
+        ?string $jamPulangMulai = null,
+        bool $useCustomJamUnit = false
+    ): int {
         self::init();
         $unitTugas = trim($unitTugas);
         $namaKantor = trim($namaKantor);
@@ -1812,31 +1876,30 @@ class AbsenPegawaiModel
             throw new Exception('Nama Unit dan Nama Kantor Tempat Absen wajib diisi.');
         }
 
+        $jmMulai = $useCustomJamUnit ? self::normalizeTimeStr($jamMasukMulai, '06:00:00') : null;
+        $jmBatas = $useCustomJamUnit ? self::normalizeTimeStr($jamMasukBatas, '07:30:00') : null;
+        $jmPulang = $useCustomJamUnit ? self::normalizeTimeStr($jamPulangMulai, '15:00:00') : null;
+
         self::db()->query("
             INSERT INTO `absen_pegawai_lokasi_unit`
-            (`unit_tugas`, `nama_kantor`, `latitude`, `longitude`, `is_custom`, `updated_by`)
-            VALUES (?, ?, ?, ?, 1, ?)
+            (`unit_tugas`, `nama_kantor`, `latitude`, `longitude`, `is_custom`, `jam_masuk_mulai`, `jam_masuk_batas`, `jam_pulang_mulai`, `updated_by`)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE
                 `nama_kantor` = VALUES(`nama_kantor`),
                 `latitude` = VALUES(`latitude`),
                 `longitude` = VALUES(`longitude`),
                 `is_custom` = 1,
+                `jam_masuk_mulai` = VALUES(`jam_masuk_mulai`),
+                `jam_masuk_batas` = VALUES(`jam_masuk_batas`),
+                `jam_pulang_mulai` = VALUES(`jam_pulang_mulai`),
                 `updated_by` = VALUES(`updated_by`)
-        ", [$unitTugas, $namaKantor, $latitude, $longitude, $userId]);
+        ", [$unitTugas, $namaKantor, $latitude, $longitude, $jmMulai, $jmBatas, $jmPulang, $userId]);
 
         // Ambil daftar pegawai yang ditugaskan pada unit tersebut di Penugasan Pegawai aktif
-        $pegawaiUnit = self::db()->findAll("
-            SELECT DISTINCT p.id
-            FROM `pegawai` p
-            INNER JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
-            INNER JOIN `penugasan_grup` pg ON pg.id = pp.grup_id AND pg.is_active = 1
-            INNER JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
-            WHERE p.is_active = 1 AND UPPER(TRIM(mu.nama)) = UPPER(?)
-        ", [$unitTugas]);
+        $pegawaiIds = self::getActivePegawaiIdsByScope('unit', $unitTugas);
 
         $affected = 0;
-        foreach ($pegawaiUnit as $p) {
-            $pid = (int)$p['id'];
+        foreach ($pegawaiIds as $pid) {
             $existing = self::db()->find("SELECT mode_lokasi FROM `absen_pegawai_lokasi` WHERE `pegawai_id` = ?", [$pid]);
 
             if ($existing && $existing['mode_lokasi'] === 'custom' && !$forceOverwriteCustomPegawai) {
@@ -1845,16 +1908,35 @@ class AbsenPegawaiModel
 
             self::db()->query("
                 INSERT INTO `absen_pegawai_lokasi`
-                (`pegawai_id`, `mode_lokasi`, `nama_kantor`, `latitude`, `longitude`, `keterangan`, `updated_by`)
-                VALUES (?, 'unit', ?, ?, ?, ?, ?)
+                (`pegawai_id`, `mode_lokasi`, `nama_kantor`, `latitude`, `longitude`, `tanggal_mulai`, `tanggal_selesai`, `hari_aktif`, `jam_masuk_mulai`, `jam_masuk_batas`, `jam_pulang_mulai`, `keterangan`, `updated_by`)
+                VALUES (?, 'unit', ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     `mode_lokasi` = 'unit',
                     `nama_kantor` = VALUES(`nama_kantor`),
                     `latitude` = VALUES(`latitude`),
                     `longitude` = VALUES(`longitude`),
+                    `tanggal_mulai` = NULL,
+                    `tanggal_selesai` = NULL,
+                    `hari_aktif` = NULL,
+                    `jam_masuk_mulai` = IF(? = 1, NULL, `jam_masuk_mulai`),
+                    `jam_masuk_batas` = IF(? = 1, NULL, `jam_masuk_batas`),
+                    `jam_pulang_mulai` = IF(? = 1, NULL, `jam_pulang_mulai`),
                     `keterangan` = VALUES(`keterangan`),
                     `updated_by` = VALUES(`updated_by`)
-            ", [$pid, $namaKantor, $latitude, $longitude, "Mengikuti lokasi Unit {$unitTugas}", $userId]);
+            ", [
+                $pid,
+                $namaKantor,
+                $latitude,
+                $longitude,
+                "Mengikuti lokasi Unit {$unitTugas}",
+                $userId,
+                $useCustomJamUnit ? 1 : 0,
+                $useCustomJamUnit ? 1 : 0,
+                $useCustomJamUnit ? 1 : 0,
+            ]);
+            if ($useCustomJamUnit && $forceOverwriteCustomPegawai) {
+                self::db()->query("DELETE FROM `absen_pegawai_jam_harian` WHERE `pegawai_id` = ?", [$pid]);
+            }
             $affected++;
         }
 

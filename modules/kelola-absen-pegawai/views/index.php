@@ -562,16 +562,22 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-                    <button type="button" onclick="openModalCustomPegawai()"
-                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/25 transition-all cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"/></svg>
-                        <span>+ Custom Lokasi Pegawai</span>
+                    <button type="button" onclick="openModalJamKerjaScope('all')"
+                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold text-xs shadow-lg shadow-amber-500/25 transition-all cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
+                        <span>⏰ Ubah Jam Semuanya</span>
                     </button>
 
                     <button type="button" onclick="openModalCustomUnit()"
-                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 backdrop-blur-sm transition-all cursor-pointer">
+                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-purple-500/25 transition-all cursor-pointer">
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 21h19.5m-18-18v18m10.5-18v18m6-13.5V21"/></svg>
-                        <span>+ Custom Lokasi Unit</span>
+                        <span>🏢 Lokasi &amp; Jam Per Unit</span>
+                    </button>
+
+                    <button type="button" onclick="openModalCustomPegawai()"
+                        class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/25 transition-all cursor-pointer">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"/></svg>
+                        <span>+ Lokasi Custom</span>
                     </button>
 
                     <a href="<?= url('kelola-absen-pegawai/export') ?>" data-no-pjax
@@ -1771,6 +1777,10 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                 $latU = number_format((float)$ul['latitude'], 6, '.', '');
                 $lngU = number_format((float)$ul['longitude'], 6, '.', '');
                 $isCustomU = !empty($ul['is_custom_unit']);
+                $isCustomJamU = !empty($ul['is_custom_jam_unit']);
+                $jmMulaiU = substr((string)($ul['jam_masuk_mulai'] ?? $jamMasukMulai), 0, 5);
+                $jmBatasU = substr((string)($ul['jam_masuk_batas'] ?? $jamMasukBatas), 0, 5);
+                $jmPulangU = substr((string)($ul['jam_pulang_mulai'] ?? $jamPulangMulai), 0, 5);
             ?>
                 <div class="bg-white rounded-2xl p-5 border <?= $isCustomU ? 'border-purple-300 shadow-sm' : 'border-slate-200/80 shadow-xs' ?> flex flex-col justify-between space-y-4">
                     <div>
@@ -1802,6 +1812,15 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                                 </div>
                             </div>
                             <div class="flex items-center justify-between pt-1 border-t border-slate-200/60">
+                                <span class="text-[11px] text-slate-500">
+                                    ⏰ Jam:
+                                    <strong class="<?= $isCustomJamU ? 'text-amber-700' : 'text-slate-700' ?>">
+                                        <?= e($jmBatasU) ?> – <?= e($jmPulangU) ?>
+                                    </strong>
+                                    <span class="text-[10px] <?= $isCustomJamU ? 'text-amber-600 font-bold' : 'text-slate-400' ?>">(<?= $isCustomJamU ? 'Khusus Unit' : 'Global' ?>)</span>
+                                </span>
+                            </div>
+                            <div class="flex items-center justify-between pt-1 border-t border-slate-200/60">
                                 <span class="text-[11px] text-slate-500">Radius Global: <strong class="text-emerald-700"><?= (int)$ul['radius_meter'] ?> Meter</strong></span>
                                 <a href="https://www.google.com/maps?q=<?= $latU ?>,<?= $lngU ?>" target="_blank" class="text-[11px] font-bold text-sky-600 hover:underline">
                                     Lihat Maps &rarr;
@@ -1812,9 +1831,9 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
 
                     <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
                         <button type="button"
-                            onclick="openModalCustomUnit(<?= htmlspecialchars(json_encode($ul['unit_tugas']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($ul['nama_kantor']), ENT_QUOTES, 'UTF-8') ?>, '<?= $latU ?>', '<?= $lngU ?>')"
+                            onclick="openModalCustomUnit(<?= htmlspecialchars(json_encode($ul['unit_tugas']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($ul['nama_kantor']), ENT_QUOTES, 'UTF-8') ?>, '<?= $latU ?>', '<?= $lngU ?>', '<?= $isCustomJamU ? 'custom' : 'global' ?>', '<?= e($jmMulaiU) ?>', '<?= e($jmBatasU) ?>', '<?= e($jmPulangU) ?>')"
                             class="flex-1 py-2 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs text-center cursor-pointer transition-colors">
-                            Atur Lokasi Unit
+                            Atur Lokasi &amp; Jam Unit
                         </button>
 
                         <?php if ($isCustomU): ?>
@@ -1960,6 +1979,17 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                                     </div>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Opsi Terapkan Seragam ke SEMUA Pegawai & Unit -->
+                        <div class="pt-3 mt-1 border-t border-amber-200/80">
+                            <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/90 border border-amber-300 cursor-pointer">
+                                <input type="checkbox" name="apply_jam_to_all" value="1" class="mt-0.5 rounded text-amber-600 focus:ring-amber-500">
+                                <div>
+                                    <span class="block text-xs font-extrabold text-amber-950">🌐 Ubah Jam Semuanya Sekaligus (Timpa Jam Khusus Pegawai &amp; Unit)</span>
+                                    <span class="block text-[10.5px] text-amber-800">Centang agar SELURUH pegawai &amp; unit langsung mengikuti jam kerja baru di atas tanpa terkecuali.</span>
+                                </div>
+                            </label>
                         </div>
                     </div>
 
@@ -2382,6 +2412,38 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
             <input type="hidden" name="return_tab" value="pegawai">
             <input type="hidden" name="pegawai_ids_csv" id="modal_peg_ids_csv" value="">
 
+            <!-- Sasaran Penerapan Lokasi: Per Unit / Semua Pegawai / Per Pegawai -->
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <label class="block text-[11px] font-extrabold text-slate-700">Sasaran Penerapan Lokasi:</label>
+                <div class="grid grid-cols-3 gap-2 text-[11px]">
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 cursor-pointer hover:border-purple-400">
+                        <input type="radio" name="target_scope" id="peg_scope_unit" value="unit" onchange="toggleModalPegScope()" class="text-purple-600">
+                        <span>🏢 Per Unit</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 cursor-pointer hover:border-emerald-400">
+                        <input type="radio" name="target_scope" id="peg_scope_all" value="all" onchange="toggleModalPegScope()" class="text-emerald-600">
+                        <span>🌐 Semua</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 cursor-pointer hover:border-sky-400">
+                        <input type="radio" name="target_scope" id="peg_scope_pegawai" value="pegawai" checked onchange="toggleModalPegScope()" class="text-sky-600">
+                        <span>👤 Pegawai</span>
+                    </label>
+                </div>
+            </div>
+
+            <div id="modal_peg_unit_wrapper" class="hidden">
+                <label class="block text-xs font-bold text-purple-900 mb-1">Pilih Unit Penugasan <span class="text-rose-500">*</span></label>
+                <select name="target_unit" id="modal_peg_target_unit" class="w-full px-3.5 py-2.5 rounded-xl border border-purple-300 bg-purple-50/40 text-xs font-bold text-slate-800 outline-none focus:border-purple-500">
+                    <?php foreach ($unitLokasiList as $ul): ?>
+                        <option value="<?= e($ul['unit_tugas']) ?>"><?= e($ul['unit_tugas']) ?> (<?= (int)$ul['total_pegawai'] ?> Pegawai)</option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div id="modal_peg_all_banner" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">
+                🌐 Lokasi absen ini akan diterapkan ke <strong>SEMUA pegawai aktif</strong> (<?= number_format($stats['totalPegawai']) ?> pegawai) sekaligus.
+            </div>
+
             <div id="modal_peg_select_wrapper">
                 <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Pegawai <span class="text-rose-500">*</span></label>
                 <select name="pegawai_id" id="modal_peg_select" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:border-primary-500">
@@ -2573,6 +2635,38 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
             <?= CSRF::field() ?>
             <input type="hidden" name="return_tab" value="pegawai">
             <input type="hidden" name="pegawai_ids_csv" id="modal_jam_ids_csv" value="">
+
+            <!-- Sasaran Penerapan Jam Kerja: Semua Pegawai / Per Unit / Per Pegawai -->
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <label class="block text-[11px] font-extrabold text-slate-700">Sasaran Perubahan Jam Kerja:</label>
+                <div class="grid grid-cols-3 gap-2 text-[11px]">
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-amber-200 bg-amber-50/60 font-extrabold text-amber-950 cursor-pointer hover:border-amber-400">
+                        <input type="radio" name="target_scope" id="jam_scope_all" value="all" onchange="toggleModalJamScope()" class="text-amber-600">
+                        <span>🌐 Semua Pegawai</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-purple-200 bg-purple-50/60 font-extrabold text-purple-950 cursor-pointer hover:border-purple-400">
+                        <input type="radio" name="target_scope" id="jam_scope_unit" value="unit" onchange="toggleModalJamScope()" class="text-purple-600">
+                        <span>🏢 Per Unit</span>
+                    </label>
+                    <label class="flex items-center justify-center gap-1.5 p-2 rounded-xl border border-slate-200 bg-white font-bold text-slate-800 cursor-pointer hover:border-sky-400">
+                        <input type="radio" name="target_scope" id="jam_scope_pegawai" value="pegawai" checked onchange="toggleModalJamScope()" class="text-sky-600">
+                        <span>👤 Per Pegawai</span>
+                    </label>
+                </div>
+            </div>
+
+            <div id="modal_jam_all_banner" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950">
+                🌐 <strong>Ubah Jam Semuanya:</strong> Perubahan jam kerja di bawah ini akan langsung diterapkan ke <strong>SEMUA <?= number_format($stats['totalPegawai']) ?> pegawai aktif</strong> sekaligus.
+            </div>
+
+            <div id="modal_jam_unit_wrapper" class="hidden">
+                <label class="block text-xs font-bold text-purple-900 mb-1">Pilih Unit Penugasan <span class="text-rose-500">*</span></label>
+                <select name="target_unit" id="modal_jam_target_unit" class="w-full px-3.5 py-2.5 rounded-xl border border-purple-300 bg-purple-50/40 text-xs font-bold text-slate-800 outline-none focus:border-purple-500">
+                    <?php foreach ($unitLokasiList as $ul): ?>
+                        <option value="<?= e($ul['unit_tugas']) ?>"><?= e($ul['unit_tugas']) ?> (<?= (int)$ul['total_pegawai'] ?> Pegawai)</option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
 
             <div id="modal_jam_select_wrapper">
                 <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Pegawai <span class="text-rose-500">*</span></label>
@@ -2774,6 +2868,40 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                     </button>
                 </div>
                 <div id="mapUnitPicker" class="w-full h-48 rounded-2xl border border-slate-200 overflow-hidden"></div>
+            </div>
+
+            <!-- Pengaturan Jam Kerja Khusus Unit (Opsional) -->
+            <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-amber-950">⏰ Jam Kerja Unit Ini:</span>
+                    <div class="flex items-center gap-3 text-xs">
+                        <label class="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                            <input type="radio" name="tipe_jam_unit" id="unit_jam_global" value="global" checked onchange="toggleModalUnitJam()" class="text-amber-600">
+                            <span>Ikuti Jam Global</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 font-bold text-amber-900 cursor-pointer">
+                            <input type="radio" name="tipe_jam_unit" id="unit_jam_custom" value="custom" onchange="toggleModalUnitJam()" class="text-amber-600">
+                            <span>Jam Khusus Unit</span>
+                        </label>
+                    </div>
+                </div>
+                <div id="box_unit_jam_inputs" class="hidden grid grid-cols-3 gap-2.5 pt-1">
+                    <div>
+                        <label class="block text-[10.5px] font-bold text-amber-900 mb-1">Mulai Check-in</label>
+                        <input type="time" name="jam_masuk_mulai" id="modal_unit_jam_mulai" value="<?= substr($jamMasukMulai, 0, 5) ?>"
+                               class="w-full px-2.5 py-1.5 rounded-xl border border-amber-300 bg-white text-xs font-bold text-slate-800 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[10.5px] font-bold text-rose-700 mb-1">Batas Masuk</label>
+                        <input type="time" name="jam_masuk_batas" id="modal_unit_jam_batas" value="<?= substr($jamMasukBatas, 0, 5) ?>"
+                               class="w-full px-2.5 py-1.5 rounded-xl border border-rose-300 bg-white text-xs font-extrabold text-rose-700 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[10.5px] font-bold text-amber-900 mb-1">Buka Check-out</label>
+                        <input type="time" name="jam_pulang_mulai" id="modal_unit_jam_pulang" value="<?= substr($jamPulangMulai, 0, 5) ?>"
+                               class="w-full px-2.5 py-1.5 rounded-xl border border-amber-300 bg-white text-xs font-bold text-slate-800 outline-none">
+                    </div>
+                </div>
             </div>
 
             <label class="flex items-center gap-2 p-3 rounded-xl bg-purple-50 border border-purple-200 cursor-pointer">
@@ -3645,16 +3773,26 @@ function presetJadwalPegawai(mode) {
     }
 }
 
+function toggleModalPegScope() {
+    const scope = document.querySelector('#modalCustomPegawai input[name="target_scope"]:checked')?.value || 'pegawai';
+    const hasBulkCsv = !!(document.getElementById('modal_peg_ids_csv')?.value);
+    document.getElementById('modal_peg_unit_wrapper')?.classList.toggle('hidden', scope !== 'unit');
+    document.getElementById('modal_peg_all_banner')?.classList.toggle('hidden', scope !== 'all');
+    document.getElementById('modal_peg_select_wrapper')?.classList.toggle('hidden', scope !== 'pegawai' || hasBulkCsv);
+    document.getElementById('modal_peg_bulk_banner')?.classList.toggle('hidden', scope !== 'pegawai' || !hasBulkCsv);
+}
+
 function openModalCustomPegawai(pegawaiId = null, namaPegawai = '', namaKantor = '', lat = '', lng = '', tglMulai = '', tglSelesai = '', hariAktif = '', ket = '', tipeJam = 'global', jmMulai = '', jmBatas = '', jmPulang = '') {
     document.getElementById('modal_peg_ids_csv').value = '';
-    document.getElementById('modal_peg_select_wrapper').classList.remove('hidden');
-    document.getElementById('modal_peg_bulk_banner').classList.add('hidden');
+    const rPeg = document.getElementById('peg_scope_pegawai');
+    if (rPeg) rPeg.checked = true;
+    toggleModalPegScope();
 
     if (pegawaiId) {
         document.getElementById('modal_peg_select').value = String(pegawaiId);
         document.getElementById('modal_peg_title').textContent = 'Atur Lokasi & Jam: ' + namaPegawai;
     } else {
-        document.getElementById('modal_peg_title').textContent = 'Atur Lokasi Absen Custom Pegawai';
+        document.getElementById('modal_peg_title').textContent = 'Atur Lokasi Absen (Unit / Semua / Pegawai)';
     }
 
     document.getElementById('modal_peg_kantor').value = namaKantor || DEFAULT_KANTOR;
@@ -3708,8 +3846,9 @@ function openBulkCustomPegawai() {
         return;
     }
     document.getElementById('modal_peg_ids_csv').value = ids.join(',');
-    document.getElementById('modal_peg_select_wrapper').classList.add('hidden');
-    document.getElementById('modal_peg_bulk_banner').classList.remove('hidden');
+    const rPeg = document.getElementById('peg_scope_pegawai');
+    if (rPeg) rPeg.checked = true;
+    toggleModalPegScope();
     document.getElementById('modal_peg_bulk_count').textContent = ids.length;
     document.getElementById('modal_peg_title').textContent = 'Atur Lokasi Custom (' + ids.length + ' Pegawai Terpilih)';
     document.getElementById('modal_peg_kantor').value = DEFAULT_KANTOR;
@@ -3825,16 +3964,49 @@ function toggleModalJamMode() {
     }
 }
 
+function toggleModalJamScope() {
+    const scope = document.querySelector('#modalCustomJamKerja input[name="target_scope"]:checked')?.value || 'pegawai';
+    const hasBulkCsv = !!(document.getElementById('modal_jam_ids_csv')?.value);
+    document.getElementById('modal_jam_all_banner')?.classList.toggle('hidden', scope !== 'all');
+    document.getElementById('modal_jam_unit_wrapper')?.classList.toggle('hidden', scope !== 'unit');
+    document.getElementById('modal_jam_select_wrapper')?.classList.toggle('hidden', scope !== 'pegawai' || hasBulkCsv);
+    document.getElementById('modal_jam_bulk_banner')?.classList.toggle('hidden', scope !== 'pegawai' || !hasBulkCsv);
+    if (scope === 'all') {
+        document.getElementById('modal_jam_title').textContent = '⏰ Ubah Jam Kerja Semua Pegawai';
+    } else if (scope === 'unit') {
+        document.getElementById('modal_jam_title').textContent = '🏢 Ubah Jam Kerja Berdasarkan Unit';
+    }
+}
+
+function openModalJamKerjaScope(scope = 'all') {
+    document.getElementById('modal_jam_ids_csv').value = '';
+    const rEl = document.getElementById(scope === 'unit' ? 'jam_scope_unit' : (scope === 'all' ? 'jam_scope_all' : 'jam_scope_pegawai'));
+    if (rEl) rEl.checked = true;
+    toggleModalJamScope();
+
+    document.getElementById('mode_jam_custom').checked = true;
+    toggleModalJamMode();
+    document.getElementById('modal_jam_masuk_mulai').value = GLOBAL_JAM_MASUK_MULAI;
+    document.getElementById('modal_jam_masuk_batas').value = GLOBAL_JAM_MASUK_BATAS;
+    document.getElementById('modal_jam_pulang_mulai').value = GLOBAL_JAM_PULANG_MULAI;
+    populateHariJamInputs(null);
+
+    const modal = document.getElementById('modalCustomJamKerja');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
 function openModalCustomJamKerja(pegawaiId = null, namaPegawai = '', mode = 'custom', masukMulai = '', masukBatas = '', pulangMulai = '') {
     document.getElementById('modal_jam_ids_csv').value = '';
-    document.getElementById('modal_jam_select_wrapper').classList.remove('hidden');
-    document.getElementById('modal_jam_bulk_banner').classList.add('hidden');
+    const rPeg = document.getElementById('jam_scope_pegawai');
+    if (rPeg) rPeg.checked = true;
+    toggleModalJamScope();
 
     if (pegawaiId) {
         document.getElementById('modal_jam_select').value = String(pegawaiId);
         document.getElementById('modal_jam_title').textContent = 'Atur Jam Kerja: ' + namaPegawai;
     } else {
-        document.getElementById('modal_jam_title').textContent = 'Atur Jam Kerja Pegawai';
+        document.getElementById('modal_jam_title').textContent = 'Atur Jam Kerja (Semua / Unit / Pegawai)';
         pegawaiId = document.getElementById('modal_jam_select').value || null;
     }
 
@@ -3865,8 +4037,9 @@ function openBulkCustomJamKerja() {
         return;
     }
     document.getElementById('modal_jam_ids_csv').value = ids.join(',');
-    document.getElementById('modal_jam_select_wrapper').classList.add('hidden');
-    document.getElementById('modal_jam_bulk_banner').classList.remove('hidden');
+    const rPeg = document.getElementById('jam_scope_pegawai');
+    if (rPeg) rPeg.checked = true;
+    toggleModalJamScope();
     document.getElementById('modal_jam_bulk_count').textContent = ids.length;
     document.getElementById('modal_jam_title').textContent = 'Atur Jam Kerja (' + ids.length + ' Pegawai Terpilih)';
     document.getElementById('mode_jam_custom').checked = true;
@@ -3883,13 +4056,25 @@ function openBulkCustomJamKerja() {
 }
 
 // ── Modal Custom Unit ──
-function openModalCustomUnit(unitName = '', namaKantor = '', lat = '', lng = '') {
+function toggleModalUnitJam() {
+    const isCustom = document.getElementById('unit_jam_custom')?.checked;
+    document.getElementById('box_unit_jam_inputs')?.classList.toggle('hidden', !isCustom);
+}
+
+function openModalCustomUnit(unitName = '', namaKantor = '', lat = '', lng = '', tipeJam = 'global', jmMulai = '', jmBatas = '', jmPulang = '') {
     if (unitName) {
         document.getElementById('modal_unit_select').value = unitName;
     }
     document.getElementById('modal_unit_kantor').value = namaKantor || ('Kampus ' + (unitName || 'Unit') + ' SIT Bina Insan Palu');
     document.getElementById('modal_unit_lat').value = lat || DEFAULT_LAT;
     document.getElementById('modal_unit_lng').value = lng || DEFAULT_LNG;
+
+    const rJam = document.getElementById(tipeJam === 'custom' ? 'unit_jam_custom' : 'unit_jam_global');
+    if (rJam) rJam.checked = true;
+    toggleModalUnitJam();
+    document.getElementById('modal_unit_jam_mulai').value = jmMulai || GLOBAL_JAM_MASUK_MULAI;
+    document.getElementById('modal_unit_jam_batas').value = jmBatas || GLOBAL_JAM_MASUK_BATAS;
+    document.getElementById('modal_unit_jam_pulang').value = jmPulang || GLOBAL_JAM_PULANG_MULAI;
 
     const modal = document.getElementById('modalCustomUnit');
     modal.classList.remove('hidden');
