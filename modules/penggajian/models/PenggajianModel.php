@@ -1794,7 +1794,8 @@ class PenggajianModel
         array $savedMap,
         array $aturanIndex = [],
         float $penyesuaian = 0.0,
-        ?array $periodPenugasan = null
+        ?array $periodPenugasan = null,
+        array $panitiaInsentifList = []
     ): array {
         $items = [];
         $totPendapatan = 0.0;
@@ -2019,6 +2020,35 @@ class PenggajianModel
             }
         }
 
+        // Sinkronisasi otomatis Insentif Panitia yang AKTIF selama periode penggajian
+        foreach ($panitiaInsentifList as $pan) {
+            $nomPan = round((float)($pan['insentif'] ?? 0), 2);
+            if ($nomPan <= 0) {
+                continue;
+            }
+            $totPendapatan += $nomPan;
+            $pMulai = !empty($pan['tanggal_mulai']) ? date('d/m/Y', strtotime((string)$pan['tanggal_mulai'])) : '-';
+            $pSelesai = !empty($pan['tanggal_selesai']) ? date('d/m/Y', strtotime((string)$pan['tanggal_selesai'])) : '-';
+            $jabPan = trim((string)($pan['jabatan_panitia'] ?? 'Anggota'));
+            $seksiPan = trim((string)($pan['seksi'] ?? ''));
+            $jabDispPan = $jabPan . ($seksiPan !== '' ? " - {$seksiPan}" : '');
+            $items[] = [
+                'jenis_gaji_id'   => 0,
+                'kode'            => 'INS_PANITIA',
+                'nama'            => 'Insentif Panitia: ' . ($pan['nama_panitia'] ?? 'Panitia') . ' (' . $jabDispPan . ')',
+                'jabatan'         => $jabDispPan,
+                'periode_jabatan' => "{$pMulai} - {$pSelesai}" . (!empty($pan['nomor_sk']) ? " • SK: {$pan['nomor_sk']}" : ''),
+                'panitia_id'      => (int)($pan['panitia_id'] ?? 0),
+                'nomor_sk'        => (string)($pan['nomor_sk'] ?? ''),
+                'is_panitia'      => true,
+                'kategori'        => 'pendapatan',
+                'basis_hitung'    => 'tetap',
+                'qty'             => 1,
+                'tarif'           => $nomPan,
+                'subtotal'        => $nomPan,
+            ];
+        }
+
         $gajiBersih = round($totPendapatan - $totPotongan + $penyesuaian, 2);
         return [
             'rincian'          => $items,
@@ -2026,6 +2056,27 @@ class PenggajianModel
             'total_potongan'   => round($totPotongan, 2),
             'gaji_bersih'      => $gajiBersih,
         ];
+    }
+
+    /**
+     * Ambil map Insentif Panitia aktif yang masa berlakunya beririsan dengan periode penggajian
+     */
+    private static function loadPanitiaInsentifMapForPeriod(string $startDate, string $endDate, array $pegawaiIds = []): array
+    {
+        try {
+            $panModelPath = MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php';
+            if (!is_file($panModelPath)) {
+                return [];
+            }
+            require_once $panModelPath;
+            if (!class_exists('PanitiaModel')) {
+                return [];
+            }
+            return PanitiaModel::getActiveInsentifMapForPeriod($startDate, $endDate, !empty($pegawaiIds) ? $pegawaiIds : null);
+        } catch (Throwable $e) {
+            error_log('PenggajianModel loadPanitiaInsentifMapForPeriod error: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -2147,6 +2198,7 @@ class PenggajianModel
         $pegList = self::getPegawaiForPayrollPeriod($startDate, $endDate, $unitFilter !== '' ? $unitFilter : null);
         $pegIdsAll = array_map(static fn($p) => (int)$p['id'], $pegList);
         $periodPenMap = !empty($pegIdsAll) ? self::getPegawaiPeriodPenugasanMap($startDate, $endDate, $pegIdsAll) : [];
+        $panitiaInsentifMap = !empty($pegIdsAll) ? self::loadPanitiaInsentifMapForPeriod($startDate, $endDate, $pegIdsAll) : [];
         $jenisList = self::getJenisList(true);
         $aturanIndex = self::buildDefaultAturanIndex();
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
@@ -2246,7 +2298,7 @@ class PenggajianModel
             $ex = $existingMap[$pid] ?? null;
             $penyesuaian = $ex ? (float)$ex['penyesuaian_lain'] : 0.0;
             $perPen = $periodPenMap[$pid] ?? null;
-            $calc = self::computePegawaiRincian($peg, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, $penyesuaian, $perPen);
+            $calc = self::computePegawaiRincian($peg, $kat, $stats, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, $penyesuaian, $perPen, $panitiaInsentifMap[$pid] ?? []);
 
             $gelar = trim((string)($peg['gelar'] ?? ''));
             $namaFull = trim($peg['nama'] . ($gelar !== '' && stripos($peg['nama'], $gelar) === false ? ', ' . $gelar : ''));
@@ -2337,6 +2389,7 @@ class PenggajianModel
         }
         $rowPegIds = array_map(static fn($r) => (int)$r['pegawai_id'], $rows);
         $periodPenMap = !empty($rowPegIds) ? self::getPegawaiPeriodPenugasanMap($startDate, $endDate, $rowPegIds) : [];
+        $panitiaInsentifMap = !empty($rowPegIds) ? self::loadPanitiaInsentifMapForPeriod($startDate, $endDate, $rowPegIds) : [];
 
         $allSaved = self::db()->findAll("SELECT * FROM `penggajian_pegawai_komponen`");
         $savedByPeg = [];
@@ -2355,7 +2408,7 @@ class PenggajianModel
             $pid = (int)$r['pegawai_id'];
             $peg = $pegMap[$pid] ?? ['id' => $pid, 'nama' => $r['nama_pegawai'], 'jabatan' => $r['jabatan'], 'jenis_pegawai' => $r['kategori_pegawai'] === 'guru' ? 'Guru' : 'Support System', 'unit_tugas_efektif' => 'Belum Ditugaskan'];
             $perPen = $periodPenMap[$pid] ?? null;
-            $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain'], $perPen);
+            $calc = self::computePegawaiRincian($peg, $r['kategori_pegawai'], $r, $jenisList, $savedByPeg[$pid] ?? [], $aturanIndex, (float)$r['penyesuaian_lain'], $perPen, $panitiaInsentifMap[$pid] ?? []);
             $jabList = self::extractPegawaiJabatanList($peg);
             $jabDisp = ($perPen && !empty($perPen['jabatan_ringkas']))
                 ? $perPen['jabatan_ringkas']

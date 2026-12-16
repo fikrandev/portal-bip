@@ -255,6 +255,8 @@ spl_autoload_register(static function (string $class): void {
         'MobileSarprasController'   => '/modules/mobile-sarpras/controllers/MobileSarprasController.php',
         'MobileSarprasAuthController' => '/modules/mobile-sarpras/controllers/MobileSarprasAuthController.php',
         'PersuratanController'      => '/modules/persuratan/controllers/PersuratanController.php',
+        'PanitiaController'         => '/modules/kelola-panitia/controllers/PanitiaController.php',
+        'PanitiaModel'              => '/modules/kelola-panitia/models/PanitiaModel.php',
         'PenggajianController'      => '/modules/penggajian/controllers/PenggajianController.php',
         'PenggajianModel'           => '/modules/penggajian/models/PenggajianModel.php',
         'PembayaranSiswaController' => '/modules/pembayaran-siswa/controllers/PembayaranSiswaController.php',
@@ -869,6 +871,17 @@ $router->post('/kelola-ibadah-guru/delete/{id}', [IbadahGuruController::class, '
 $router->get('/kelola-ibadah-guru/cetak', [IbadahGuruController::class, 'cetak'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/pengingat/save', [IbadahGuruController::class, 'savePengingatSettings'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-ibadah-guru/pengingat/run', [IbadahGuruController::class, 'runPengingatNow'], [[Middleware::class, 'authRequired']]);
+
+// -- Modul Kelola Panitia & SK Panitia (Group Administrasi — Sinkron Otomatis ke Penggajian) --
+$router->get('/kelola-panitia', [PanitiaController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/store', [PanitiaController::class, 'storePanitia'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/status', [PanitiaController::class, 'toggleStatus'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/delete', [PanitiaController::class, 'deletePanitia'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/anggota/store', [PanitiaController::class, 'storeAnggota'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/anggota/delete', [PanitiaController::class, 'deleteAnggota'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/sync-penggajian', [PanitiaController::class, 'syncPenggajian'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-panitia/cetak-sk/{id}', [PanitiaController::class, 'cetakSk'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-panitia/export/{id}', [PanitiaController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 
 // -- Modul Persuratan Yayasan & Persuratan Sekolah --
 $router->get('/persuratan-yayasan', [PersuratanController::class, 'yayasanIndex'], [[Middleware::class, 'authRequired']]);

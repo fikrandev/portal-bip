@@ -86,6 +86,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Kelola Panitia (Group Administrasi) otomatis terdaftar, tabel siap & permission RBAC aktif
+        if (empty($_SESSION['_kelola_panitia_bootstrapped_v1'])) {
+            $panModelFile = MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php';
+            if (is_file($panModelFile)) {
+                require_once $panModelFile;
+                PanitiaModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_kelola_panitia_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');
