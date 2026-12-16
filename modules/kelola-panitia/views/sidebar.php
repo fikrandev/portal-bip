@@ -59,8 +59,18 @@ if (!function_exists('renderPanitiaSidebarLink')) {
     </div>
 
     <!-- Ringkasan Status Panitia Aktif -->
+    <?php
+    $sbUnitScope = class_exists('PanitiaModel') ? PanitiaModel::getUnitRbacScope() : ['restricted' => false, 'units' => [], 'locked_unit' => null];
+    $sbUnitLabel = !empty($sbUnitScope['restricted']) ? implode(', ', $sbUnitScope['units']) : 'Semua Unit';
+    ?>
     <div class="px-4 pt-4 pb-2 shrink-0">
         <div class="bg-primary-950/40 rounded-xl p-3 border border-primary-800/60 space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+                <span class="text-primary-300 font-semibold">Unit Akses (RBAC)</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold <?= !empty($sbUnitScope['restricted']) ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' ?>">
+                    <?= e($sbUnitLabel) ?>
+                </span>
+            </div>
             <div class="flex items-center justify-between text-[11px]">
                 <span class="text-primary-300 font-semibold">Panitia Aktif Hari Ini</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">

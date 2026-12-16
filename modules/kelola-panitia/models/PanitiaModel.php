@@ -248,7 +248,58 @@ class PanitiaModel
     }
 
     /**
-     * Daftar unit resmi
+     * Resolve pembatasan Unit RBAC untuk user yang sedang login.
+     * - Super Admin / tanpa batasan jenjang -> restricted=false, locked_unit=null
+     * - User dibatasi 1 unit (misal SD) -> restricted=true, units=['SD'], locked_unit='SD'
+     * - User dibatasi beberapa unit -> restricted=true, units=[...], locked_unit=null
+     */
+    public static function getUnitRbacScope(): array
+    {
+        if (!class_exists('Auth') || !Auth::check() || Auth::isSuperAdmin() || !Auth::isJenjangRestricted()) {
+            return [
+                'restricted'  => false,
+                'units'       => [],
+                'locked_unit' => null,
+            ];
+        }
+        $allowed = array_values(array_unique(array_filter(array_map(
+            static fn($v) => trim((string)$v),
+            Auth::getAllowedJenjang()
+        ))));
+        if (empty($allowed)) {
+            return [
+                'restricted'  => false,
+                'units'       => [],
+                'locked_unit' => null,
+            ];
+        }
+        return [
+            'restricted'  => true,
+            'units'       => $allowed,
+            'locked_unit' => count($allowed) === 1 ? $allowed[0] : null,
+        ];
+    }
+
+    /**
+     * Cek apakah user yang login berhak mengakses / mengubah panitia pada unit tertentu
+     */
+    public static function canAccessUnit(string $unit): bool
+    {
+        $scope = self::getUnitRbacScope();
+        if (!$scope['restricted']) {
+            return true;
+        }
+        $uNorm = strtolower(trim($unit));
+        foreach ($scope['units'] as $au) {
+            if (strtolower(trim($au)) === $uNorm) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Daftar unit resmi (menghormati RBAC unit/jenjang)
      */
     public static function getUnitsList(): array
     {
@@ -263,15 +314,11 @@ class PanitiaModel
             }
         } catch (Throwable $e) {}
 
-        if (class_exists('Auth') && Auth::isJenjangRestricted()) {
-            $allowed = Auth::getAllowedJenjang();
-            if (!empty($allowed)) {
-                $allowedLow = array_map(static fn($v) => strtolower(trim((string)$v)), $allowed);
-                $filtered = array_values(array_filter($units, static fn($u) => in_array(strtolower($u), $allowedLow, true)));
-                if (!empty($filtered)) {
-                    return $filtered;
-                }
-            }
+        $scope = self::getUnitRbacScope();
+        if ($scope['restricted']) {
+            $allowedLow = array_map(static fn($v) => strtolower(trim((string)$v)), $scope['units']);
+            $filtered = array_values(array_filter($units, static fn($u) => in_array(strtolower($u), $allowedLow, true)));
+            return !empty($filtered) ? $filtered : $scope['units'];
         }
         return $units;
     }
@@ -438,14 +485,12 @@ class PanitiaModel
         $where = ['1=1'];
         $params = [];
 
-        if (class_exists('Auth') && Auth::isJenjangRestricted()) {
-            $allowed = Auth::getAllowedJenjang();
-            if (!empty($allowed)) {
-                $ph = implode(',', array_fill(0, count($allowed), '?'));
-                $where[] = "(pk.unit IN ({$ph}) OR pk.unit = 'Semua Unit')";
-                foreach ($allowed as $au) {
-                    $params[] = $au;
-                }
+        $rbacScope = self::getUnitRbacScope();
+        if ($rbacScope['restricted']) {
+            $ph = implode(',', array_fill(0, count($rbacScope['units']), '?'));
+            $where[] = "LOWER(TRIM(pk.unit)) IN ({$ph})";
+            foreach ($rbacScope['units'] as $au) {
+                $params[] = strtolower(trim($au));
             }
         }
 
@@ -594,7 +639,21 @@ class PanitiaModel
         self::init();
         $id          = (int)($data['id'] ?? 0);
         $nama        = trim((string)($data['nama_panitia'] ?? ''));
-        $unit        = trim((string)($data['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+        $rbacScope   = self::getUnitRbacScope();
+        if ($rbacScope['restricted']) {
+            if ($rbacScope['locked_unit'] !== null) {
+                // Otomatis kunci ke unit RBAC user (misal: SD tidak perlu pilih lagi)
+                $unit = $rbacScope['locked_unit'];
+            } else {
+                $reqUnit = trim((string)($data['unit'] ?? ''));
+                if ($reqUnit === '' || !self::canAccessUnit($reqUnit)) {
+                    throw new InvalidArgumentException('Unit kepanitiaan tidak sesuai dengan hak akses unit RBAC Anda.');
+                }
+                $unit = $reqUnit;
+            }
+        } else {
+            $unit = trim((string)($data['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+        }
         $tanggalSk   = trim((string)($data['tanggal_sk'] ?? '')) ?: date('Y-m-d');
         $skInfo      = self::getNextSkInfoFromPersuratan($unit, $tanggalSk);
         $nomorSk     = trim((string)($data['nomor_sk'] ?? '')) ?: $skInfo['nomor_sk'];
@@ -884,8 +943,20 @@ class PanitiaModel
                 return [];
             }
             $ph = implode(',', array_fill(0, count($cleanIds), '?'));
-            $extraWhere = " AND pa.pegawai_id IN ({$ph})";
+            $extraWhere .= " AND pa.pegawai_id IN ({$ph})";
             $params = array_merge($params, $cleanIds);
+        }
+
+        // Jika dipanggil dari tampilan Kelola Panitia oleh user dengan pembatasan unit RBAC, filter sesuai unit RBAC
+        if ($pegawaiIds === null) {
+            $rbacScope = self::getUnitRbacScope();
+            if ($rbacScope['restricted']) {
+                $phU = implode(',', array_fill(0, count($rbacScope['units']), '?'));
+                $extraWhere .= " AND LOWER(TRIM(pk.unit)) IN ({$phU})";
+                foreach ($rbacScope['units'] as $au) {
+                    $params[] = strtolower(trim($au));
+                }
+            }
         }
 
         try {

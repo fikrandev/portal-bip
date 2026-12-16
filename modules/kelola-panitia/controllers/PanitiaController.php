@@ -35,9 +35,12 @@ class PanitiaController
             $tab = 'dashboard';
         }
 
+        $unitScope = PanitiaModel::getUnitRbacScope();
+        $isUnitRestricted = !empty($unitScope['restricted']);
+        $lockedUnit = $unitScope['locked_unit'] ?? null;
         $units = PanitiaModel::getUnitsList();
         $filters = [
-            'unit'   => trim((string)($_GET['unit'] ?? '')),
+            'unit'   => $lockedUnit ?: trim((string)($_GET['unit'] ?? '')),
             'status' => trim((string)($_GET['status'] ?? '')),
             'search' => trim((string)($_GET['search'] ?? '')),
         ];
@@ -46,11 +49,25 @@ class PanitiaController
         $panitiaList = PanitiaModel::getPanitiaList($filters);
 
         $selectedPanitiaId = !empty($_GET['panitia_id']) ? (int)$_GET['panitia_id'] : 0;
+        if ($selectedPanitiaId > 0) {
+            $checkSel = PanitiaModel::getPanitiaById($selectedPanitiaId);
+            if (!$checkSel || !PanitiaModel::canAccessUnit((string)$checkSel['unit'])) {
+                $selectedPanitiaId = 0;
+            }
+        }
         if ($selectedPanitiaId <= 0 && !empty($panitiaList)) {
             $selectedPanitiaId = (int)$panitiaList[0]['id'];
         }
         $selectedPanitia = $selectedPanitiaId > 0 ? PanitiaModel::getPanitiaById($selectedPanitiaId) : null;
         $pegawaiOptions = ($tab === 'daftar' || $selectedPanitia) ? PanitiaModel::getActivePegawaiOptions() : [];
+        if ($isUnitRestricted && !empty($pegawaiOptions)) {
+            $allowedLow = array_map(static fn($u) => strtolower(trim((string)$u)), $unitScope['units']);
+            usort($pegawaiOptions, static function ($a, $b) use ($allowedLow) {
+                $aIn = in_array(strtolower(trim((string)($a['unit_efektif'] ?? ''))), $allowedLow, true) ? 0 : 1;
+                $bIn = in_array(strtolower(trim((string)($b['unit_efektif'] ?? ''))), $allowedLow, true) ? 0 : 1;
+                return $aIn !== $bIn ? ($aIn <=> $bIn) : strcmp((string)$a['nama_tampil'], (string)$b['nama_tampil']);
+            });
+        }
 
         // Preview sinkronisasi penggajian berdasarkan rentang periode
         $syncStart = trim((string)($_GET['sync_start'] ?? date('Y-m-01')));
@@ -76,9 +93,10 @@ class PanitiaController
         }
         usort($syncRows, static fn($a, $b) => strcmp($a['nama'], $b['nama']));
 
-        $defaultSkInfo  = PanitiaModel::getNextSkInfoFromPersuratan($filters['unit'] ?: 'Yayasan', date('Y-m-d'));
+        $defaultUnitForNew = $lockedUnit ?: ($isUnitRestricted ? ($units[0] ?? 'Yayasan') : ($filters['unit'] ?: 'Yayasan'));
+        $defaultSkInfo  = PanitiaModel::getNextSkInfoFromPersuratan($defaultUnitForNew, date('Y-m-d'));
         $defaultNomorSk = $defaultSkInfo['nomor_sk'];
-        $defaultSkTexts = PanitiaModel::defaultSkTexts('', $filters['unit'] ?: 'Yayasan');
+        $defaultSkTexts = PanitiaModel::defaultSkTexts('', $defaultUnitForNew);
 
         $pageTitle = 'Kelola Panitia';
         $breadcrumbs = [
@@ -112,6 +130,13 @@ class PanitiaController
 
         $returnTab = trim((string)($_POST['return_tab'] ?? 'daftar')) ?: 'daftar';
         try {
+            if ($isEdit) {
+                $existingPan = PanitiaModel::getPanitiaById((int)$_POST['id']);
+                if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+                    Response::forbidden('Anda tidak memiliki izin mengubah kepanitiaan dari unit lain.');
+                    return;
+                }
+            }
             $id = PanitiaModel::savePanitia($_POST, Auth::id());
             $msg = $isEdit
                 ? 'Data Kepanitiaan & SK Panitia berhasil diperbarui.'
@@ -136,6 +161,12 @@ class PanitiaController
         $nextStatus = trim((string)($_POST['status'] ?? 'aktif'));
         $returnTab = trim((string)($_POST['return_tab'] ?? 'daftar')) ?: 'daftar';
 
+        $existingPan = PanitiaModel::getPanitiaById($id);
+        if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mengubah kepanitiaan dari unit lain.');
+            return;
+        }
+
         if (PanitiaModel::updateStatus($id, $nextStatus)) {
             $lbl = match ($nextStatus) {
                 'aktif'    => 'diaktifkan kembali (tersinkron ke Penggajian selama rentang tanggal berlaku)',
@@ -159,6 +190,11 @@ class PanitiaController
 
         $id = (int)($_POST['id'] ?? 0);
         $returnTab = trim((string)($_POST['return_tab'] ?? 'daftar')) ?: 'daftar';
+        $existingPan = PanitiaModel::getPanitiaById($id);
+        if ($existingPan && !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin menghapus kepanitiaan dari unit lain.');
+            return;
+        }
         if (PanitiaModel::deletePanitia($id)) {
             Response::redirect(url('kelola-panitia?tab=' . urlencode($returnTab)), 'Data kepanitiaan beserta seluruh anggotanya berhasil dihapus.', 'success');
         }
@@ -176,6 +212,11 @@ class PanitiaController
         CSRF::validate();
 
         $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mengelola anggota kepanitiaan dari unit lain.');
+            return;
+        }
         $redirect = url('kelola-panitia?tab=daftar&panitia_id=' . $panitiaId);
         try {
             $isEdit = !empty($_POST['id']);
@@ -198,6 +239,11 @@ class PanitiaController
 
         $id = (int)($_POST['id'] ?? 0);
         $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if ($existingPan && !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin menghapus anggota kepanitiaan dari unit lain.');
+            return;
+        }
         PanitiaModel::deleteAnggota($id);
         Response::redirect(url('kelola-panitia?tab=daftar&panitia_id=' . $panitiaId), 'Anggota berhasil dihapus dari susunan panitia.', 'success');
     }
@@ -263,6 +309,10 @@ class PanitiaController
             Response::redirect(url('kelola-panitia?tab=sk'), 'Data SK Panitia tidak ditemukan.', 'error');
             return;
         }
+        if (!PanitiaModel::canAccessUnit((string)$panitia['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mencetak SK Panitia unit lain.');
+            return;
+        }
         $showInsentif = !empty($_GET['insentif']);
         $settings = [];
         try {
@@ -290,6 +340,10 @@ class PanitiaController
         $panitia = PanitiaModel::getPanitiaById($id);
         if (!$panitia) {
             Response::redirect(url('kelola-panitia?tab=daftar'), 'Data panitia tidak ditemukan.', 'error');
+            return;
+        }
+        if (!PanitiaModel::canAccessUnit((string)$panitia['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin export panitia unit lain.');
             return;
         }
 
@@ -333,7 +387,15 @@ class PanitiaController
             exit;
         }
 
-        $unit = trim((string)($_GET['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+        $unitScope = PanitiaModel::getUnitRbacScope();
+        $reqUnit = trim((string)($_GET['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+        if (!empty($unitScope['locked_unit'])) {
+            $unit = $unitScope['locked_unit'];
+        } elseif (!empty($unitScope['restricted']) && !PanitiaModel::canAccessUnit($reqUnit)) {
+            $unit = $unitScope['units'][0] ?? 'Yayasan';
+        } else {
+            $unit = $reqUnit;
+        }
         $tanggal = trim((string)($_GET['tanggal'] ?? date('Y-m-d')));
         $info = PanitiaModel::getNextSkInfoFromPersuratan($unit, $tanggal);
         echo json_encode(['success' => true] + $info, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

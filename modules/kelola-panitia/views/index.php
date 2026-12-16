@@ -135,12 +135,20 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
             <input type="hidden" name="tab" value="daftar">
             <input type="text" name="search" value="<?= e($filters['search']) ?>" placeholder="Cari nama panitia / nomor SK..."
                    class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 outline-none focus:bg-white focus:border-violet-500">
-            <select name="unit" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-semibold">
-                <option value="">Semua Unit</option>
-                <option value="Semua Unit" <?= $filters['unit'] === 'Semua Unit' ? 'selected' : '' ?>>Lintas / Semua Unit</option>
-                <?php foreach ($units as $u): ?>
-                    <option value="<?= e($u) ?>" <?= $filters['unit'] === $u ? 'selected' : '' ?>><?= e($u) ?></option>
-                <?php endforeach; ?>
+            <select name="unit" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-semibold" <?= !empty($lockedUnit) ? 'disabled' : '' ?>>
+                <?php if (!empty($lockedUnit)): ?>
+                    <option value="<?= e($lockedUnit) ?>" selected>🔒 Unit <?= e($lockedUnit) ?> (Otomatis RBAC)</option>
+                <?php else: ?>
+                    <?php if (empty($isUnitRestricted)): ?>
+                        <option value="">Semua Unit</option>
+                        <option value="Semua Unit" <?= $filters['unit'] === 'Semua Unit' ? 'selected' : '' ?>>Lintas / Semua Unit</option>
+                    <?php else: ?>
+                        <option value="">Semua Unit Akses (<?= e(implode(', ', $units)) ?>)</option>
+                    <?php endif; ?>
+                    <?php foreach ($units as $u): ?>
+                        <option value="<?= e($u) ?>" <?= $filters['unit'] === $u ? 'selected' : '' ?>><?= e($u) ?></option>
+                    <?php endforeach; ?>
+                <?php endif; ?>
             </select>
             <select name="status" class="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 font-semibold">
                 <option value="">Semua Status</option>
@@ -549,13 +557,23 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Unit / Lingkup Kepanitiaan</label>
-                    <select name="unit" id="mp_unit" onchange="onPanitiaUnitOrDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
-                        <option value="Yayasan">Yayasan</option>
-                        <option value="Semua Unit">Semua Unit (Lintas Unit)</option>
-                        <?php foreach ($units as $u): if ($u === 'Yayasan') continue; ?>
-                            <option value="<?= e($u) ?>"><?= e($u) ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <?php if (!empty($lockedUnit)): ?>
+                        <input type="hidden" name="unit" id="mp_unit" value="<?= e($lockedUnit) ?>">
+                        <div class="w-full px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 font-extrabold text-indigo-900 flex items-center justify-between">
+                            <span>🏢 <?= e($lockedUnit) ?></span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">Otomatis RBAC</span>
+                        </div>
+                    <?php else: ?>
+                        <select name="unit" id="mp_unit" onchange="onPanitiaUnitOrDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                            <?php if (empty($isUnitRestricted)): ?>
+                                <option value="Yayasan">Yayasan</option>
+                                <option value="Semua Unit">Semua Unit (Lintas Unit)</option>
+                            <?php endif; ?>
+                            <?php foreach ($units as $u): if (empty($isUnitRestricted) && $u === 'Yayasan') continue; ?>
+                                <option value="<?= e($u) ?>"><?= e($u) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php endif; ?>
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Status Kepanitiaan</label>
@@ -722,6 +740,8 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
 
 <script>
 const DEFAULT_PAN_NOMOR_SK = <?= json_encode($defaultNomorSk, JSON_UNESCAPED_SLASHES) ?>;
+const DEFAULT_PAN_UNIT     = <?= json_encode($defaultUnitForNew ?? 'Yayasan', JSON_UNESCAPED_UNICODE) ?>;
+const LOCKED_PAN_UNIT      = <?= json_encode($lockedUnit ?? '', JSON_UNESCAPED_UNICODE) ?>;
 const DEFAULT_PAN_SK_INFO  = <?= json_encode($defaultSkInfo ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 const DEFAULT_PAN_SK_TEXTS = <?= json_encode($defaultSkTexts, JSON_UNESCAPED_UNICODE) ?>;
 const PANITIA_NEXT_NOMOR_API = <?= json_encode(url('kelola-panitia/api/next-nomor-sk'), JSON_UNESCAPED_SLASHES) ?>;
@@ -766,7 +786,8 @@ function openPanitiaModal(existing) {
     document.getElementById('mp_nama').value = existing ? (existing.nama_panitia || '') : '';
     document.getElementById('mp_nomor_sk').value = existing ? (existing.nomor_sk || '') : DEFAULT_PAN_NOMOR_SK;
     document.getElementById('mp_tgl_sk').value = existing ? (existing.tanggal_sk || '') : new Date().toISOString().slice(0, 10);
-    document.getElementById('mp_unit').value = existing ? (existing.unit || 'Yayasan') : 'Yayasan';
+    const unitEl = document.getElementById('mp_unit');
+    if (unitEl) unitEl.value = LOCKED_PAN_UNIT || (existing ? (existing.unit || DEFAULT_PAN_UNIT) : DEFAULT_PAN_UNIT);
     document.getElementById('mp_status').value = existing ? (existing.status || 'aktif') : 'aktif';
     document.getElementById('mp_mulai').value = existing ? (existing.tanggal_mulai || '') : new Date().toISOString().slice(0, 10);
     document.getElementById('mp_selesai').value = existing ? (existing.tanggal_selesai || '') : new Date().toISOString().slice(0, 10);
