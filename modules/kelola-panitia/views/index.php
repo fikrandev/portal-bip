@@ -532,18 +532,24 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-bold">
                 </div>
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Nomor SK Panitia</label>
-                    <input type="text" name="nomor_sk" id="mp_nomor_sk" value="<?= e($defaultNomorSk) ?>" placeholder="001/SK-PAN/YBIP/XII/2026"
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block font-bold text-slate-700">Nomor SK Panitia</label>
+                        <button type="button" onclick="fetchNextPanitiaNomorSk(true)" class="text-[10.5px] font-bold text-violet-700 hover:underline cursor-pointer" title="Ambil ulang nomor urut terbaru dari Persuratan">🔄 Ambil Urutan</button>
+                    </div>
+                    <input type="text" name="nomor_sk" id="mp_nomor_sk" value="<?= e($defaultNomorSk) ?>" placeholder="Otomatis dari urutan surat keluar..."
                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold">
+                    <div id="mp_nomor_hint" class="text-[10px] text-violet-700 font-semibold mt-0.5">
+                        Mengikuti urutan Surat Keluar: <?= e($defaultSkInfo['scope_label'] ?? 'Persuratan Yayasan') ?>
+                    </div>
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Tanggal Ditetapkan SK</label>
-                    <input type="date" name="tanggal_sk" id="mp_tgl_sk" value="<?= date('Y-m-d') ?>"
+                    <input type="date" name="tanggal_sk" id="mp_tgl_sk" value="<?= date('Y-m-d') ?>" onchange="onPanitiaUnitOrDateChange()"
                            class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Unit / Lingkup Kepanitiaan</label>
-                    <select name="unit" id="mp_unit" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                    <select name="unit" id="mp_unit" onchange="onPanitiaUnitOrDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
                         <option value="Yayasan">Yayasan</option>
                         <option value="Semua Unit">Semua Unit (Lintas Unit)</option>
                         <?php foreach ($units as $u): if ($u === 'Yayasan') continue; ?>
@@ -716,7 +722,41 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
 
 <script>
 const DEFAULT_PAN_NOMOR_SK = <?= json_encode($defaultNomorSk, JSON_UNESCAPED_SLASHES) ?>;
+const DEFAULT_PAN_SK_INFO  = <?= json_encode($defaultSkInfo ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 const DEFAULT_PAN_SK_TEXTS = <?= json_encode($defaultSkTexts, JSON_UNESCAPED_UNICODE) ?>;
+const PANITIA_NEXT_NOMOR_API = <?= json_encode(url('kelola-panitia/api/next-nomor-sk'), JSON_UNESCAPED_SLASHES) ?>;
+
+async function fetchNextPanitiaNomorSk(forceApply = false) {
+    const isEdit = !!(document.getElementById('mp_id')?.value);
+    if (isEdit && !forceApply) return;
+    const unit = document.getElementById('mp_unit')?.value || 'Yayasan';
+    const tgl  = document.getElementById('mp_tgl_sk')?.value || new Date().toISOString().slice(0, 10);
+    const hintEl = document.getElementById('mp_nomor_hint');
+    if (hintEl) hintEl.textContent = 'Mengambil urutan surat keluar terbaru...';
+    try {
+        const res = await fetch(`${PANITIA_NEXT_NOMOR_API}?unit=${encodeURIComponent(unit)}&tanggal=${encodeURIComponent(tgl)}&_=${Date.now()}`, { cache: 'no-store' });
+        const json = await res.json();
+        if (json && json.success) {
+            if (json.nomor_sk) {
+                document.getElementById('mp_nomor_sk').value = json.nomor_sk;
+            }
+            if (hintEl) {
+                hintEl.textContent = `Urutan #${json.nomor_urut || 1} — ${json.scope_label || 'Persuratan'} (otomatis tercatat di Surat Keluar)`;
+            }
+            if (!isEdit || forceApply) {
+                if (json.penandatangan_jabatan) document.getElementById('mp_ttd_jab').value = json.penandatangan_jabatan;
+                if (json.penandatangan_nama !== undefined) document.getElementById('mp_ttd_nama').value = json.penandatangan_nama || '';
+                if (json.penandatangan_niy !== undefined) document.getElementById('mp_ttd_niy').value = json.penandatangan_niy || '';
+            }
+        }
+    } catch (e) {
+        if (hintEl) hintEl.textContent = 'Gagal memuat nomor otomatis, silakan isi manual atau coba lagi.';
+    }
+}
+
+function onPanitiaUnitOrDateChange() {
+    fetchNextPanitiaNomorSk(false);
+}
 
 function openPanitiaModal(existing) {
     const m = document.getElementById('modalPanitia');
@@ -732,14 +772,23 @@ function openPanitiaModal(existing) {
     document.getElementById('mp_selesai').value = existing ? (existing.tanggal_selesai || '') : new Date().toISOString().slice(0, 10);
     document.getElementById('mp_sync').checked = existing ? (Number(existing.sync_penggajian) === 1) : true;
     document.getElementById('mp_kota').value = existing ? (existing.kota_sk || 'Palu') : 'Palu';
-    document.getElementById('mp_ttd_jab').value = existing ? (existing.penandatangan_jabatan || '') : 'Ketua Yayasan Bina Insan Palu';
-    document.getElementById('mp_ttd_nama').value = existing ? (existing.penandatangan_nama || '') : '';
-    document.getElementById('mp_ttd_niy').value = existing ? (existing.penandatangan_niy || '') : '';
+    document.getElementById('mp_ttd_jab').value = existing ? (existing.penandatangan_jabatan || '') : (DEFAULT_PAN_SK_INFO.penandatangan_jabatan || 'Ketua Yayasan Bina Insan Palu');
+    document.getElementById('mp_ttd_nama').value = existing ? (existing.penandatangan_nama || '') : (DEFAULT_PAN_SK_INFO.penandatangan_nama || '');
+    document.getElementById('mp_ttd_niy').value = existing ? (existing.penandatangan_niy || '') : (DEFAULT_PAN_SK_INFO.penandatangan_niy || '');
     document.getElementById('mp_menimbang').value = existing ? (existing.menimbang || '') : (DEFAULT_PAN_SK_TEXTS.menimbang || '');
     document.getElementById('mp_mengingat').value = existing ? (existing.mengingat || '') : (DEFAULT_PAN_SK_TEXTS.mengingat || '');
     document.getElementById('mp_memutuskan').value = existing ? (existing.memutuskan || '') : (DEFAULT_PAN_SK_TEXTS.memutuskan || '');
     document.getElementById('mp_ket').value = existing ? (existing.keterangan || '') : '';
+    const hintEl = document.getElementById('mp_nomor_hint');
+    if (hintEl) {
+        hintEl.textContent = existing
+            ? 'Klik "🔄 Ambil Urutan" jika ingin memperbarui nomor dari Persuratan.'
+            : `Mengikuti urutan Surat Keluar: ${DEFAULT_PAN_SK_INFO.scope_label || 'Persuratan Yayasan'}`;
+    }
     m.classList.remove('hidden');
+    if (!existing) {
+        fetchNextPanitiaNomorSk(false);
+    }
 }
 
 function openAnggotaModal(existing) {

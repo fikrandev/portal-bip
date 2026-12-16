@@ -76,7 +76,8 @@ class PanitiaController
         }
         usort($syncRows, static fn($a, $b) => strcmp($a['nama'], $b['nama']));
 
-        $defaultNomorSk = PanitiaModel::generateDefaultNomorSk($filters['unit'] ?: 'Yayasan');
+        $defaultSkInfo  = PanitiaModel::getNextSkInfoFromPersuratan($filters['unit'] ?: 'Yayasan', date('Y-m-d'));
+        $defaultNomorSk = $defaultSkInfo['nomor_sk'];
         $defaultSkTexts = PanitiaModel::defaultSkTexts('', $filters['unit'] ?: 'Yayasan');
 
         $pageTitle = 'Kelola Panitia';
@@ -313,5 +314,29 @@ class PanitiaController
         }
         $safe = preg_replace('/[^A-Za-z0-9\-_]/', '_', (string)$panitia['nama_panitia']);
         ExcelHelper::exportExcel('panitia_' . $safe . '.xlsx', $headers, $rows, 'Susunan Panitia');
+    }
+
+    /**
+     * API JSON: Ambil Nomor SK berikutnya + Penandatangan otomatis sesuai urutan Surat Keluar
+     * Persuratan Sekolah (PAUD/SD/SMP/SMA) atau Persuratan Yayasan (Yayasan/Semua Unit)
+     */
+    public static function apiNextNomorSk(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+
+        if (!$access['can_view']) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Akses ditolak.']);
+            exit;
+        }
+
+        $unit = trim((string)($_GET['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+        $tanggal = trim((string)($_GET['tanggal'] ?? date('Y-m-d')));
+        $info = PanitiaModel::getNextSkInfoFromPersuratan($unit, $tanggal);
+        echo json_encode(['success' => true] + $info, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
     }
 }

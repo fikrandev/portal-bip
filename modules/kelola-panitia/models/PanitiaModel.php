@@ -28,7 +28,7 @@ class PanitiaModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v1')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v2')) {
             $needsSchema = false;
         }
 
@@ -53,6 +53,8 @@ class PanitiaModel
                     `penandatangan_nama` VARCHAR(150) DEFAULT NULL,
                     `penandatangan_jabatan` VARCHAR(150) DEFAULT NULL,
                     `penandatangan_niy` VARCHAR(80) DEFAULT NULL,
+                    `persuratan_surat_id` INT(11) DEFAULT NULL,
+                    `persuratan_scope` VARCHAR(20) DEFAULT NULL,
                     `keterangan` TEXT DEFAULT NULL,
                     `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
                     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -83,8 +85,19 @@ class PanitiaModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
+            // Pastikan kolom link persuratan tersedia jika tabel sudah dibuat sebelumnya
+            try {
+                $colsPk = $pdo->query("SHOW COLUMNS FROM `panitia_kegiatan`")->fetchAll(PDO::FETCH_COLUMN);
+                if (!in_array('persuratan_surat_id', $colsPk, true)) {
+                    $pdo->exec("ALTER TABLE `panitia_kegiatan` ADD COLUMN `persuratan_surat_id` INT(11) NULL DEFAULT NULL AFTER `penandatangan_niy`");
+                }
+                if (!in_array('persuratan_scope', $colsPk, true)) {
+                    $pdo->exec("ALTER TABLE `panitia_kegiatan` ADD COLUMN `persuratan_scope` VARCHAR(20) NULL DEFAULT NULL AFTER `persuratan_surat_id`");
+                }
+            } catch (Throwable $e) {}
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_panitia', 'v1');
+                SecurityHelper::markSchemaStamp('kelola_panitia', 'v2');
             }
         }
 
@@ -264,19 +277,140 @@ class PanitiaModel
     }
 
     /**
-     * Generate nomor SK default
+     * Petakan Unit Panitia -> Scope Persuratan ('sekolah' untuk PAUD/SD/SMP/SMA, 'yayasan' untuk Yayasan/Semua Unit)
      */
-    public static function generateDefaultNomorSk(string $unit = 'Yayasan'): string
+    public static function resolvePersuratanTarget(string $unit = 'Yayasan'): array
+    {
+        $uRaw = trim($unit);
+        $uUp  = strtoupper($uRaw);
+        if ($uUp === '' || str_contains($uUp, 'YAYASAN') || str_contains($uUp, 'SEMUA') || $uUp === 'UMUM') {
+            return [
+                'scope'       => 'yayasan',
+                'unit_nama'   => 'Yayasan',
+                'scope_label' => 'Persuratan Yayasan',
+            ];
+        }
+        if (preg_match('/^(PAUD|TK|KB)\b/', $uUp)) {
+            $unitNorm = 'PAUD';
+        } elseif (preg_match('/^SD(?:\s*IT|IT)?\b/', $uUp)) {
+            $unitNorm = 'SD';
+        } elseif (preg_match('/^SMP(?:\s*IT|IT)?\b/', $uUp)) {
+            $unitNorm = 'SMP';
+        } elseif (preg_match('/^SMA(?:\s*IT|IT)?\b/', $uUp)) {
+            $unitNorm = 'SMA';
+        } else {
+            $unitNorm = $uRaw;
+        }
+        return [
+            'scope'       => 'sekolah',
+            'unit_nama'   => $unitNorm,
+            'scope_label' => "Persuratan Sekolah ({$unitNorm})",
+        ];
+    }
+
+    /**
+     * Ambil info Nomor SK berikutnya + Penandatangan default langsung dari PersuratanModel
+     * (Persuratan Sekolah untuk PAUD/SD/SMP/SMA, Persuratan Yayasan untuk Yayasan/Semua Unit)
+     */
+    public static function getNextSkInfoFromPersuratan(string $unit = 'Yayasan', ?string $tanggalSk = null): array
     {
         self::init();
-        $year = date('Y');
-        $monthRom = [1=>'I',2=>'II',3=>'III',4=>'IV',5=>'V',6=>'VI',7=>'VII',8=>'VIII',9=>'IX',10=>'X',11=>'XI',12=>'XII'][(int)date('n')] ?? 'I';
-        $cnt = (int)(self::db()->find("SELECT COUNT(*) AS c FROM `panitia_kegiatan` WHERE YEAR(created_at) = ?", [$year])['c'] ?? 0) + 1;
-        $uCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $unit)) ?: 'YYS';
-        if ($uCode === 'YAYASAN' || $uCode === 'SEMUAUNIT') {
-            $uCode = 'YBIP';
+        $target = self::resolvePersuratanTarget($unit);
+        $scope = $target['scope'];
+        $unitNama = $target['unit_nama'];
+        $tgl = ($tanggalSk && preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalSk)) ? $tanggalSk : date('Y-m-d');
+
+        $nomorSk = '';
+        $nomorUrut = 1;
+        $kodeSurat = 'SK';
+        $jenisId = null;
+        $ttdNama = '';
+        $ttdJabatan = ($scope === 'yayasan') ? 'Ketua Yayasan Bina Insan Palu' : "Kepala Sekolah {$unitNama}";
+        $ttdNiy = '';
+
+        $persuratanPath = MODULES_PATH . '/persuratan/models/PersuratanModel.php';
+        if (is_file($persuratanPath)) {
+            try {
+                require_once $persuratanPath;
+                if (class_exists('PersuratanModel')) {
+                    PersuratanModel::ensureSchema();
+                    // Cari jenis surat SK pada scope terkait
+                    $jenisRow = self::db()->find("
+                        SELECT id, kode_surat
+                        FROM `persuratan_jenis`
+                        WHERE scope = ? AND is_active = 1
+                          AND (
+                              UPPER(TRIM(kode_surat)) IN ('SK', 'SK-PAN', 'SKEP')
+                              OR LOWER(nama_jenis) LIKE '%keputusan%'
+                              OR LOWER(nama_jenis) LIKE '%sk %'
+                              OR LOWER(nama_jenis) = 'sk'
+                          )
+                        ORDER BY (UPPER(TRIM(kode_surat)) = 'SK') DESC, id ASC
+                        LIMIT 1
+                    ", [$scope]);
+                    if ($jenisRow && !empty($jenisRow['id'])) {
+                        $jenisId = (int)$jenisRow['id'];
+                    }
+
+                    $gen = PersuratanModel::generateNomorSurat($scope, $unitNama, $jenisId, $tgl);
+                    $nomorSk   = (string)($gen['nomor_surat'] ?? '');
+                    $nomorUrut = (int)($gen['nomor_urut'] ?? 1);
+                    $kodeSurat = (string)($gen['kode_surat'] ?? 'SK');
+
+                    // Jika jenis SK belum terdaftar di persuratan_jenis (fallback kode 'SRT'), ganti segmen /SRT/ menjadi /SK/
+                    if ($jenisId === null && $kodeSurat === 'SRT' && str_contains($nomorSk, '/SRT/')) {
+                        $nomorSk = str_replace('/SRT/', '/SK/', $nomorSk);
+                        $kodeSurat = 'SK';
+                    }
+
+                    // Ambil penandatangan resmi sesuai scope & unit
+                    if ($scope === 'sekolah') {
+                        $ks = PersuratanModel::getKepalaSekolahFromSettings($unitNama);
+                        if (!empty($ks['nama'])) $ttdNama = trim((string)$ks['nama']);
+                        if (!empty($ks['jabatan'])) $ttdJabatan = trim((string)$ks['jabatan']);
+                        if (!empty($ks['nip'])) $ttdNiy = trim((string)$ks['nip']);
+                    } else {
+                        $kopY = PersuratanModel::getKopByUnit('yayasan', 'Yayasan');
+                        if (!empty($kopY['penandatangan_nama'])) $ttdNama = trim((string)$kopY['penandatangan_nama']);
+                        if (!empty($kopY['penandatangan_jabatan'])) $ttdJabatan = trim((string)$kopY['penandatangan_jabatan']);
+                        if (!empty($kopY['penandatangan_niy'])) $ttdNiy = trim((string)$kopY['penandatangan_niy']);
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('PanitiaModel getNextSkInfoFromPersuratan error: ' . $e->getMessage());
+            }
         }
-        return str_pad((string)$cnt, 3, '0', STR_PAD_LEFT) . "/SK-PAN/{$uCode}/{$monthRom}/{$year}";
+
+        if ($nomorSk === '') {
+            $year = date('Y', strtotime($tgl));
+            $monthRom = [1=>'I',2=>'II',3=>'III',4=>'IV',5=>'V',6=>'VI',7=>'VII',8=>'VIII',9=>'IX',10=>'X',11=>'XI',12=>'XII'][(int)date('n', strtotime($tgl))] ?? 'I';
+            $cnt = (int)(self::db()->find("SELECT COUNT(*) AS c FROM `panitia_kegiatan` WHERE YEAR(tanggal_sk) = ?", [(int)$year])['c'] ?? 0) + 1;
+            $uCode = ($scope === 'yayasan') ? 'YBIP' : strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $unitNama));
+            $nomorSk = str_pad((string)$cnt, 3, '0', STR_PAD_LEFT) . "/SK/{$uCode}/{$monthRom}/{$year}";
+            $nomorUrut = $cnt;
+        }
+
+        return [
+            'nomor_sk'              => $nomorSk,
+            'nomor_urut'            => $nomorUrut,
+            'kode_surat'            => $kodeSurat,
+            'jenis_id'              => $jenisId,
+            'scope'                 => $scope,
+            'unit_nama'             => $unitNama,
+            'scope_label'           => $target['scope_label'],
+            'penandatangan_nama'    => $ttdNama,
+            'penandatangan_jabatan' => $ttdJabatan,
+            'penandatangan_niy'     => $ttdNiy,
+        ];
+    }
+
+    /**
+     * Generate nomor SK default sesuai urutan Surat Keluar Persuratan Sekolah / Yayasan
+     */
+    public static function generateDefaultNomorSk(string $unit = 'Yayasan', ?string $tanggalSk = null): string
+    {
+        $info = self::getNextSkInfoFromPersuratan($unit, $tanggalSk);
+        return (string)$info['nomor_sk'];
     }
 
     /**
@@ -461,8 +595,9 @@ class PanitiaModel
         $id          = (int)($data['id'] ?? 0);
         $nama        = trim((string)($data['nama_panitia'] ?? ''));
         $unit        = trim((string)($data['unit'] ?? 'Yayasan')) ?: 'Yayasan';
-        $nomorSk     = trim((string)($data['nomor_sk'] ?? '')) ?: self::generateDefaultNomorSk($unit);
         $tanggalSk   = trim((string)($data['tanggal_sk'] ?? '')) ?: date('Y-m-d');
+        $skInfo      = self::getNextSkInfoFromPersuratan($unit, $tanggalSk);
+        $nomorSk     = trim((string)($data['nomor_sk'] ?? '')) ?: $skInfo['nomor_sk'];
         $tglMulai    = trim((string)($data['tanggal_mulai'] ?? ''));
         $tglSelesai  = trim((string)($data['tanggal_selesai'] ?? ''));
         $status      = in_array($data['status'] ?? 'aktif', ['aktif', 'selesai', 'nonaktif'], true) ? $data['status'] : 'aktif';
@@ -483,12 +618,13 @@ class PanitiaModel
         $mengingat   = trim((string)($data['mengingat'] ?? '')) ?: $defaults['mengingat'];
         $memutuskan  = trim((string)($data['memutuskan'] ?? '')) ?: $defaults['memutuskan'];
         $kotaSk      = trim((string)($data['kota_sk'] ?? 'Palu')) ?: 'Palu';
-        $ttdNama     = trim((string)($data['penandatangan_nama'] ?? '')) ?: null;
-        $ttdJabatan  = trim((string)($data['penandatangan_jabatan'] ?? '')) ?: ($unit === 'Yayasan' || $unit === 'Semua Unit' ? 'Ketua Yayasan Bina Insan Palu' : "Kepala Sekolah {$unit}");
-        $ttdNiy      = trim((string)($data['penandatangan_niy'] ?? '')) ?: null;
+        $ttdNama     = trim((string)($data['penandatangan_nama'] ?? '')) ?: ($skInfo['penandatangan_nama'] ?: null);
+        $ttdJabatan  = trim((string)($data['penandatangan_jabatan'] ?? '')) ?: ($skInfo['penandatangan_jabatan'] ?: 'Ketua Yayasan Bina Insan Palu');
+        $ttdNiy      = trim((string)($data['penandatangan_niy'] ?? '')) ?: ($skInfo['penandatangan_niy'] ?: null);
         $keterangan  = trim((string)($data['keterangan'] ?? '')) ?: null;
 
         if ($id > 0) {
+            $existing = self::db()->find("SELECT persuratan_surat_id, persuratan_scope FROM `panitia_kegiatan` WHERE `id` = ? LIMIT 1", [$id]);
             self::db()->query("
                 UPDATE `panitia_kegiatan`
                 SET `nama_panitia` = ?, `nomor_sk` = ?, `tanggal_sk` = ?, `unit` = ?,
@@ -503,7 +639,46 @@ class PanitiaModel
                 $menimbang, $mengingat, $memutuskan, $kotaSk,
                 $ttdNama, $ttdJabatan, $ttdNiy, $keterangan, $id,
             ]);
+
+            // Sinkronkan perubahan ke arsip Surat Keluar Persuratan jika sudah tertaut
+            self::syncSkToPersuratan(
+                $id,
+                $skInfo,
+                $nomorSk,
+                $tanggalSk,
+                $nama,
+                $tglMulai,
+                $tglSelesai,
+                (string)$ttdNama,
+                (string)$ttdJabatan,
+                (string)$ttdNiy,
+                !empty($existing['persuratan_surat_id']) ? (int)$existing['persuratan_surat_id'] : null,
+                (string)($existing['persuratan_scope'] ?? '')
+            );
             return $id;
+        }
+
+        // Catat otomatis ke Surat Keluar Persuratan Sekolah / Yayasan agar urutan nomor surat selalu lanjut & tidak bentrok
+        $persuratanId = self::syncSkToPersuratan(
+            0,
+            $skInfo,
+            $nomorSk,
+            $tanggalSk,
+            $nama,
+            $tglMulai,
+            $tglSelesai,
+            (string)$ttdNama,
+            (string)$ttdJabatan,
+            (string)$ttdNiy,
+            null,
+            ''
+        );
+        // Ambil kembali nomor surat final bila PersuratanModel mendeteksi duplikat dan menggeser nomor urut
+        if ($persuratanId && class_exists('PersuratanModel')) {
+            $savedSurat = PersuratanModel::getSuratById($persuratanId);
+            if ($savedSurat && !empty($savedSurat['nomor_surat'])) {
+                $nomorSk = (string)$savedSurat['nomor_surat'];
+            }
         }
 
         self::db()->query("
@@ -512,15 +687,90 @@ class PanitiaModel
                 `tanggal_mulai`, `tanggal_selesai`, `status`, `sync_penggajian`,
                 `menimbang`, `mengingat`, `memutuskan`, `kota_sk`,
                 `penandatangan_nama`, `penandatangan_jabatan`, `penandatangan_niy`,
+                `persuratan_surat_id`, `persuratan_scope`,
                 `keterangan`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
             $nama, $nomorSk, $tanggalSk, $unit,
             $tglMulai, $tglSelesai, $status, $syncGaji,
             $menimbang, $mengingat, $memutuskan, $kotaSk,
-            $ttdNama, $ttdJabatan, $ttdNiy, $keterangan, $userId,
+            $ttdNama, $ttdJabatan, $ttdNiy,
+            $persuratanId, $skInfo['scope'],
+            $keterangan, $userId,
         ]);
         return (int)self::db()->lastInsertId();
+    }
+
+    /**
+     * Sinkronkan SK Panitia ke arsip Surat Keluar pada Persuratan Sekolah (PAUD/SD/SMP/SMA) atau Persuratan Yayasan
+     */
+    private static function syncSkToPersuratan(
+        int $panitiaId,
+        array $skInfo,
+        string $nomorSk,
+        string $tanggalSk,
+        string $namaPanitia,
+        string $tglMulai,
+        string $tglSelesai,
+        string $ttdNama,
+        string $ttdJabatan,
+        string $ttdNiy,
+        ?int $existingSuratId = null,
+        string $existingScope = ''
+    ): ?int {
+        try {
+            $persuratanPath = MODULES_PATH . '/persuratan/models/PersuratanModel.php';
+            if (!is_file($persuratanPath)) {
+                return $existingSuratId;
+            }
+            require_once $persuratanPath;
+            if (!class_exists('PersuratanModel')) {
+                return $existingSuratId;
+            }
+            PersuratanModel::ensureSchema();
+
+            $scope = (string)($skInfo['scope'] ?? 'yayasan');
+            $unitNama = (string)($skInfo['unit_nama'] ?? 'Yayasan');
+            $jenisId = !empty($skInfo['jenis_id']) ? (int)$skInfo['jenis_id'] : null;
+
+            // Jika saat edit scope berpindah (misal Yayasan <-> Sekolah), hapus arsip lama & buat di scope baru
+            if ($existingSuratId && $existingScope !== '' && $existingScope !== $scope) {
+                try {
+                    PersuratanModel::deleteSurat($existingScope, $existingSuratId);
+                } catch (Throwable $e) {}
+                $existingSuratId = null;
+            }
+
+            $payload = [
+                'arah'                  => 'keluar',
+                'unit_nama'             => $unitNama,
+                'jenis_id'              => $jenisId,
+                'kode_surat'            => $skInfo['kode_surat'] ?? 'SK',
+                'nomor_surat'           => $nomorSk,
+                'tanggal_surat'         => $tanggalSk,
+                'perihal'               => 'SK Pembentukan ' . $namaPanitia,
+                'tujuan_surat'          => 'Susunan ' . $namaPanitia,
+                'sifat_surat'           => 'Penting',
+                'status_surat'          => 'Terkirim',
+                'ttd_mode'              => 'manual',
+                'penandatangan'         => $ttdNama,
+                'penandatangan_jabatan' => $ttdJabatan,
+                'penandatangan_niy'     => $ttdNiy,
+                'ringkasan'             => "Surat Keputusan Panitia ({$namaPanitia}) masa aktif " . self::formatTanggalIndo($tglMulai) . ' s.d. ' . self::formatTanggalIndo($tglSelesai) . '. Dibuat otomatis dari modul Kelola Panitia.',
+            ];
+
+            $savedId = PersuratanModel::saveSurat($scope, $payload, null, $existingSuratId);
+            if ($panitiaId > 0 && $savedId > 0) {
+                self::db()->query(
+                    "UPDATE `panitia_kegiatan` SET `persuratan_surat_id` = ?, `persuratan_scope` = ? WHERE `id` = ?",
+                    [$savedId, $scope, $panitiaId]
+                );
+            }
+            return $savedId > 0 ? $savedId : $existingSuratId;
+        } catch (Throwable $e) {
+            error_log('PanitiaModel syncSkToPersuratan error: ' . $e->getMessage());
+            return $existingSuratId;
+        }
     }
 
     public static function updateStatus(int $id, string $status): bool
@@ -539,6 +789,18 @@ class PanitiaModel
         if ($id <= 0) {
             return false;
         }
+        try {
+            $row = self::db()->find("SELECT persuratan_surat_id, persuratan_scope FROM `panitia_kegiatan` WHERE `id` = ? LIMIT 1", [$id]);
+            if ($row && !empty($row['persuratan_surat_id']) && !empty($row['persuratan_scope'])) {
+                $persuratanPath = MODULES_PATH . '/persuratan/models/PersuratanModel.php';
+                if (is_file($persuratanPath)) {
+                    require_once $persuratanPath;
+                    if (class_exists('PersuratanModel')) {
+                        PersuratanModel::deleteSurat((string)$row['persuratan_scope'], (int)$row['persuratan_surat_id']);
+                    }
+                }
+            }
+        } catch (Throwable $e) {}
         self::db()->query("DELETE FROM `panitia_anggota` WHERE `panitia_id` = ?", [$id]);
         self::db()->query("DELETE FROM `panitia_kegiatan` WHERE `id` = ?", [$id]);
         return true;

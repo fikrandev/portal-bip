@@ -882,6 +882,7 @@ $router->post('/kelola-panitia/anggota/delete', [PanitiaController::class, 'dele
 $router->post('/kelola-panitia/sync-penggajian', [PanitiaController::class, 'syncPenggajian'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/cetak-sk/{id}', [PanitiaController::class, 'cetakSk'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/export/{id}', [PanitiaController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-panitia/api/next-nomor-sk', [PanitiaController::class, 'apiNextNomorSk'], [[Middleware::class, 'authRequired']]);
 
 // -- Modul Persuratan Yayasan & Persuratan Sekolah --
 $router->get('/persuratan-yayasan', [PersuratanController::class, 'yayasanIndex'], [[Middleware::class, 'authRequired']]);
