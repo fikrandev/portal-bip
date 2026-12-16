@@ -98,6 +98,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Proker Support System (Group Administrasi) otomatis terdaftar, tabel siap & permission RBAC aktif
+        if (empty($_SESSION['_kelola_proker_bootstrapped_v1'])) {
+            $prokerModelFile = MODULES_PATH . '/kelola-proker/models/ProkerModel.php';
+            if (is_file($prokerModelFile)) {
+                require_once $prokerModelFile;
+                ProkerModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_kelola_proker_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');
@@ -781,6 +793,46 @@ class DashboardController
                                 ['label' => 'Kumpulkan KPI',  'url' => $submitLink],
                             ];
                             $progressValues[] = $kpiPct;
+                        }
+                        break;
+
+                    case 'kelola-proker':
+                        $prokerModelFile = MODULES_PATH . '/kelola-proker/models/ProkerModel.php';
+                        if (is_file($prokerModelFile)) {
+                            require_once $prokerModelFile;
+                            ProkerModel::init();
+                            $pScope = ProkerModel::resolveViewerScope();
+                            if (empty($pScope['can_view'])) {
+                                continue 2;
+                            }
+                            $pList  = ProkerModel::getProgramsWithMatrix($pScope, ['tahun' => (int)date('Y'), 'bulan' => (int)date('n')]);
+                            $pStats = ProkerModel::computeDashboardStats($pList);
+                            $pPct   = (int)round((float)($pStats['pct_terlaksana'] ?? 0));
+                            $subCnt = count($pScope['subordinate_ids'] ?? []);
+                            $roleBadge = $pScope['role_mode'] === 'atasan'
+                                ? ('Atasan Langsung • ' . $subCnt . ' Staff')
+                                : 'Staff Support System';
+
+                            $widget['color'] = 'emerald';
+                            $widget['progress_pct'] = $pPct;
+                            $widget['progress_label'] = 'Realisasi Proker Tahun ' . date('Y');
+                            $widget['status_badge'] = $roleBadge;
+                            $widget['headline_value'] = $pPct . '%';
+                            $widget['headline_sub'] = ($pStats['terlaksana'] ?? 0) . ' Terlaksana • ' . ($pStats['on_progress'] ?? 0) . ' On Progress • ' . ($pStats['tidak_terlaksana'] ?? 0) . ' Tidak Terlaksana';
+                            $widget['metrics'] = [
+                                ['label' => 'Total Proker',     'value' => (int)($pStats['total_program'] ?? 0)],
+                                ['label' => 'Terlaksana',       'value' => (int)($pStats['terlaksana'] ?? 0)],
+                                ['label' => 'On Progress',      'value' => (int)($pStats['on_progress'] ?? 0)],
+                                ['label' => 'Tdk Terlaksana',   'value' => (int)($pStats['tidak_terlaksana'] ?? 0)],
+                            ];
+                            $widget['breakdown'] = [
+                                ['label' => 'Capaian Program Terlaksana', 'pct' => $pPct, 'text' => ($pStats['terlaksana'] ?? 0) . '/' . max(1, (int)($pStats['total_program'] ?? 0)) . ' Program'],
+                            ];
+                            $widget['actions'] = [
+                                ['label' => 'Buka Matrix Proker', 'url' => url('kelola-proker?tab=matrix')],
+                                ['label' => 'Input Proker',       'url' => url('kelola-proker?tab=program&new=1')],
+                            ];
+                            $progressValues[] = $pPct;
                         }
                         break;
 

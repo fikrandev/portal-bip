@@ -257,6 +257,8 @@ spl_autoload_register(static function (string $class): void {
         'PersuratanController'      => '/modules/persuratan/controllers/PersuratanController.php',
         'PanitiaController'         => '/modules/kelola-panitia/controllers/PanitiaController.php',
         'PanitiaModel'              => '/modules/kelola-panitia/models/PanitiaModel.php',
+        'ProkerController'          => '/modules/kelola-proker/controllers/ProkerController.php',
+        'ProkerModel'               => '/modules/kelola-proker/models/ProkerModel.php',
         'PenggajianController'      => '/modules/penggajian/controllers/PenggajianController.php',
         'PenggajianModel'           => '/modules/penggajian/models/PenggajianModel.php',
         'PembayaranSiswaController' => '/modules/pembayaran-siswa/controllers/PembayaranSiswaController.php',
@@ -883,6 +885,14 @@ $router->post('/kelola-panitia/sync-penggajian', [PanitiaController::class, 'syn
 $router->get('/kelola-panitia/cetak-sk/{id}', [PanitiaController::class, 'cetakSk'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/export/{id}', [PanitiaController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/api/next-nomor-sk', [PanitiaController::class, 'apiNextNomorSk'], [[Middleware::class, 'authRequired']]);
+
+// -- Modul Proker Support System (Group Administrasi — Input Staff & Atasan Langsung + Matrix Bulanan/Harian) --
+$router->get('/kelola-proker', [ProkerController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-proker/program/store', [ProkerController::class, 'storeProgram'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-proker/program/delete', [ProkerController::class, 'deleteProgram'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-proker/matrix/toggle', [ProkerController::class, 'toggleMatrix'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-proker/cetak-matrix', [ProkerController::class, 'cetakMatrix'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-proker/export', [ProkerController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 
 // -- Modul Persuratan Yayasan & Persuratan Sekolah --
 $router->get('/persuratan-yayasan', [PersuratanController::class, 'yayasanIndex'], [[Middleware::class, 'authRequired']]);
