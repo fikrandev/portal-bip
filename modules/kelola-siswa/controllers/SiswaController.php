@@ -2242,6 +2242,207 @@ class SiswaController
     }
 
     /**
+     * Resolve path file foto asli siswa pada disk
+     */
+    private static function resolveSiswaFotoFile(array $siswa): ?string
+    {
+        $candidates = [];
+        $nisn = trim((string)($siswa['nisn'] ?? ''));
+        $idSiswa = trim((string)($siswa['id_siswa'] ?? ''));
+        $fotoCol = trim((string)($siswa['foto'] ?? ''));
+
+        if ($nisn !== '') {
+            foreach (['jpg', 'jpeg', 'png', 'webp'] as $ext) {
+                $candidates[] = BASE_PATH . '/public/uploads/siswa/' . $nisn . '.' . $ext;
+            }
+        }
+        if ($idSiswa !== '' && $idSiswa !== $nisn) {
+            foreach (['jpg', 'jpeg', 'png', 'webp'] as $ext) {
+                $candidates[] = BASE_PATH . '/public/uploads/siswa/' . $idSiswa . '.' . $ext;
+            }
+        }
+        if ($fotoCol !== '') {
+            $cleanFoto = ltrim(str_replace(['..', '\\'], ['', '/'], $fotoCol), '/');
+            $candidates[] = BASE_PATH . '/public/uploads/siswa/' . basename($cleanFoto);
+            $candidates[] = BASE_PATH . '/public/' . $cleanFoto;
+            $candidates[] = BASE_PATH . '/' . $cleanFoto;
+        }
+
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Download Foto Asli Siswa (Single — hanya file foto, bukan kartu)
+     */
+    public static function downloadFoto(int $id): void
+    {
+        $db = Database::getInstance();
+        $siswa = $db->find("SELECT id, id_siswa, nis, nisn, nama_lengkap, nama, jenjang, kelas, foto FROM siswa WHERE id = ?", [$id]);
+
+        if (!$siswa) {
+            Response::withError(url('kelola-siswa/foto'), 'Data siswa tidak ditemukan.');
+            return;
+        }
+        if (!empty($siswa['jenjang']) && !Auth::canAccessJenjang($siswa['jenjang'])) {
+            Response::forbidden('Anda tidak memiliki akses untuk jenjang siswa ini.');
+            return;
+        }
+
+        $fotoPath = self::resolveSiswaFotoFile($siswa);
+        if (!$fotoPath) {
+            Response::withError(url('kelola-siswa/foto'), 'Foto siswa ini belum diunggah.');
+            return;
+        }
+
+        $ext = strtolower(pathinfo($fotoPath, PATHINFO_EXTENSION)) ?: 'jpg';
+        $mimeMap = [
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png'  => 'image/png',
+            'webp' => 'image/webp',
+        ];
+        $mime = $mimeMap[$ext] ?? 'application/octet-stream';
+
+        $idTag = trim((string)($siswa['nisn'] ?: $siswa['id_siswa'] ?: $siswa['id']));
+        $namaRaw = trim((string)($siswa['nama_lengkap'] ?: $siswa['nama'] ?: 'siswa'));
+        $safeNama = trim((string)preg_replace('/[^a-zA-Z0-9]+/', '_', $namaRaw), '_');
+        $safeId = preg_replace('/[^a-zA-Z0-9\-]/', '', $idTag);
+        $downloadName = ($safeId !== '' ? ($safeId . '_') : '') . ($safeNama !== '' ? $safeNama : 'foto_siswa') . '.' . $ext;
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+        header('Content-Length: ' . filesize($fotoPath));
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        readfile($fotoPath);
+        exit;
+    }
+
+    /**
+     * Download Foto Asli Siswa Massal Sesuai Filter (ZIP — hanya file foto, bukan kartu)
+     */
+    public static function downloadFotoMassal(): void
+    {
+        if (!class_exists('ZipArchive')) {
+            Response::withError(url('kelola-siswa/foto'), 'Ekstensi ZipArchive tidak tersedia di server.');
+            return;
+        }
+
+        $db = Database::getInstance();
+        $filterTa = $_SESSION['tahun_akademik_id'] ?? 1;
+        $filterJenjang = trim((string)($_GET['jenjang'] ?? ''));
+        $filterKelas = trim((string)($_GET['kelas'] ?? ''));
+        $searchQuery = trim((string)($_GET['search'] ?? ''));
+
+        $where = "is_active = 1 AND tahun_akademik_id = ?";
+        $params = [$filterTa];
+        Auth::applyJenjangFilter($where, $params, 'jenjang', $filterJenjang);
+
+        if ($filterKelas !== '') {
+            $where .= " AND kelas = ?";
+            $params[] = $filterKelas;
+        }
+        if ($searchQuery !== '') {
+            $where .= " AND (nama_lengkap LIKE ? OR nisn LIKE ?)";
+            $params[] = "%{$searchQuery}%";
+            $params[] = "%{$searchQuery}%";
+        }
+
+        $siswaList = $db->findAll(
+            "SELECT id, id_siswa, nis, nisn, nama_lengkap, nama, jenjang, kelas, foto FROM siswa WHERE {$where} ORDER BY jenjang ASC, kelas ASC, nama_lengkap ASC LIMIT 1000",
+            $params
+        );
+
+        if (empty($siswaList)) {
+            Response::withError(url('kelola-siswa/foto'), 'Tidak ada data siswa yang cocok dengan filter untuk diunduh.');
+            return;
+        }
+
+        $tmpZip = tempnam(sys_get_temp_dir(), 'foto_siswa_');
+        if ($tmpZip === false) {
+            Response::withError(url('kelola-siswa/foto'), 'Gagal menyiapkan arsip ZIP sementara.');
+            return;
+        }
+
+        $zip = new ZipArchive();
+        if ($zip->open($tmpZip, ZipArchive::OVERWRITE) !== true) {
+            @unlink($tmpZip);
+            Response::withError(url('kelola-siswa/foto'), 'Gagal membuat file ZIP foto siswa.');
+            return;
+        }
+
+        $added = 0;
+        $usedNames = [];
+        $groupByClass = ($filterKelas === '');
+        foreach ($siswaList as $s) {
+            $fotoPath = self::resolveSiswaFotoFile($s);
+            if (!$fotoPath) {
+                continue;
+            }
+            $ext = strtolower(pathinfo($fotoPath, PATHINFO_EXTENSION)) ?: 'jpg';
+            $idTag = preg_replace('/[^a-zA-Z0-9\-]/', '', (string)($s['nisn'] ?: $s['id_siswa'] ?: $s['id']));
+            $namaRaw = trim((string)($s['nama_lengkap'] ?: $s['nama'] ?: 'siswa'));
+            $safeNama = trim((string)preg_replace('/[^a-zA-Z0-9]+/', '_', $namaRaw), '_');
+            $baseFile = ($idTag !== '' ? ($idTag . '_') : '') . ($safeNama !== '' ? $safeNama : ('siswa_' . (int)$s['id']));
+
+            $prefixFolder = '';
+            if ($groupByClass) {
+                $klsClean = trim((string)preg_replace('/[^a-zA-Z0-9_\- ]+/', '', (string)($s['kelas'] ?: 'Tanpa_Kelas')));
+                $klsClean = trim(str_replace(' ', '_', $klsClean), '_') ?: 'Tanpa_Kelas';
+                $prefixFolder = $klsClean . '/';
+            }
+
+            $entryName = $prefixFolder . $baseFile . '.' . $ext;
+            $suffix = 2;
+            while (isset($usedNames[strtolower($entryName)])) {
+                $entryName = $prefixFolder . $baseFile . '_' . $suffix . '.' . $ext;
+                $suffix++;
+            }
+            $usedNames[strtolower($entryName)] = true;
+
+            if ($zip->addFile($fotoPath, $entryName)) {
+                $added++;
+            }
+        }
+
+        $zip->close();
+
+        if ($added === 0) {
+            @unlink($tmpZip);
+            Response::withError(url('kelola-siswa/foto'), 'Belum ada siswa pada filter tersebut yang memiliki file foto untuk diunduh.');
+            return;
+        }
+
+        $zipParts = ['foto_siswa'];
+        if ($filterJenjang !== '') {
+            $zipParts[] = preg_replace('/[^a-zA-Z0-9]/', '', $filterJenjang);
+        }
+        if ($filterKelas !== '') {
+            $zipParts[] = preg_replace('/[^a-zA-Z0-9]/', '', $filterKelas);
+        }
+        $zipParts[] = date('Ymd_His');
+        $zipFilename = implode('_', $zipParts) . '.zip';
+
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . $zipFilename . '"');
+        header('Content-Length: ' . filesize($tmpZip));
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+        readfile($tmpZip);
+        @unlink($tmpZip);
+        exit;
+    }
+
+    /**
      * Upload Template Kartu (PAUD, SD, SMP, SMA)
      */
     public static function uploadTemplateKartu(): void

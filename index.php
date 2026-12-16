@@ -360,6 +360,8 @@ $router->post('/kelola-siswa/upload-foto', [SiswaController::class, 'uploadFoto'
 $router->post('/kelola-siswa/upload-foto-zip', [SiswaController::class, 'uploadFotoZip'], [Middleware::permissionRequired('siswa.foto.create')]);
 $router->get('/kelola-siswa/cetak-kartu-massal', [SiswaController::class, 'cetakKartuMassal'], [Middleware::permissionRequired('siswa.foto.export')]);
 $router->get('/kelola-siswa/cetak-kartu/{id}', [SiswaController::class, 'cetakKartu'], [Middleware::permissionRequired('siswa.foto.export')]);
+$router->get('/kelola-siswa/download-foto-massal', [SiswaController::class, 'downloadFotoMassal'], [Middleware::permissionRequired(['siswa.foto.export', 'siswa.foto.view'])]);
+$router->get('/kelola-siswa/download-foto/{id}', [SiswaController::class, 'downloadFoto'], [Middleware::permissionRequired(['siswa.foto.export', 'siswa.foto.view'])]);
 $router->post('/kelola-siswa/upload-template-kartu', [SiswaController::class, 'uploadTemplateKartu'], [Middleware::permissionRequired('siswa.foto.update')]);
 
 // Buku Induk Siswa

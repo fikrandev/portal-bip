@@ -18,21 +18,31 @@
             </p>
         </div>
 
-        <div class="flex items-center gap-2.5">
-            <?php if (RBAC::hasPermission('siswa.foto.export')): ?>
-            <!-- Cetak Massal -->
+        <div class="flex flex-wrap items-center gap-2.5">
+            <?php if (RBAC::hasAnyPermission(['siswa.foto.export', 'siswa.foto.view'])): ?>
             <?php
-                // Build the URL for mass print with current filter parameters
+                // Build the URL for mass download with current filter parameters
                 $massalParams = array_filter([
                     'jenjang' => $_GET['jenjang'] ?? '',
                     'kelas' => $_GET['kelas'] ?? '',
                     'search' => $_GET['search'] ?? ''
                 ]);
-                $massalUrl = url('kelola-siswa/cetak-kartu-massal') . (!empty($massalParams) ? '?' . http_build_query($massalParams) : '');
+                $massalQuery = !empty($massalParams) ? '?' . http_build_query($massalParams) : '';
+                $massalFotoUrl = url('kelola-siswa/download-foto-massal') . $massalQuery;
+                $massalUrl = url('kelola-siswa/cetak-kartu-massal') . $massalQuery;
             ?>
-            <a href="<?= $massalUrl ?>" class="px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2" title="Unduh seluruh kartu siswa yang difilter sebagai file ZIP">
+            <!-- Download Foto Asli Massal (ZIP) -->
+            <a href="<?= $massalFotoUrl ?>" data-no-pjax class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2" title="Unduh hanya file foto asli siswa yang difilter (ZIP)">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
-                <span>Download Filtered (ZIP)</span>
+                <span>Download Foto (ZIP)</span>
+            </a>
+            <?php endif; ?>
+
+            <?php if (RBAC::hasPermission('siswa.foto.export')): ?>
+            <!-- Download Kartu Siswa Massal (ZIP) -->
+            <a href="<?= $massalUrl ?>" data-no-pjax class="px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-md transition-all flex items-center gap-2" title="Unduh seluruh kartu siswa yang difilter sebagai file ZIP">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                <span>Download Kartu (ZIP)</span>
             </a>
             <?php endif; ?>
 
@@ -121,17 +131,23 @@
                             </div>
                         <?php endif; ?>
 
-                        <?php if (RBAC::hasAnyPermission(['siswa.foto.export', 'siswa.foto.create', 'siswa.foto.update'])): ?>
-                        <!-- Overlay Button (Upload) -->
-                        <div class="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 backdrop-blur-sm">
-                            <?php if (RBAC::hasPermission('siswa.foto.export')): ?>
-                            <a href="<?= url('kelola-siswa/cetak-kartu/' . $s['id']) ?>" class="px-4 py-2 w-28 text-center rounded-xl bg-indigo-600 text-white font-bold text-[10px] shadow-lg flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-colors" title="Download Kartu (PNG)">
+                        <?php if (RBAC::hasAnyPermission(['siswa.foto.view', 'siswa.foto.export', 'siswa.foto.create', 'siswa.foto.update'])): ?>
+                        <!-- Overlay Button (Download Foto, Download Kartu, Upload) -->
+                        <div class="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1.5 backdrop-blur-sm p-2">
+                            <?php if ($fotoUrl && RBAC::hasAnyPermission(['siswa.foto.export', 'siswa.foto.view'])): ?>
+                            <a href="<?= url('kelola-siswa/download-foto/' . $s['id']) ?>" data-no-pjax class="px-3 py-1.5 w-32 text-center rounded-xl bg-emerald-600 text-white font-bold text-[10px] shadow-lg flex items-center justify-center gap-1.5 hover:bg-emerald-700 transition-colors" title="Download Foto Asli Saja (JPG)">
                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
-                                <span>Download PNG</span>
+                                <span>Download Foto</span>
+                            </a>
+                            <?php endif; ?>
+                            <?php if (RBAC::hasPermission('siswa.foto.export')): ?>
+                            <a href="<?= url('kelola-siswa/cetak-kartu/' . $s['id']) ?>" data-no-pjax class="px-3 py-1.5 w-32 text-center rounded-xl bg-indigo-600 text-white font-bold text-[10px] shadow-lg flex items-center justify-center gap-1.5 hover:bg-indigo-700 transition-colors" title="Download Kartu Siswa (PNG)">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                                <span>Download Kartu</span>
                             </a>
                             <?php endif; ?>
                             <?php if (RBAC::hasAnyPermission(['siswa.foto.create', 'siswa.foto.update'])): ?>
-                            <button onclick="openUploadModal(<?= $s['id'] ?>, '<?= addslashes(e($s['nama'])) ?>')" class="px-4 py-2 w-28 text-center rounded-xl bg-white text-slate-800 font-bold text-[10px] shadow-lg flex items-center justify-center gap-1.5 hover:bg-primary-50 hover:text-primary-700 transition-colors">
+                            <button onclick="openUploadModal(<?= $s['id'] ?>, '<?= addslashes(e($s['nama'])) ?>')" class="px-3 py-1.5 w-32 text-center rounded-xl bg-white text-slate-800 font-bold text-[10px] shadow-lg flex items-center justify-center gap-1.5 hover:bg-primary-50 hover:text-primary-700 transition-colors cursor-pointer">
                                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" /></svg>
                                 <span>Ganti Foto</span>
                             </button>
