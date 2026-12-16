@@ -18,7 +18,7 @@ class ProkerController
     private static function buildBackUrl(array $src): string
     {
         $q = [];
-        foreach (['tab', 'tahun', 'bulan', 'mode_matrix', 'pegawai_id', 'unit', 'status', 'search'] as $k) {
+        foreach (['tab', 'tahun', 'bulan', 'filter_bulan', 'mode_matrix', 'scope_bulan', 'pegawai_id', 'unit', 'status', 'search'] as $k) {
             if (isset($src[$k]) && $src[$k] !== '') {
                 $q[$k] = $src[$k];
             }
@@ -41,21 +41,59 @@ class ProkerController
         }
 
         $tahun = !empty($_GET['tahun']) ? max(2020, min(2035, (int)$_GET['tahun'])) : (int)date('Y');
-        $bulan = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : (int)date('n');
         $modeMatrix = (($_GET['mode_matrix'] ?? 'tanggal') === 'bulan') ? 'bulan' : 'tanggal';
+        $filterBulan = isset($_GET['filter_bulan']) ? max(0, min(12, (int)$_GET['filter_bulan'])) : 0;
+        $bulan = !empty($_GET['bulan'])
+            ? max(1, min(12, (int)$_GET['bulan']))
+            : ($filterBulan > 0 ? $filterBulan : (int)date('n'));
+        $scopeBulan = isset($_GET['scope_bulan']) ? ((int)$_GET['scope_bulan'] === 1) : false;
+
+        // Untuk tab Matrix Per Tanggal, bulan aktif selalu menjadi periode progres bulan tersebut
+        $activeStatsBulan = ($tab === 'matrix' && $modeMatrix === 'tanggal') ? $bulan : $filterBulan;
 
         $filters = [
-            'tahun'       => $tahun,
-            'bulan'       => $bulan,
-            'mode_matrix' => $modeMatrix,
-            'pegawai_id'  => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
-            'unit'        => trim((string)($_GET['unit'] ?? '')),
-            'status'      => trim((string)($_GET['status'] ?? '')),
-            'search'      => trim((string)($_GET['search'] ?? '')),
+            'tahun'           => $tahun,
+            'bulan'           => $activeStatsBulan > 0 ? $activeStatsBulan : $bulan,
+            'filter_bulan'    => $filterBulan,
+            'mode_matrix'     => $modeMatrix,
+            'scope_bulan'     => $scopeBulan ? 1 : 0,
+            'pegawai_id'      => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
+            'unit'            => trim((string)($_GET['unit'] ?? '')),
+            'status'          => trim((string)($_GET['status'] ?? '')),
+            'search'          => trim((string)($_GET['search'] ?? '')),
+            'filter_by_bulan' => false,
         ];
 
-        $programs = ProkerModel::getProgramsWithMatrix($scope, $filters);
-        $stats = ProkerModel::computeDashboardStats($programs);
+        // Ambil semua program tahun tersebut dulu agar ringkasan progres 12 bulan (Jan–Des) akurat
+        $allYearPrograms = ProkerModel::getProgramsWithMatrix($scope, $filters);
+        $stats = ProkerModel::computeDashboardStats($allYearPrograms, $tahun, $activeStatsBulan);
+
+        // Terapkan filter daftar baris ke bulan tertentu jika user memfilter bulan (di Dashboard/Program) atau mengaktifkan "Hanya Proker Bulan Ini" di Matrix
+        $shouldFilterRowsByMonth = ($tab !== 'matrix' && $filterBulan > 0) || ($tab === 'matrix' && $modeMatrix === 'tanggal' && $scopeBulan);
+        if ($shouldFilterRowsByMonth) {
+            $mTarget = $activeStatsBulan > 0 ? $activeStatsBulan : $bulan;
+            $programs = array_values(array_filter($allYearPrograms, static function ($pr) use ($tahun, $mTarget) {
+                $ev = ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $mTarget);
+                return !empty($ev['relevant']);
+            }));
+        } else {
+            $programs = $allYearPrograms;
+        }
+
+        // Jika filter status dipilih saat filter bulan aktif, sesuaikan status berdasarkan bulan tersebut
+        if (!empty($filters['status']) && $activeStatsBulan > 0) {
+            $stWant = $filters['status'];
+            // Re-fetch tanpa filter status SQL lalu filter berdasar status efektif bulan terpilih
+            $noStFilters = $filters;
+            $noStFilters['status'] = '';
+            $allYearNoSt = ProkerModel::getProgramsWithMatrix($scope, $noStFilters);
+            $stats = ProkerModel::computeDashboardStats($allYearNoSt, $tahun, $activeStatsBulan);
+            $programs = array_values(array_filter($allYearNoSt, static function ($pr) use ($tahun, $activeStatsBulan, $stWant) {
+                $ev = ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $activeStatsBulan);
+                return !empty($ev['relevant']) && $ev['status'] === $stWant;
+            }));
+        }
+
         $selectablePegawai = ProkerModel::getSelectablePegawaiForViewer($scope);
 
         $daysInMonth = (int)date('t', mktime(0, 0, 0, $bulan, 1, $tahun));
@@ -68,7 +106,7 @@ class ProkerController
                 $unitSet[$u] = $u;
             }
         }
-        foreach ($programs as $pr) {
+        foreach ($allYearPrograms as $pr) {
             $u = trim((string)($pr['unit'] ?? ''));
             if ($u !== '') {
                 $unitSet[$u] = $u;
@@ -77,7 +115,7 @@ class ProkerController
         $unitOptions = array_values($unitSet);
         sort($unitOptions);
 
-        // Ringkasan capaian per PIC / Staff (untuk Dashboard Atasan Langsung & Admin)
+        // Ringkasan capaian per PIC / Staff (mengikuti filter bulan jika aktif!)
         $staffBreakdown = [];
         foreach ($programs as $pr) {
             $pid = (int)$pr['pegawai_id'];
@@ -96,7 +134,12 @@ class ProkerController
                 ];
             }
             $staffBreakdown[$pid]['total']++;
-            $st = (string)($pr['status_program'] ?? 'rencana');
+            if ($activeStatsBulan > 0) {
+                $evSt = ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $activeStatsBulan);
+                $st = (string)($evSt['status'] ?? 'rencana');
+            } else {
+                $st = (string)($pr['status_program'] ?? 'rencana');
+            }
             if (isset($staffBreakdown[$pid][$st])) {
                 $staffBreakdown[$pid][$st]++;
             } else {
@@ -241,21 +284,30 @@ class ProkerController
         }
 
         $tahun = !empty($_GET['tahun']) ? max(2020, min(2035, (int)$_GET['tahun'])) : (int)date('Y');
-        $bulan = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : (int)date('n');
+        $filterBulan = isset($_GET['filter_bulan']) ? max(0, min(12, (int)$_GET['filter_bulan'])) : 0;
+        $bulan = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : ($filterBulan > 0 ? $filterBulan : (int)date('n'));
         $modeMatrix = (($_GET['mode_matrix'] ?? 'tanggal') === 'bulan') ? 'bulan' : 'tanggal';
+        $scopeBulan = isset($_GET['scope_bulan']) ? ((int)$_GET['scope_bulan'] === 1) : false;
 
         $filters = [
-            'tahun'       => $tahun,
-            'bulan'       => $bulan,
-            'mode_matrix' => $modeMatrix,
-            'pegawai_id'  => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
-            'unit'        => trim((string)($_GET['unit'] ?? '')),
-            'status'      => trim((string)($_GET['status'] ?? '')),
-            'search'      => trim((string)($_GET['search'] ?? '')),
+            'tahun'           => $tahun,
+            'bulan'           => $bulan,
+            'filter_bulan'    => $filterBulan,
+            'mode_matrix'     => $modeMatrix,
+            'scope_bulan'     => $scopeBulan ? 1 : 0,
+            'pegawai_id'      => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
+            'unit'            => trim((string)($_GET['unit'] ?? '')),
+            'status'          => trim((string)($_GET['status'] ?? '')),
+            'search'          => trim((string)($_GET['search'] ?? '')),
+            'filter_by_bulan' => ($modeMatrix === 'tanggal' && $scopeBulan),
         ];
 
-        $programs = ProkerModel::getProgramsWithMatrix($scope, $filters);
-        $stats = ProkerModel::computeDashboardStats($programs);
+        $allYearPrograms = ProkerModel::getProgramsWithMatrix($scope, array_merge($filters, ['filter_by_bulan' => false]));
+        $activeStatsBulan = ($modeMatrix === 'tanggal') ? $bulan : $filterBulan;
+        $stats = ProkerModel::computeDashboardStats($allYearPrograms, $tahun, $activeStatsBulan);
+        $programs = ($modeMatrix === 'tanggal' && $scopeBulan)
+            ? array_values(array_filter($allYearPrograms, static fn($pr) => !empty(ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $bulan)['relevant'])))
+            : $allYearPrograms;
         $daysInMonth = (int)date('t', mktime(0, 0, 0, $bulan, 1, $tahun));
 
         $settings = [];
@@ -282,17 +334,21 @@ class ProkerController
         }
 
         $tahun = !empty($_GET['tahun']) ? max(2020, min(2035, (int)$_GET['tahun'])) : (int)date('Y');
-        $bulan = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : (int)date('n');
+        $filterBulan = isset($_GET['filter_bulan']) ? max(0, min(12, (int)$_GET['filter_bulan'])) : 0;
+        $bulan = !empty($_GET['bulan']) ? max(1, min(12, (int)$_GET['bulan'])) : ($filterBulan > 0 ? $filterBulan : (int)date('n'));
         $modeMatrix = (($_GET['mode_matrix'] ?? 'tanggal') === 'bulan') ? 'bulan' : 'tanggal';
+        $scopeBulan = isset($_GET['scope_bulan']) ? ((int)$_GET['scope_bulan'] === 1) : false;
 
         $filters = [
-            'tahun'       => $tahun,
-            'bulan'       => $bulan,
-            'mode_matrix' => $modeMatrix,
-            'pegawai_id'  => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
-            'unit'        => trim((string)($_GET['unit'] ?? '')),
-            'status'      => trim((string)($_GET['status'] ?? '')),
-            'search'      => trim((string)($_GET['search'] ?? '')),
+            'tahun'           => $tahun,
+            'bulan'           => $bulan,
+            'filter_bulan'    => $filterBulan,
+            'mode_matrix'     => $modeMatrix,
+            'pegawai_id'      => !empty($_GET['pegawai_id']) ? (int)$_GET['pegawai_id'] : 0,
+            'unit'            => trim((string)($_GET['unit'] ?? '')),
+            'status'          => trim((string)($_GET['status'] ?? '')),
+            'search'          => trim((string)($_GET['search'] ?? '')),
+            'filter_by_bulan' => ($modeMatrix === 'tanggal' && $scopeBulan),
         ];
 
         $programs = ProkerModel::getProgramsWithMatrix($scope, $filters);
@@ -323,6 +379,7 @@ class ProkerController
         $headers[] = 'Jml Terlaksana';
         $headers[] = 'Jml On Progress';
         $headers[] = 'Jml Tidak Terlaksana';
+        $headers[] = 'Progress Terlaksana (%)';
 
         $rows = [];
         foreach ($programs as $idx => $pr) {
@@ -371,6 +428,10 @@ class ProkerController
             $row[] = $cTer;
             $row[] = $cProg;
             $row[] = $cTdk;
+            $rowPct = $modeMatrix === 'tanggal'
+                ? (float)($pr['bulan_eval']['pct'] ?? 0)
+                : (float)($pr['tahun_pct'] ?? 0);
+            $row[] = number_format($rowPct, 1) . '%';
             $rows[] = $row;
         }
 

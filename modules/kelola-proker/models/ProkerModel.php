@@ -530,7 +530,7 @@ class ProkerModel
             $r['monthly_matrix'] = $monthlyByProg[$id] ?? [];
             $r['month_rollup'] = $monthRollup[$id] ?? [];
 
-            // Hitung ringkasan status sel matrix untuk bulan aktif & total tahunan
+            // Hitung ringkasan status sel matrix untuk bulan aktif
             $cTer = 0; $cProg = 0; $cTdk = 0;
             foreach ($r['daily_matrix'] as $dtStr => $cell) {
                 if ((int)($cell['bulan'] ?? 0) === $bulan) {
@@ -540,10 +540,133 @@ class ProkerModel
                 }
             }
             $r['bulan_counts'] = ['terlaksana' => $cTer, 'on_progress' => $cProg, 'tidak_terlaksana' => $cTdk];
+
+            // Evaluasi status & persentase progres khusus untuk bulan aktif ($bulan)
+            $evalBulan = self::evaluateProgramMonthStatus($r, $tahun, $bulan);
+            $r['bulan_eval'] = $evalBulan;
+
+            // Evaluasi progres tahunan (seluruh sel matrix atau status_program)
+            $r['tahun_pct'] = self::computeProgramYearProgressPct($r);
         }
         unset($r);
 
+        // Jika diminta filter khusus program yang relevan pada bulan tertentu (misal Filter Bulan = Juli)
+        $filterByBulan = !empty($filters['filter_by_bulan']) && !empty($filters['bulan']);
+        if ($filterByBulan) {
+            $rows = array_values(array_filter($rows, static fn($r) => !empty($r['bulan_eval']['relevant'])));
+        }
+
         return $rows;
+    }
+
+    /**
+     * Evaluasi apakah sebuah Program Kerja relevan pada bulan tertentu (sesuai jadwal mulai-selesai ATAU memiliki log matrix di bulan tsb)
+     * serta hitung status efektif dan persentase terlaksananya pada bulan tersebut.
+     */
+    public static function evaluateProgramMonthStatus(array $program, int $tahun, int $bulan): array
+    {
+        $bulan = max(1, min(12, $bulan));
+        $monthStart = sprintf('%04d-%02d-01', $tahun, $bulan);
+        $daysInMonth = (int)date('t', mktime(0, 0, 0, $bulan, 1, $tahun));
+        $monthEnd = sprintf('%04d-%02d-%02d', $tahun, $bulan, $daysInMonth);
+
+        $tglMulai = (string)($program['tanggal_mulai'] ?? '');
+        $tglSelesai = (string)($program['tanggal_selesai'] ?? '');
+        $inSchedule = ($tglMulai !== '' && $tglSelesai !== '' && $tglMulai <= $monthEnd && $tglSelesai >= $monthStart);
+
+        $bc = $program['bulan_counts'] ?? null;
+        if ($bc === null) {
+            $cTer = 0; $cProg = 0; $cTdk = 0;
+            foreach (($program['daily_matrix'] ?? []) as $cell) {
+                if ((int)($cell['bulan'] ?? 0) === $bulan) {
+                    if (($cell['status'] ?? '') === 'terlaksana') $cTer++;
+                    elseif (($cell['status'] ?? '') === 'on_progress') $cProg++;
+                    elseif (($cell['status'] ?? '') === 'tidak_terlaksana') $cTdk++;
+                }
+            }
+        } else {
+            // Pastikan hitung ulang khusus bulan $bulan jika $bulan bukan bulan aktif awal
+            $cTer = 0; $cProg = 0; $cTdk = 0;
+            foreach (($program['daily_matrix'] ?? []) as $cell) {
+                if ((int)($cell['bulan'] ?? 0) === $bulan) {
+                    if (($cell['status'] ?? '') === 'terlaksana') $cTer++;
+                    elseif (($cell['status'] ?? '') === 'on_progress') $cProg++;
+                    elseif (($cell['status'] ?? '') === 'tidak_terlaksana') $cTdk++;
+                }
+            }
+        }
+
+        $monthlyCell = $program['monthly_matrix'][$bulan] ?? null;
+        $monthlySt = is_array($monthlyCell) ? (string)($monthlyCell['status'] ?? '') : '';
+        $totalDaily = $cTer + $cProg + $cTdk;
+        $hasLogs = ($totalDaily > 0 || $monthlySt !== '');
+        $relevant = ($inSchedule || $hasLogs);
+
+        $effStatus = 'rencana';
+        $pct = 0.0;
+
+        if ($monthlySt !== '') {
+            $effStatus = $monthlySt;
+            if ($monthlySt === 'terlaksana') {
+                $pct = 100.0;
+            } elseif ($monthlySt === 'on_progress') {
+                $pct = $totalDaily > 0 ? round(($cTer / $totalDaily) * 100, 1) : 50.0;
+                if ($pct <= 0.0) $pct = 50.0;
+            } else {
+                $pct = 0.0;
+            }
+        } elseif ($totalDaily > 0) {
+            if ($cProg > 0) {
+                $effStatus = 'on_progress';
+            } elseif ($cTer > 0 && $cTdk === 0) {
+                $effStatus = 'terlaksana';
+            } elseif ($cTer > 0 && $cTdk > 0) {
+                $effStatus = 'on_progress';
+            } elseif ($cTdk > 0) {
+                $effStatus = 'tidak_terlaksana';
+            }
+            $pct = round(($cTer / $totalDaily) * 100, 1);
+        } elseif ($inSchedule) {
+            $progSt = (string)($program['status_program'] ?? 'rencana');
+            $effStatus = $progSt;
+            if ($progSt === 'terlaksana') $pct = 100.0;
+            elseif ($progSt === 'on_progress') $pct = 50.0;
+            else $pct = 0.0;
+        }
+
+        return [
+            'relevant'    => $relevant,
+            'in_schedule' => $inSchedule,
+            'has_logs'    => $hasLogs,
+            'status'      => $effStatus,
+            'pct'         => $pct,
+            'counts'      => ['terlaksana' => $cTer, 'on_progress' => $cProg, 'tidak_terlaksana' => $cTdk],
+        ];
+    }
+
+    /**
+     * Hitung persentase terlaksana tahunan untuk satu program
+     */
+    public static function computeProgramYearProgressPct(array $program): float
+    {
+        $cTer = 0; $tot = 0;
+        foreach (($program['daily_matrix'] ?? []) as $dm) {
+            $tot++;
+            if (($dm['status'] ?? '') === 'terlaksana') $cTer++;
+        }
+        if ($tot === 0) {
+            foreach (($program['monthly_matrix'] ?? []) as $mm) {
+                $tot++;
+                if (($mm['status'] ?? '') === 'terlaksana') $cTer++;
+            }
+        }
+        if ($tot > 0) {
+            return round(($cTer / $tot) * 100, 1);
+        }
+        $st = (string)($program['status_program'] ?? 'rencana');
+        if ($st === 'terlaksana') return 100.0;
+        if ($st === 'on_progress') return 50.0;
+        return 0.0;
     }
 
     public static function getProgramById(int $id): ?array
@@ -814,11 +937,14 @@ class ProkerModel
     }
 
     /**
-     * Ringkasan statistik Dashboard Proker
+     * Ringkasan statistik Dashboard & Progres % Terlaksana Proker
+     * Mendukung perhitungan khusus Bulan terpilih ($bulanFilter > 0) maupun Tahunan ($bulanFilter = 0),
+     * serta ringkasan persentase terlaksana untuk setiap bulan (Jan–Des).
      */
-    public static function computeDashboardStats(array $programs): array
+    public static function computeDashboardStats(array $programs, ?int $tahun = null, int $bulanFilter = 0): array
     {
-        $total = count($programs);
+        $tahun = $tahun ?: (int)date('Y');
+        $total = 0;
         $terlaksana = 0;
         $onProgress = 0;
         $tidakTerlaksana = 0;
@@ -827,27 +953,94 @@ class ProkerModel
         $selTer = 0;
         $selProg = 0;
         $selTdk = 0;
+        $sumPct = 0.0;
+
+        // Ringkasan progres per bulan (1..12) untuk tahun tersebut
+        $monthlySummary = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $monthlySummary[$m] = [
+                'bulan'            => $m,
+                'label'            => self::bulanShort($m),
+                'label_full'       => self::bulanIndo($m),
+                'total'            => 0,
+                'terlaksana'       => 0,
+                'on_progress'      => 0,
+                'tidak_terlaksana' => 0,
+                'rencana'          => 0,
+                'pct_terlaksana'   => 0.0,
+            ];
+        }
 
         foreach ($programs as $p) {
-            $st = (string)($p['status_program'] ?? 'rencana');
-            if ($st === 'terlaksana') $terlaksana++;
-            elseif ($st === 'on_progress') $onProgress++;
-            elseif ($st === 'tidak_terlaksana') $tidakTerlaksana++;
-            else $rencana++;
-            $totalAnggaran += (float)($p['anggaran'] ?? 0);
-
-            foreach (($p['daily_matrix'] ?? []) as $dm) {
-                if ($dm['status'] === 'terlaksana') $selTer++;
-                elseif ($dm['status'] === 'on_progress') $selProg++;
-                elseif ($dm['status'] === 'tidak_terlaksana') $selTdk++;
+            // Rekap tiap bulan 1..12
+            for ($m = 1; $m <= 12; $m++) {
+                $evM = self::evaluateProgramMonthStatus($p, $tahun, $m);
+                if (!empty($evM['relevant'])) {
+                    $monthlySummary[$m]['total']++;
+                    $stM = $evM['status'];
+                    if ($stM === 'terlaksana') $monthlySummary[$m]['terlaksana']++;
+                    elseif ($stM === 'on_progress') $monthlySummary[$m]['on_progress']++;
+                    elseif ($stM === 'tidak_terlaksana') $monthlySummary[$m]['tidak_terlaksana']++;
+                    else $monthlySummary[$m]['rencana']++;
+                }
             }
-            foreach (($p['monthly_matrix'] ?? []) as $mm) {
-                if ($mm['status'] === 'terlaksana') $selTer++;
-                elseif ($mm['status'] === 'on_progress') $selProg++;
-                elseif ($mm['status'] === 'tidak_terlaksana') $selTdk++;
+
+            if ($bulanFilter > 0) {
+                $ev = self::evaluateProgramMonthStatus($p, $tahun, $bulanFilter);
+                if (empty($ev['relevant'])) {
+                    continue;
+                }
+                $total++;
+                $st = $ev['status'];
+                if ($st === 'terlaksana') $terlaksana++;
+                elseif ($st === 'on_progress') $onProgress++;
+                elseif ($st === 'tidak_terlaksana') $tidakTerlaksana++;
+                else $rencana++;
+                $sumPct += (float)$ev['pct'];
+                $totalAnggaran += (float)($p['anggaran'] ?? 0);
+
+                $selTer  += (int)($ev['counts']['terlaksana'] ?? 0);
+                $selProg += (int)($ev['counts']['on_progress'] ?? 0);
+                $selTdk  += (int)($ev['counts']['tidak_terlaksana'] ?? 0);
+                $mm = $p['monthly_matrix'][$bulanFilter] ?? null;
+                if ($mm) {
+                    if (($mm['status'] ?? '') === 'terlaksana') $selTer++;
+                    elseif (($mm['status'] ?? '') === 'on_progress') $selProg++;
+                    elseif (($mm['status'] ?? '') === 'tidak_terlaksana') $selTdk++;
+                }
+            } else {
+                $total++;
+                $st = (string)($p['status_program'] ?? 'rencana');
+                if ($st === 'terlaksana') $terlaksana++;
+                elseif ($st === 'on_progress') $onProgress++;
+                elseif ($st === 'tidak_terlaksana') $tidakTerlaksana++;
+                else $rencana++;
+                $sumPct += self::computeProgramYearProgressPct($p);
+                $totalAnggaran += (float)($p['anggaran'] ?? 0);
+
+                foreach (($p['daily_matrix'] ?? []) as $dm) {
+                    if ($dm['status'] === 'terlaksana') $selTer++;
+                    elseif ($dm['status'] === 'on_progress') $selProg++;
+                    elseif ($dm['status'] === 'tidak_terlaksana') $selTdk++;
+                }
+                foreach (($p['monthly_matrix'] ?? []) as $mm) {
+                    if ($mm['status'] === 'terlaksana') $selTer++;
+                    elseif ($mm['status'] === 'on_progress') $selProg++;
+                    elseif ($mm['status'] === 'tidak_terlaksana') $selTdk++;
+                }
             }
         }
+
+        for ($m = 1; $m <= 12; $m++) {
+            $mt = $monthlySummary[$m]['total'];
+            $monthlySummary[$m]['pct_terlaksana'] = $mt > 0
+                ? round(($monthlySummary[$m]['terlaksana'] / $mt) * 100, 1)
+                : 0.0;
+        }
+
+        // Jika seluruh program periode terpilih sudah terlaksana, pastikan tepat 100%
         $pctTerlaksana = $total > 0 ? round(($terlaksana / $total) * 100, 1) : 0.0;
+        $pctRataRata   = $total > 0 ? round($sumPct / $total, 1) : 0.0;
 
         return [
             'total_program'    => $total,
@@ -856,10 +1049,14 @@ class ProkerModel
             'tidak_terlaksana' => $tidakTerlaksana,
             'rencana'          => $rencana,
             'pct_terlaksana'   => $pctTerlaksana,
+            'pct_rata_rata'    => $pctRataRata,
             'total_anggaran'   => $totalAnggaran,
             'sel_terlaksana'   => $selTer,
             'sel_on_progress'  => $selProg,
             'sel_tidak'        => $selTdk,
+            'bulan_filter'     => $bulanFilter,
+            'periode_label'    => $bulanFilter > 0 ? (self::bulanIndo($bulanFilter) . ' ' . $tahun) : ('Tahun ' . $tahun),
+            'monthly_summary'  => $monthlySummary,
         ];
     }
 }

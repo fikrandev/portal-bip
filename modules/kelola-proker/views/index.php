@@ -25,10 +25,15 @@ $queryBase = [
     'bulan'       => $bulan,
     'mode_matrix' => $modeMatrix,
 ];
-if (!empty($filters['pegawai_id'])) $queryBase['pegawai_id'] = $filters['pegawai_id'];
-if (!empty($filters['unit']))       $queryBase['unit']       = $filters['unit'];
-if (!empty($filters['status']))     $queryBase['status']     = $filters['status'];
-if (!empty($filters['search']))     $queryBase['search']     = $filters['search'];
+if (!empty($filterBulan))           $queryBase['filter_bulan'] = $filterBulan;
+if (!empty($scopeBulan))            $queryBase['scope_bulan']  = 1;
+if (!empty($filters['pegawai_id'])) $queryBase['pegawai_id']   = $filters['pegawai_id'];
+if (!empty($filters['unit']))       $queryBase['unit']         = $filters['unit'];
+if (!empty($filters['status']))     $queryBase['status']       = $filters['status'];
+if (!empty($filters['search']))     $queryBase['search']       = $filters['search'];
+
+$periodeLabel = $stats['periode_label'] ?? ('Tahun ' . $tahun);
+$monthlySummary = $stats['monthly_summary'] ?? [];
 
 $cetakUrl  = url('kelola-proker/cetak-matrix?' . http_build_query($queryBase));
 $exportUrl = url('kelola-proker/export?' . http_build_query($queryBase));
@@ -145,14 +150,23 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
     <!-- TAB 1: DASHBOARD PROKER                                          -->
     <!-- ================================================================ -->
     <?php if ($tab === 'dashboard'): ?>
-        <!-- Filter Tahun / Staff ringkas di Dashboard -->
+        <!-- Filter Tahun / Bulan / Staff ringkas di Dashboard -->
         <form method="GET" action="<?= url('kelola-proker') ?>" class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-end gap-3 shadow-sm">
             <input type="hidden" name="tab" value="dashboard">
             <div>
                 <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Tahun</label>
-                <select name="tahun" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                <select name="tahun" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
                     <?php for ($y = (int)date('Y') + 1; $y >= (int)date('Y') - 3; $y--): ?>
                         <option value="<?= $y ?>" <?= $tahun === $y ? 'selected' : '' ?>><?= $y ?></option>
+                    <?php endfor; ?>
+                </select>
+            </div>
+            <div>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filter Bulan (Progres)</label>
+                <select name="filter_bulan" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-emerald-300 text-xs font-bold bg-emerald-50/40 text-emerald-900">
+                    <option value="0" <?= $filterBulan === 0 ? 'selected' : '' ?>>Semua Bulan (Tahun <?= $tahun ?>)</option>
+                    <?php for ($m = 1; $m <= 12; $m++): ?>
+                        <option value="<?= $m ?>" <?= $filterBulan === $m ? 'selected' : '' ?>><?= e(ProkerModel::bulanIndo($m)) ?> <?= $tahun ?></option>
                     <?php endfor; ?>
                 </select>
             </div>
@@ -230,21 +244,43 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
             </div>
         </div>
 
-        <!-- Progress Capaian + Shortcut Matrix -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+        <!-- Progress Capaian + Rekap 12 Bulan + Shortcut Matrix -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
-                    <h3 class="text-sm font-extrabold text-slate-900">Capaian Realisasi Proker Support System <?= $tahun ?></h3>
-                    <p class="text-xs text-slate-500">Status program otomatis tersinkron ketika sel Matrix harian/bulanan diperbarui.</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h3 class="text-sm font-extrabold text-slate-900">Progress Capaian Proker — <?= e($periodeLabel) ?></h3>
+                        <?php
+                        $pctMain = (float)($stats['pct_terlaksana'] ?? 0);
+                        $pctPillCls = $pctMain >= 100
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : ($pctMain >= 50 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-800');
+                        ?>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black <?= $pctPillCls ?>">
+                            <?= number_format($pctMain, ($pctMain == floor($pctMain) ? 0 : 1)) ?>% Terlaksana
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        <strong><?= (int)$stats['terlaksana'] ?></strong> dari <strong><?= (int)$stats['total_program'] ?></strong> Program Kerja pada periode <strong><?= e($periodeLabel) ?></strong> sudah terlaksana.
+                        <?php if ($filterBulan > 0 && (int)$stats['total_program'] > 0 && $pctMain >= 100): ?>
+                            <span class="text-emerald-700 font-bold">✅ Target Bulan <?= e(ProkerModel::bulanIndo($filterBulan)) ?> sudah 100% terlaksana!</span>
+                        <?php endif; ?>
+                    </p>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <a href="<?= e(url("kelola-proker?tab=matrix&mode_matrix=tanggal&tahun={$tahun}&bulan={$bulan}")) ?>"
+                    <?php if ($filterBulan > 0): ?>
+                        <a href="<?= e(url("kelola-proker?tab=dashboard&tahun={$tahun}&filter_bulan=0" . (!empty($filters['pegawai_id']) ? '&pegawai_id=' . (int)$filters['pegawai_id'] : ''))) ?>"
+                           class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+                            ↺ Semua Bulan
+                        </a>
+                    <?php endif; ?>
+                    <a href="<?= e(url("kelola-proker?tab=matrix&mode_matrix=tanggal&tahun={$tahun}&bulan=" . ($filterBulan > 0 ? $filterBulan : $bulan) . ($filterBulan > 0 ? '&scope_bulan=1' : ''))) ?>"
                        class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
-                        📅 Isi Matrix Harian (<?= e(ProkerModel::bulanIndo($bulan)) ?>)
+                        📅 Matrix Harian (<?= e(ProkerModel::bulanIndo($filterBulan > 0 ? $filterBulan : $bulan)) ?>)
                     </a>
                     <a href="<?= e(url("kelola-proker?tab=matrix&mode_matrix=bulan&tahun={$tahun}")) ?>"
                        class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">
-                        🗓️ Lihat Matrix 12 Bulan
+                        🗓️ Matrix 12 Bulan
                     </a>
                 </div>
             </div>
@@ -254,16 +290,64 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
             $wProg = round(((int)$stats['on_progress'] / $tot) * 100, 1);
             $wTdk  = round(((int)$stats['tidak_terlaksana'] / $tot) * 100, 1);
             ?>
-            <div class="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex">
-                <div style="width: <?= $wTer ?>%" class="bg-emerald-500 transition-all" title="Terlaksana: <?= $wTer ?>%"></div>
-                <div style="width: <?= $wProg ?>%" class="bg-amber-400 transition-all" title="On Progress: <?= $wProg ?>%"></div>
-                <div style="width: <?= $wTdk ?>%" class="bg-rose-500 transition-all" title="Tidak Terlaksana: <?= $wTdk ?>%"></div>
+            <div>
+                <div class="w-full h-4 rounded-full bg-slate-100 overflow-hidden flex">
+                    <div style="width: <?= $wTer ?>%" class="bg-emerald-500 transition-all" title="Terlaksana: <?= $wTer ?>%"></div>
+                    <div style="width: <?= $wProg ?>%" class="bg-amber-400 transition-all" title="On Progress: <?= $wProg ?>%"></div>
+                    <div style="width: <?= $wTdk ?>%" class="bg-rose-500 transition-all" title="Tidak Terlaksana: <?= $wTdk ?>%"></div>
+                </div>
+                <div class="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-600">
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Terlaksana: <strong><?= $wTer ?>%</strong></span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> On Progress: <strong><?= $wProg ?>%</strong></span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Tidak Terlaksana: <strong><?= $wTdk ?>%</strong></span>
+                    <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span> Rencana: <strong><?= (int)$stats['rencana'] ?></strong></span>
+                </div>
             </div>
-            <div class="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-slate-600">
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Terlaksana: <strong><?= $wTer ?>%</strong></span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> On Progress: <strong><?= $wProg ?>%</strong></span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Tidak Terlaksana: <strong><?= $wTdk ?>%</strong></span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-300"></span> Belum Berjalan/Rencana: <strong><?= (int)$stats['rencana'] ?></strong></span>
+
+            <!-- Strip Progres Per Bulan (Jan–Des): Klik bulan langsung filter Dashboard -->
+            <div class="pt-3 border-t border-slate-100">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">Progress Terlaksana Per Bulan (Klik Bulan untuk Filter)</span>
+                    <span class="text-[11px] text-slate-400">Tahun <?= $tahun ?></span>
+                </div>
+                <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+                    <?php for ($m = 1; $m <= 12; $m++):
+                        $ms = $monthlySummary[$m] ?? ['total' => 0, 'terlaksana' => 0, 'pct_terlaksana' => 0];
+                        $mTot = (int)$ms['total'];
+                        $mTer = (int)$ms['terlaksana'];
+                        $mPct = (float)$ms['pct_terlaksana'];
+                        $isSelM = ($filterBulan === $m);
+                        if ($mTot === 0) {
+                            $mBoxCls = $isSelM ? 'border-slate-900 bg-slate-100 ring-2 ring-slate-400' : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100';
+                            $mPctCls = 'text-slate-400';
+                        } elseif ($mPct >= 100) {
+                            $mBoxCls = $isSelM ? 'border-emerald-600 bg-emerald-100 ring-2 ring-emerald-500' : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100';
+                            $mPctCls = 'text-emerald-700';
+                        } elseif ($mPct > 0) {
+                            $mBoxCls = $isSelM ? 'border-amber-500 bg-amber-100 ring-2 ring-amber-400' : 'border-amber-200 bg-amber-50 hover:bg-amber-100';
+                            $mPctCls = 'text-amber-700';
+                        } else {
+                            $mBoxCls = $isSelM ? 'border-rose-500 bg-rose-100 ring-2 ring-rose-400' : 'border-rose-200 bg-rose-50/70 hover:bg-rose-100';
+                            $mPctCls = 'text-rose-600';
+                        }
+                        $mHref = url('kelola-proker?' . http_build_query(array_filter([
+                            'tab'          => 'dashboard',
+                            'tahun'        => $tahun,
+                            'filter_bulan' => $isSelM ? 0 : $m,
+                            'pegawai_id'   => $filters['pegawai_id'] ?: null,
+                            'unit'         => $filters['unit'] ?: null,
+                        ], static fn($v) => $v !== null && $v !== '')));
+                    ?>
+                        <a href="<?= e($mHref) ?>" class="rounded-xl border p-2 text-center transition-all <?= $mBoxCls ?>"
+                           title="<?= e(ProkerModel::bulanIndo($m)) ?> <?= $tahun ?>: <?= $mTer ?>/<?= $mTot ?> Program Terlaksana (<?= number_format($mPct, 0) ?>%)">
+                            <div class="text-[11px] font-bold text-slate-600"><?= e(ProkerModel::bulanShort($m)) ?></div>
+                            <div class="text-sm font-black mt-0.5 <?= $mPctCls ?>">
+                                <?= $mTot > 0 ? (number_format($mPct, ($mPct == floor($mPct) ? 0 : 0)) . '%') : '—' ?>
+                            </div>
+                            <div class="text-[9px] font-semibold text-slate-500"><?= $mTot > 0 ? "{$mTer}/{$mTot}" : '0 proker' ?></div>
+                        </a>
+                    <?php endfor; ?>
+                </div>
             </div>
         </div>
 
@@ -439,11 +523,55 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                         Jadwal Rencana
                     </span>
                 </div>
-                <span class="text-[11px] text-slate-500 italic">
-                    💡 Klik sel tanggal/bulan untuk ubah status &amp; catatan (langsung tersimpan).
-                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <?php if ($modeMatrix === 'tanggal'): ?>
+                        <a href="<?= e(url('kelola-proker?' . http_build_query(array_merge($queryBase, ['tab' => 'matrix', 'mode_matrix' => 'tanggal', 'scope_bulan' => $scopeBulan ? 0 : 1])))) ?>"
+                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-bold transition-all <?= $scopeBulan ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50' ?>">
+                            <?= $scopeBulan ? '✓ Menampilkan Khusus Proker ' . e(ProkerModel::bulanIndo($bulan)) : '🎯 Filter Khusus Proker ' . e(ProkerModel::bulanIndo($bulan)) ?>
+                        </a>
+                    <?php endif; ?>
+                    <span class="text-[11px] text-slate-500 italic">
+                        💡 Klik sel tanggal/bulan untuk ubah status &amp; catatan.
+                    </span>
+                </div>
             </div>
         </form>
+
+        <!-- Live Progress Banner Realisasi Matrix (Update otomatis saat sel diklik!) -->
+        <?php
+        $mxPct   = (float)($stats['pct_terlaksana'] ?? 0);
+        $mxTot   = (int)($stats['total_program'] ?? 0);
+        $mxTer   = (int)($stats['terlaksana'] ?? 0);
+        $mxProg  = (int)($stats['on_progress'] ?? 0);
+        $mxTdk   = (int)($stats['tidak_terlaksana'] ?? 0);
+        $mxDenom = max(1, $mxTot);
+        $mxWTer  = round(($mxTer / $mxDenom) * 100, 1);
+        $mxWProg = round(($mxProg / $mxDenom) * 100, 1);
+        $mxWTdk  = round(($mxTdk / $mxDenom) * 100, 1);
+        ?>
+        <div class="bg-white rounded-2xl border border-emerald-200/90 p-4 shadow-sm" id="liveMatrixProgressBox">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                        📈 Progress Terlaksana — <?= e($periodeLabel) ?>
+                    </span>
+                    <span id="liveMatrixPctBadge"
+                          class="px-3 py-0.5 rounded-full text-xs font-black <?= $mxPct >= 100 && $mxTot > 0 ? 'bg-emerald-600 text-white' : ($mxPct >= 50 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-800') ?>">
+                        <?= number_format($mxPct, ($mxPct == floor($mxPct) ? 0 : 1)) ?>% Terlaksana
+                    </span>
+                </div>
+                <div class="text-xs text-slate-600 font-semibold" id="liveMatrixSummaryText">
+                    <strong class="text-emerald-700" id="liveCntTer"><?= $mxTer ?></strong> / <strong id="liveCntTot"><?= $mxTot ?></strong> Program Terlaksana
+                    • <span class="text-amber-700"><strong id="liveCntProg"><?= $mxProg ?></strong> On Progress</span>
+                    • <span class="text-rose-700"><strong id="liveCntTdk"><?= $mxTdk ?></strong> Tidak Terlaksana</span>
+                </div>
+            </div>
+            <div class="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex">
+                <div id="liveBarTer" style="width: <?= $mxWTer ?>%" class="bg-emerald-500 transition-all duration-300"></div>
+                <div id="liveBarProg" style="width: <?= $mxWProg ?>%" class="bg-amber-400 transition-all duration-300"></div>
+                <div id="liveBarTdk" style="width: <?= $mxWTdk ?>%" class="bg-rose-500 transition-all duration-300"></div>
+            </div>
+        </div>
 
         <!-- Matrix Grid -->
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -496,9 +624,9 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                                         </th>
                                     <?php endfor; ?>
                                 <?php endif; ?>
-                                <th class="px-3 py-2.5 text-center bg-slate-900 text-slate-100 min-w-[105px]">
-                                    <div class="text-[10px] font-extrabold uppercase">Ringkasan</div>
-                                    <div class="text-[9px] text-slate-300">✓ / ◔ / ✕</div>
+                                <th class="px-3 py-2.5 text-center bg-slate-900 text-slate-100 min-w-[115px]">
+                                    <div class="text-[10px] font-extrabold uppercase">Progress</div>
+                                    <div class="text-[9px] text-slate-300">% • ✓/◔/✕</div>
                                 </th>
                             </tr>
                         </thead>
@@ -506,7 +634,11 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                             <?php foreach ($programs as $idx => $pr):
                                 $pid       = (int)$pr['id'];
                                 $progSt    = (string)($pr['status_program'] ?? 'rencana');
-                                $stInfo    = $statusMeta[$progSt] ?? $statusMeta['rencana'];
+                                $bulanEval = $pr['bulan_eval'] ?? ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $bulan);
+                                $rowEffSt  = ($modeMatrix === 'tanggal') ? (string)($bulanEval['status'] ?? 'rencana') : $progSt;
+                                $rowPctVal = ($modeMatrix === 'tanggal') ? (float)($bulanEval['pct'] ?? 0) : (float)($pr['tahun_pct'] ?? 0);
+                                $rowRelBulan = !empty($bulanEval['relevant']);
+                                $stInfo    = $statusMeta[$rowEffSt] ?? $statusMeta['rencana'];
                                 $mulaiTs   = strtotime((string)$pr['tanggal_mulai']);
                                 $selesaiTs = strtotime((string)$pr['tanggal_selesai']);
                                 $mulaiYm   = (int)date('Ym', $mulaiTs);
@@ -515,7 +647,12 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
 
                                 $rowTer = 0; $rowProg = 0; $rowTdk = 0;
                             ?>
-                                <tr class="hover:bg-slate-50/70" data-program-row="<?= $pid ?>">
+                                <tr class="hover:bg-slate-50/70"
+                                    data-program-row="<?= $pid ?>"
+                                    data-relevant-bulan="<?= $rowRelBulan ? '1' : '0' ?>"
+                                    data-in-schedule="<?= !empty($bulanEval['in_schedule']) ? '1' : '0' ?>"
+                                    data-prog-status="<?= e($progSt) ?>"
+                                    data-eff-status="<?= e($rowEffSt) ?>">
                                     <td class="proker-sticky-left px-3.5 py-2.5 align-top">
                                         <div class="flex items-start justify-between gap-2">
                                             <div class="min-w-0">
@@ -604,6 +741,7 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                                                         data-label="<?= e(ProkerModel::formatTanggalIndo($dtStr)) ?>"
                                                         data-scheduled="<?= $inSched ? '1' : '0' ?>"
                                                         data-status="<?= e($cStatus) ?>"
+                                                        data-display-status="<?= e($cStatus) ?>"
                                                         data-catatan="<?= e($cNote) ?>"
                                                         <?= $canEditRow ? 'onclick="openMatrixPicker(this, event)"' : 'disabled' ?>>
                                                     <span class="cell-sym"><?= $btnSym ?></span>
@@ -664,6 +802,7 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                                                         data-label="<?= e($mLabel) ?>"
                                                         data-scheduled="<?= $inSched ? '1' : '0' ?>"
                                                         data-status="<?= e($cStatus) ?>"
+                                                        data-display-status="<?= e($displayStatus) ?>"
                                                         data-catatan="<?= e($cNote) ?>"
                                                         <?= $canEditRow ? 'onclick="openMatrixPicker(this, event)"' : 'disabled' ?>>
                                                     <span class="cell-sym"><?= $btnSym ?></span>
@@ -679,15 +818,50 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                                     <?php endif; ?>
 
                                     <td class="px-2.5 py-2 text-center align-middle bg-slate-50/80" data-row-summary="<?= $pid ?>">
-                                        <div class="inline-flex items-center gap-1 font-extrabold text-[11px]">
-                                            <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800" title="Terlaksana" data-cnt-ter><?= $rowTer ?>✓</span>
-                                            <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="On Progress" data-cnt-prog><?= $rowProg ?>◔</span>
-                                            <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800" title="Tidak Terlaksana" data-cnt-tdk><?= $rowTdk ?>✕</span>
+                                        <?php
+                                        $rpCls = $rowPctVal >= 100
+                                            ? 'bg-emerald-600 text-white'
+                                            : ($rowPctVal > 0 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-700');
+                                        ?>
+                                        <div class="mb-1">
+                                            <span data-row-pct="<?= $pid ?>" class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black <?= $rpCls ?>">
+                                                <?= number_format($rowPctVal, ($rowPctVal == floor($rowPctVal) ? 0 : 0)) ?>%
+                                            </span>
+                                        </div>
+                                        <div class="inline-flex items-center gap-1 font-extrabold text-[10px]">
+                                            <span class="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800" title="Terlaksana" data-cnt-ter><?= $rowTer ?>✓</span>
+                                            <span class="px-1 py-0.5 rounded bg-amber-100 text-amber-800" title="On Progress" data-cnt-prog><?= $rowProg ?>◔</span>
+                                            <span class="px-1 py-0.5 rounded bg-rose-100 text-rose-800" title="Tidak Terlaksana" data-cnt-tdk><?= $rowTdk ?>✕</span>
                                         </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
+                        <?php if ($modeMatrix === 'bulan'): ?>
+                            <tfoot>
+                                <tr class="bg-slate-100 font-extrabold text-[11px]">
+                                    <td class="proker-sticky-left bg-slate-100 px-3.5 py-2.5 text-slate-800 uppercase tracking-wide">
+                                        📊 Progress % Terlaksana Per Bulan
+                                    </td>
+                                    <?php for ($m = 1; $m <= 12; $m++):
+                                        $ms = $monthlySummary[$m] ?? ['total' => 0, 'terlaksana' => 0, 'pct_terlaksana' => 0];
+                                        $mTot = (int)$ms['total'];
+                                        $mTer = (int)$ms['terlaksana'];
+                                        $mPct = (float)$ms['pct_terlaksana'];
+                                        $fCls = $mTot === 0 ? 'text-slate-400' : ($mPct >= 100 ? 'text-emerald-700 bg-emerald-50' : ($mPct > 0 ? 'text-amber-700 bg-amber-50' : 'text-rose-600 bg-rose-50'));
+                                    ?>
+                                        <td class="px-1 py-2 text-center <?= $fCls ?>" data-month-footer="<?= $m ?>">
+                                            <div class="text-xs font-black"><?= $mTot > 0 ? (number_format($mPct, 0) . '%') : '—' ?></div>
+                                            <div class="text-[9px] font-semibold opacity-80"><?= $mTot > 0 ? "{$mTer}/{$mTot}" : '' ?></div>
+                                        </td>
+                                    <?php endfor; ?>
+                                    <td class="px-2 py-2 text-center bg-emerald-600 text-white" id="footerTotalPctCell">
+                                        <div class="text-xs font-black"><?= number_format($mxPct, 0) ?>%</div>
+                                        <div class="text-[9px] opacity-90"><?= $mxTer ?>/<?= $mxTot ?></div>
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        <?php endif; ?>
                     </table>
                 </div>
             <?php endif; ?>
@@ -702,9 +876,18 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
             <input type="hidden" name="tab" value="program">
             <div>
                 <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Tahun</label>
-                <select name="tahun" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <select name="tahun" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
                     <?php for ($y = (int)date('Y') + 1; $y >= (int)date('Y') - 3; $y--): ?>
                         <option value="<?= $y ?>" <?= $tahun === $y ? 'selected' : '' ?>><?= $y ?></option>
+                    <?php endfor; ?>
+                </select>
+            </div>
+            <div>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filter Bulan</label>
+                <select name="filter_bulan" onchange="this.form.submit()" class="px-3 py-2 rounded-xl border border-emerald-300 text-xs font-bold bg-emerald-50/40 text-emerald-900">
+                    <option value="0" <?= $filterBulan === 0 ? 'selected' : '' ?>>Semua Bulan (<?= $tahun ?>)</option>
+                    <?php for ($m = 1; $m <= 12; $m++): ?>
+                        <option value="<?= $m ?>" <?= $filterBulan === $m ? 'selected' : '' ?>><?= e(ProkerModel::bulanIndo($m)) ?></option>
                     <?php endfor; ?>
                 </select>
             </div>
@@ -739,6 +922,23 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
             <button type="submit" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">Filter</button>
         </form>
 
+        <!-- Ringkasan Progress Periode di Tab Daftar Program -->
+        <?php $pPct = (float)($stats['pct_terlaksana'] ?? 0); ?>
+        <div class="bg-white rounded-2xl border border-emerald-200 px-5 py-3.5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-extrabold text-slate-800">📈 Progress <?= e($periodeLabel) ?>:</span>
+                <span class="px-2.5 py-0.5 rounded-full font-black <?= $pPct >= 100 && (int)$stats['total_program'] > 0 ? 'bg-emerald-600 text-white' : ($pPct >= 50 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-800') ?>">
+                    <?= number_format($pPct, ($pPct == floor($pPct) ? 0 : 1)) ?>% Terlaksana
+                </span>
+                <span class="text-slate-600">
+                    (<strong><?= (int)$stats['terlaksana'] ?></strong> dari <strong><?= (int)$stats['total_program'] ?></strong> Program Terlaksana • <?= (int)$stats['on_progress'] ?> On Progress • <?= (int)$stats['tidak_terlaksana'] ?> Tidak Terlaksana)
+                </span>
+            </div>
+            <div class="w-full sm:w-44 h-2.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
+                <div class="h-full bg-emerald-500 rounded-full" style="width: <?= min(100, $pPct) ?>%"></div>
+            </div>
+        </div>
+
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <?php if (empty($programs)): ?>
                 <div class="p-12 text-center space-y-3">
@@ -767,9 +967,12 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                             <?php foreach ($programs as $i => $pr):
                                 $pid = (int)$pr['id'];
                                 $progSt = (string)($pr['status_program'] ?? 'rencana');
-                                $stInfo = $statusMeta[$progSt] ?? $statusMeta['rencana'];
+                                $evP = $filterBulan > 0 ? ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $filterBulan) : null;
+                                $dispSt = $evP ? (string)$evP['status'] : $progSt;
+                                $dispPct = $evP ? (float)$evP['pct'] : (float)($pr['tahun_pct'] ?? 0);
+                                $stInfo = $statusMeta[$dispSt] ?? $statusMeta['rencana'];
                                 $canManage = ProkerModel::canViewerManageProgram($scope, $pr);
-                                $bc = $pr['bulan_counts'] ?? ['terlaksana' => 0, 'on_progress' => 0, 'tidak_terlaksana' => 0];
+                                $bc = $evP ? ($evP['counts'] ?? ['terlaksana' => 0, 'on_progress' => 0, 'tidak_terlaksana' => 0]) : ($pr['bulan_counts'] ?? ['terlaksana' => 0, 'on_progress' => 0, 'tidak_terlaksana' => 0]);
                             ?>
                                 <tr class="hover:bg-slate-50/70">
                                     <td class="px-4 py-3.5 text-slate-400 font-bold"><?= $i + 1 ?></td>
@@ -819,6 +1022,12 @@ if ($nextBulan > 12) { $nextBulan = 1; $nextTahun++; }
                                         <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-extrabold <?= $stInfo['pill'] ?>">
                                             <?= $stInfo['short'] ?> <?= e($stInfo['label']) ?>
                                         </span>
+                                        <div class="mt-1.5 flex items-center justify-center gap-1.5">
+                                            <div class="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                                <div class="h-full <?= $dispPct >= 100 ? 'bg-emerald-500' : ($dispPct > 0 ? 'bg-amber-400' : 'bg-slate-300') ?>" style="width: <?= min(100, $dispPct) ?>%"></div>
+                                            </div>
+                                            <span class="text-[10px] font-extrabold text-slate-700"><?= number_format($dispPct, 0) ?>%</span>
+                                        </div>
                                     </td>
                                     <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                         <div class="inline-flex items-center gap-1.5">
@@ -1126,6 +1335,7 @@ async function submitMatrixStatus(newStatus) {
 
         const saved = json.status || '';
         btn.dataset.status = saved;
+        btn.dataset.displayStatus = saved;
         btn.dataset.catatan = saved ? catatan : '';
 
         // Update warna & simbol sel
@@ -1161,7 +1371,7 @@ async function submitMatrixStatus(newStatus) {
             badgeEl.textContent = pm.lbl;
         }
 
-        // Hitung ulang counter kolom Ringkasan pada baris ini
+        // Hitung ulang counter, status efektif baris & persentase baris secara live!
         const rowEl = document.querySelector('tr[data-program-row="' + progId + '"]');
         if (rowEl) {
             let cT = 0, cP = 0, cX = 0;
@@ -1170,18 +1380,122 @@ async function submitMatrixStatus(newStatus) {
                 else if (b.dataset.status === 'on_progress') cP++;
                 else if (b.dataset.status === 'tidak_terlaksana') cX++;
             });
+            const totCell = cT + cP + cX;
+            let rowEff = 'rencana';
+            let rowPct = 0;
+            if (totCell > 0) {
+                if (cP > 0) rowEff = 'on_progress';
+                else if (cT > 0 && cX === 0) rowEff = 'terlaksana';
+                else if (cT > 0 && cX > 0) rowEff = 'on_progress';
+                else if (cX > 0) rowEff = 'tidak_terlaksana';
+                rowPct = Math.round((cT / totCell) * 100);
+                rowEl.dataset.relevantBulan = '1';
+            } else {
+                const inSched = rowEl.dataset.inSchedule === '1';
+                rowEl.dataset.relevantBulan = inSched ? '1' : '0';
+                rowEff = json.program_status || 'rencana';
+                rowPct = rowEff === 'terlaksana' ? 100 : (rowEff === 'on_progress' ? 50 : 0);
+            }
+            rowEl.dataset.effStatus = (mode === 'tanggal') ? rowEff : (json.program_status || rowEff);
+
+            // Update badge status program di kolom kiri agar sinkron dengan periode aktif
+            if (badgeEl) {
+                const pMap2 = {
+                    terlaksana:       { lbl: 'Terlaksana',       cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+                    on_progress:      { lbl: 'On Progress',      cls: 'bg-amber-100 text-amber-800 border-amber-200' },
+                    tidak_terlaksana: { lbl: 'Tidak Terlaksana', cls: 'bg-rose-100 text-rose-800 border-rose-200' },
+                    rencana:          { lbl: 'Rencana',          cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+                };
+                const pm2 = pMap2[rowEl.dataset.effStatus] || pMap2.rencana;
+                badgeEl.className = 'px-1.5 py-0.5 rounded border font-extrabold ' + pm2.cls;
+                badgeEl.textContent = pm2.lbl;
+            }
+
             const sBox = rowEl.querySelector('[data-row-summary="' + progId + '"]');
             if (sBox) {
                 sBox.querySelector('[data-cnt-ter]').textContent = cT + '✓';
                 sBox.querySelector('[data-cnt-prog]').textContent = cP + '◔';
                 sBox.querySelector('[data-cnt-tdk]').textContent = cX + '✕';
+                const pctBadge = sBox.querySelector('[data-row-pct="' + progId + '"]');
+                if (pctBadge) {
+                    pctBadge.textContent = rowPct + '%';
+                    pctBadge.className = 'inline-block px-2 py-0.5 rounded-full text-[10px] font-black '
+                        + (rowPct >= 100 ? 'bg-emerald-600 text-white' : (rowPct > 0 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-700'));
+                }
             }
         }
+
+        // Update Banner Progress % Terlaksana Periode di atas tabel Matrix secara REAL-TIME!
+        recalcLiveMatrixProgress(mode);
 
         showMatrixToast(saved ? ('Matrix diperbarui: ' + (symMap[saved]?.lbl || saved)) : 'Status sel dikosongkan.', false);
     } catch (err) {
         btn.style.opacity = '1';
         showMatrixToast('Terjadi kesalahan jaringan saat menyimpan Matrix.', true);
+    }
+}
+
+function recalcLiveMatrixProgress(mode) {
+    const rows = document.querySelectorAll('tr[data-program-row]');
+    if (!rows.length) return;
+    let tot = 0, ter = 0, prog = 0, tdk = 0;
+    rows.forEach(r => {
+        if (mode === 'tanggal' && r.dataset.relevantBulan !== '1') return;
+        tot++;
+        const st = r.dataset.effStatus || 'rencana';
+        if (st === 'terlaksana') ter++;
+        else if (st === 'on_progress') prog++;
+        else if (st === 'tidak_terlaksana') tdk++;
+    });
+    const denom = Math.max(1, tot);
+    const pct = tot > 0 ? Math.round((ter / denom) * 1000) / 10 : 0;
+    const pctStr = (pct === Math.floor(pct) ? pct.toFixed(0) : pct.toFixed(1)) + '% Terlaksana';
+
+    const badge = document.getElementById('liveMatrixPctBadge');
+    if (badge) {
+        badge.textContent = pctStr;
+        badge.className = 'px-3 py-0.5 rounded-full text-xs font-black '
+            + (pct >= 100 && tot > 0 ? 'bg-emerald-600 text-white' : (pct >= 50 ? 'bg-amber-400 text-amber-950' : 'bg-slate-200 text-slate-800'));
+    }
+    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setT('liveCntTer', ter);
+    setT('liveCntTot', tot);
+    setT('liveCntProg', prog);
+    setT('liveCntTdk', tdk);
+
+    const setW = (id, v) => { const el = document.getElementById(id); if (el) el.style.width = v + '%'; };
+    setW('liveBarTer', Math.round((ter / denom) * 1000) / 10);
+    setW('liveBarProg', Math.round((prog / denom) * 1000) / 10);
+    setW('liveBarTdk', Math.round((tdk / denom) * 1000) / 10);
+
+    // Jika mode Per Bulan, update footer % setiap bulan (1..12) & total kanan bawah
+    if (mode === 'bulan') {
+        for (let m = 1; m <= 12; m++) {
+            const mPad = String(m).padStart(2, '0');
+            let mTot = 0, mTer = 0;
+            rows.forEach(r => {
+                const cell = r.querySelector('[data-cell-btn="1"][data-tanggal$="-' + mPad + '-01"]');
+                if (!cell) return;
+                const st = cell.dataset.status || cell.dataset.displayStatus || '';
+                const sch = cell.dataset.scheduled === '1';
+                if (sch || st !== '') {
+                    mTot++;
+                    if (st === 'terlaksana') mTer++;
+                }
+            });
+            const ftd = document.querySelector('[data-month-footer="' + m + '"]');
+            if (ftd) {
+                const mp = mTot > 0 ? Math.round((mTer / mTot) * 100) : 0;
+                ftd.className = 'px-1 py-2 text-center ' + (mTot === 0 ? 'text-slate-400' : (mp >= 100 ? 'text-emerald-700 bg-emerald-50' : (mp > 0 ? 'text-amber-700 bg-amber-50' : 'text-rose-600 bg-rose-50')));
+                ftd.innerHTML = '<div class="text-xs font-black">' + (mTot > 0 ? (mp + '%') : '—') + '</div>'
+                    + '<div class="text-[9px] font-semibold opacity-80">' + (mTot > 0 ? (mTer + '/' + mTot) : '') + '</div>';
+            }
+        }
+        const fTot = document.getElementById('footerTotalPctCell');
+        if (fTot) {
+            fTot.innerHTML = '<div class="text-xs font-black">' + Math.round(pct) + '%</div>'
+                + '<div class="text-[9px] opacity-90">' + ter + '/' + tot + '</div>';
+        }
     }
 }
 

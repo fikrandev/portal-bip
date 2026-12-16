@@ -144,8 +144,8 @@ $tglCetakIndo = (int)date('j') . ' ' . ProkerModel::bulanIndo((int)date('n')) . 
                 <span class="l-chip"><span class="l-box c-sch">•</span> Terjadwal</span>
             </div>
             <div>
-                Total Program: <strong><?= (int)$stats['total_program'] ?></strong> |
-                Terlaksana: <strong style="color:#047857"><?= (int)$stats['terlaksana'] ?></strong> |
+                Progress Terlaksana: <strong style="color:#047857;font-size:10pt;"><?= number_format((float)($stats['pct_terlaksana'] ?? 0), ((float)($stats['pct_terlaksana'] ?? 0) == floor((float)($stats['pct_terlaksana'] ?? 0)) ? 0 : 1)) ?>%</strong>
+                (<strong><?= (int)$stats['terlaksana'] ?>/<?= (int)$stats['total_program'] ?></strong> Program) |
                 On Progress: <strong style="color:#b45309"><?= (int)$stats['on_progress'] ?></strong> |
                 Tidak Terlaksana: <strong style="color:#be123c"><?= (int)$stats['tidak_terlaksana'] ?></strong>
             </div>
@@ -237,7 +237,13 @@ $tglCetakIndo = (int)date('j') . ' ' . ProkerModel::bulanIndo((int)date('n')) . 
                                 <?php endfor; ?>
                             <?php endif; ?>
 
+                            <?php
+                            $rowPctPrint = $modeMatrix === 'tanggal'
+                                ? (float)($pr['bulan_eval']['pct'] ?? ProkerModel::evaluateProgramMonthStatus($pr, $tahun, $bulan)['pct'])
+                                : (float)($pr['tahun_pct'] ?? ProkerModel::computeProgramYearProgressPct($pr));
+                            ?>
                             <td class="col-sum">
+                                <div style="font-size:8.5pt;font-weight:900;color:<?= $rowPctPrint >= 100 ? '#047857' : ($rowPctPrint > 0 ? '#b45309' : '#64748b') ?>;"><?= number_format($rowPctPrint, 0) ?>%</div>
                                 <span style="color:#047857"><?= $cT ?>✓</span>
                                 <span style="color:#b45309"><?= $cP ?>◔</span>
                                 <span style="color:#be123c"><?= $cX ?>✕</span>
@@ -246,6 +252,26 @@ $tglCetakIndo = (int)date('j') . ' ' . ProkerModel::bulanIndo((int)date('n')) . 
                     <?php endforeach; ?>
                 <?php endif; ?>
             </tbody>
+            <?php if ($modeMatrix === 'bulan' && !empty($stats['monthly_summary'])): ?>
+                <tfoot>
+                    <tr style="background:#f1f5f9;font-weight:700;">
+                        <td colspan="3" style="padding:4px 6px;text-align:right;">Progress % Terlaksana Per Bulan:</td>
+                        <?php for ($m = 1; $m <= 12; $m++):
+                            $ms = $stats['monthly_summary'][$m] ?? ['total' => 0, 'terlaksana' => 0, 'pct_terlaksana' => 0];
+                            $mTot = (int)$ms['total'];
+                            $mPct = (float)$ms['pct_terlaksana'];
+                            $colColor = $mTot === 0 ? '#94a3b8' : ($mPct >= 100 ? '#047857' : ($mPct > 0 ? '#b45309' : '#be123c'));
+                        ?>
+                            <td style="text-align:center;color:<?= $colColor ?>;">
+                                <?= $mTot > 0 ? (number_format($mPct, 0) . '%') : '—' ?>
+                            </td>
+                        <?php endfor; ?>
+                        <td style="text-align:center;background:#059669;color:#fff;font-weight:900;">
+                            <?= number_format((float)($stats['pct_terlaksana'] ?? 0), 0) ?>%
+                        </td>
+                    </tr>
+                </tfoot>
+            <?php endif; ?>
         </table>
 
         <div class="ttd-grid">

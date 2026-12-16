@@ -96,6 +96,16 @@ if (!function_exists('renderProkerSidebarLink')) {
                     <div class="text-[9px] text-rose-200/80 font-semibold">✕ Merah</div>
                 </div>
             </div>
+            <?php $sbPct = (float)($sbStats['pct_terlaksana'] ?? 0); ?>
+            <div class="pt-1 space-y-1">
+                <div class="flex items-center justify-between text-[10px]">
+                    <span class="text-primary-300 font-semibold truncate"><?= e($sbStats['periode_label'] ?? ('Tahun ' . $sbTahun)) ?></span>
+                    <span class="font-black text-emerald-300"><?= number_format($sbPct, ($sbPct == floor($sbPct) ? 0 : 1)) ?>%</span>
+                </div>
+                <div class="w-full h-1.5 rounded-full bg-primary-900 overflow-hidden">
+                    <div class="h-full bg-emerald-400 rounded-full" style="width: <?= min(100, $sbPct) ?>%"></div>
+                </div>
+            </div>
             <div class="text-[10px] text-primary-400 leading-relaxed">
                 Khusus Support System — input Staff otomatis tampil di Atasan Langsung.
             </div>
