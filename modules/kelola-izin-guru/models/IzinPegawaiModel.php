@@ -162,6 +162,26 @@ class IzinPegawaiModel
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         ");
 
+        // 3b. Tabel Token Link Approval Langsung via WhatsApp (Per Tahap Hierarki & Per Approver)
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `izin_approval_tokens` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `izin_id` INT(11) NOT NULL,
+                `step_id` INT(11) DEFAULT NULL,
+                `step_order` INT(11) NOT NULL DEFAULT 1,
+                `approver_pegawai_id` INT(11) NOT NULL DEFAULT 0,
+                `approver_nama` VARCHAR(150) DEFAULT NULL,
+                `approver_jabatan` VARCHAR(150) DEFAULT NULL,
+                `token` VARCHAR(64) NOT NULL,
+                `used_at` DATETIME DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `uk_iat_token` (`token`),
+                UNIQUE KEY `uk_iat_izin_step_peg` (`izin_id`, `step_order`, `approver_pegawai_id`),
+                KEY `idx_iat_izin` (`izin_id`, `step_order`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
         // Pastikan kolom atasan_pegawai_id pada pegawai_penugasan tersedia untuk routing Atasan Langsung
         try {
             $colAtasan = $pdo->query("SHOW COLUMNS FROM `pegawai_penugasan` LIKE 'atasan_pegawai_id'")->fetch();
@@ -766,13 +786,18 @@ class IzinPegawaiModel
                 try {
                     $rows = self::db()->findAll("
                         SELECT p.id AS pegawai_id,
-                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff,
+                               COALESCE(pg.is_active, 1) AS grup_aktif
                         FROM `pegawai_penugasan` pp
                         INNER JOIN `pegawai` p ON p.id = pp.pegawai_id AND p.is_active = 1
+                        LEFT JOIN `penugasan_grup` pg ON pg.id = pp.grup_id
                         LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                         WHERE pp.status = 'Aktif' AND pp.jabatan_id = ?
+                        ORDER BY COALESCE(pg.is_active, 1) DESC, pp.id DESC
                     ", [$appJabId]);
-                    foreach ($rows as $r) {
+                    $activeOnly = array_values(array_filter($rows, static fn($x) => (int)($x['grup_aktif'] ?? 1) === 1));
+                    $useRows = !empty($activeOnly) ? $activeOnly : $rows;
+                    foreach ($useRows as $r) {
                         $uNorm = self::normalizeUnit($r['unit_eff'] ?? '');
                         if (!$unitScoped || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || strcasecmp($uNorm, $applicantUnitSk) === 0 || $uNorm === 'Yayasan') {
                             $matchedPegIds[] = (int)$r['pegawai_id'];
@@ -787,9 +812,11 @@ class IzinPegawaiModel
                     $likeRole = '%' . $appRole . '%';
                     $rows = self::db()->findAll("
                         SELECT DISTINCT p.id AS pegawai_id,
-                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff
+                               COALESCE(NULLIF(TRIM(CONVERT(mu.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''), CONVERT(p.unit_tugas USING utf8mb4) COLLATE utf8mb4_unicode_ci, 'Yayasan') AS unit_eff,
+                               COALESCE(pg.is_active, 1) AS grup_aktif
                         FROM `pegawai` p
                         LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                        LEFT JOIN `penugasan_grup` pg ON pg.id = pp.grup_id
                         LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
                         LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
                         WHERE p.is_active = 1
@@ -797,8 +824,11 @@ class IzinPegawaiModel
                               CONVERT(mj.nama USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
                               OR CONVERT(p.jabatan USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE CAST(? AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci
                           )
+                        ORDER BY COALESCE(pg.is_active, 1) DESC, pp.id DESC
                     ", [$likeRole, $likeRole]);
-                    foreach ($rows as $r) {
+                    $activeOnly = array_values(array_filter($rows, static fn($x) => (int)($x['grup_aktif'] ?? 1) === 1));
+                    $useRows = !empty($activeOnly) ? $activeOnly : $rows;
+                    foreach ($useRows as $r) {
                         $uNorm = self::normalizeUnit($r['unit_eff'] ?? '');
                         if (!$unitScoped || $applicantUnitSk === '' || $applicantUnitSk === 'Yayasan' || strcasecmp($uNorm, $applicantUnitSk) === 0 || $uNorm === 'Yayasan') {
                             $matchedPegIds[] = (int)$r['pegawai_id'];
@@ -809,6 +839,7 @@ class IzinPegawaiModel
         }
 
         $matchedPegIds = array_values(array_unique(array_filter($matchedPegIds, static fn($v) => $v > 0)));
+        $hierarchyPegIds = $matchedPegIds;
         $pegawaiIds = $matchedPegIds;
 
         $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
@@ -869,30 +900,123 @@ class IzinPegawaiModel
         }
 
         return [
-            'user_ids'    => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
-            'pegawai_ids' => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+            'user_ids'              => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
+            'pegawai_ids'           => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+            'hierarchy_pegawai_ids' => $hierarchyPegIds,
         ];
     }
 
     /**
-     * Kirim notifikasi real-time (Inbox Web + Portal Mobile + Web Push) ke approver untuk tahap aktif
+     * Bangun URL publik lengkap (untuk dikirim via WhatsApp / link langsung)
      */
-    public static function notifyApproversForStep(int $izinId, array $step): void
+    public static function buildPublicUrl(string $path): string
     {
+        $cleanPath = '/' . ltrim($path, '/');
+        if (defined('APP_URL') && trim((string)APP_URL) !== '') {
+            return rtrim((string)APP_URL, '/') . $cleanPath;
+        }
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'eportal.binainsanpalu.sch.id';
+        return $scheme . '://' . $host . $cleanPath;
+    }
+
+    /**
+     * Buat / ambil token unik Link Approve Izin via WhatsApp untuk 1 tahap hierarki & 1 approver
+     */
+    public static function getOrCreateApprovalToken(
+        int $izinId,
+        array $step,
+        int $approverPegawaiId,
+        string $approverNama,
+        string $approverJabatan = ''
+    ): string {
+        self::init();
+        $stepOrder = max(1, (int)($step['step_order'] ?? 1));
+        $stepId    = !empty($step['id']) ? (int)$step['id'] : null;
+
+        $existing = self::db()->find(
+            "SELECT token FROM `izin_approval_tokens` WHERE `izin_id` = ? AND `step_order` = ? AND `approver_pegawai_id` = ? LIMIT 1",
+            [$izinId, $stepOrder, $approverPegawaiId]
+        );
+        if ($existing && !empty($existing['token'])) {
+            return (string)$existing['token'];
+        }
+
+        $tok = bin2hex(random_bytes(16));
+        try {
+            self::db()->query("
+                INSERT IGNORE INTO `izin_approval_tokens`
+                (`izin_id`, `step_id`, `step_order`, `approver_pegawai_id`, `approver_nama`, `approver_jabatan`, `token`)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ", [$izinId, $stepId, $stepOrder, $approverPegawaiId, mb_substr($approverNama, 0, 145), mb_substr($approverJabatan, 0, 145), $tok]);
+            $row = self::db()->find(
+                "SELECT token FROM `izin_approval_tokens` WHERE `izin_id` = ? AND `step_order` = ? AND `approver_pegawai_id` = ? LIMIT 1",
+                [$izinId, $stepOrder, $approverPegawaiId]
+            );
+            return (string)($row['token'] ?? $tok);
+        } catch (Throwable $e) {
+            error_log('IzinPegawaiModel token create error: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * Resolve token Link Approve Izin (/izin-approve/{token})
+     */
+    public static function resolveApprovalToken(string $token): ?array
+    {
+        self::init();
+        $clean = trim($token);
+        if ($clean === '' || !preg_match('/^[a-f0-9]{16,64}$/i', $clean)) {
+            return null;
+        }
+        $tokRow = self::db()->find("SELECT * FROM `izin_approval_tokens` WHERE `token` = ? LIMIT 1", [$clean]);
+        if (!$tokRow) {
+            return null;
+        }
+        $izin = self::getIzinById((int)$tokRow['izin_id']);
+        if (!$izin) {
+            return null;
+        }
+        $targetStep = null;
+        $activePendingStep = null;
+        foreach (($izin['steps'] ?? []) as $st) {
+            if ((int)$st['step_order'] === (int)$tokRow['step_order']) {
+                $targetStep = $st;
+            }
+            if ($activePendingStep === null && ($st['status'] ?? '') === 'Pending') {
+                $activePendingStep = $st;
+            }
+        }
+
+        return [
+            'token_row'           => $tokRow,
+            'izin'                => $izin,
+            'target_step'         => $targetStep,
+            'active_pending_step' => $activePendingStep,
+        ];
+    }
+
+    /**
+     * Kirim notifikasi real-time (Inbox Web + Portal Mobile + Web Push) DAN WhatsApp + Link Approve Langsung
+     * secara ketat sesuai Hierarki Approval Izin untuk tahap aktif.
+     */
+    public static function notifyApproversForStep(int $izinId, array $step, bool $includePortalNotif = true): array
+    {
+        $summary = ['wa_sent' => 0, 'wa_failed' => 0, 'wa_skipped' => 0, 'recipients' => []];
         try {
             $izin = self::getIzinById($izinId);
             if (!$izin) {
-                return;
+                return $summary;
             }
 
             $izinUnit = (string)($izin['unit_sk'] ?? 'Yayasan');
             $targets = self::resolveTargetApproversForStep($step, $izinUnit);
 
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
-            if (!file_exists($notifModelPath)) {
-                return;
+            if (file_exists($notifModelPath)) {
+                require_once $notifModelPath;
             }
-            require_once $notifModelPath;
 
             $jenisLabel = ($izin['jenis_izin'] === 'keluar_mengajar')
                 ? 'Izin Keluar Kelas'
@@ -905,10 +1029,13 @@ class IzinPegawaiModel
 
             $stepOrder = (int)($step['step_order'] ?? 1);
             $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $stepRole  = trim((string)($step['approver_role'] ?? $stepNama));
             $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
-            $alasanSingkat = mb_strimwidth(trim((string)($izin['alasan'] ?? '')), 0, 110, '...');
+            $alasanSingkat = mb_strimwidth(trim((string)($izin['alasan'] ?? '')), 0, 150, '...');
+            $nomorIzin = trim((string)($izin['nomor_izin'] ?? ('IZN-' . str_pad((string)$izinId, 4, '0', STR_PAD_LEFT))));
 
             $applicantUid = !empty($izin['user_id']) ? (int)$izin['user_id'] : 0;
+            $applicantPid = (int)($izin['guru_id'] ?? 0);
             $targetUids = $targets['user_ids'];
             if ($applicantUid > 0 && count($targetUids) > 1) {
                 $filtered = array_values(array_filter($targetUids, static fn($id) => (int)$id !== $applicantUid));
@@ -917,49 +1044,186 @@ class IzinPegawaiModel
                 }
             }
 
-            PusatNotifikasiModel::sendPersonalNotification(
-                $targetUids,
-                $targets['pegawai_ids'],
-                [
-                    'judul'            => $isInfoOnly
-                        ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
-                        : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
-                    'pesan'            => $isInfoOnly
-                        ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
-                        : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'         => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
-                    'link_label'       => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
-                    'prioritas'        => $isInfoOnly ? 'info' : 'warning',
-                    'target_platform'  => 'both',
-                    'topic'            => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
-                    'unit'             => $izinUnit,
-                    'notify_admins'    => true,
-                    'admin_perm_slugs' => ['izin_guru.approve'],
-                    'created_by'       => class_exists('Auth') ? Auth::id() : null,
-                    'created_by_name'  => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
-                ]
-            );
+            if ($includePortalNotif && class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::sendPersonalNotification(
+                    $targetUids,
+                    $targets['pegawai_ids'],
+                    [
+                        'judul'            => $isInfoOnly
+                            ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
+                            : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                        'pesan'            => $isInfoOnly
+                            ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                            : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                        'link_url'         => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                        'link_label'       => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
+                        'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                        'target_platform'  => 'both',
+                        'topic'            => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
+                        'unit'             => $izinUnit,
+                        'notify_admins'    => true,
+                        'admin_perm_slugs' => ['izin_guru.approve'],
+                        'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                        'created_by_name'  => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                    ]
+                );
+            }
 
             if (!empty($step['id'])) {
                 self::db()->query("UPDATE `izin_pengajuan_step` SET `notified_at` = NOW() WHERE `id` = ?", [(int)$step['id']]);
             }
 
-            // Kirim juga notifikasi WhatsApp otomatis ke approver (jika WA Gateway aktif & terhubung)
-            $waTitle = $isInfoOnly
-                ? "*INFO PENGAJUAN IZIN (MENGETAHUI)*"
-                : "*PENGAJUAN IZIN PEGAWAI BARU (TAHAP {$stepOrder})*";
-            $waBody = "{$waTitle}\n\n"
-                . "Pemohon : *{$izin['nama_pegawai']}*\n"
-                . "Unit/SK : {$izin['label_sk']}\n"
-                . "Jenis   : {$jenisLabel}\n"
-                . "Tanggal : {$tglDisplay}{$jamInfo}\n"
-                . "Alasan  : {$alasanSingkat}\n"
-                . ($isInfoOnly
-                    ? "\n_Pemberitahuan otomatis (Mengetahui / For Info)._"
-                    : "Tahap   : *{$stepNama}*\n\nSilakan buka Portal BIP untuk menyetujui atau menolak pengajuan ini.");
-            self::sendWaNotificationToPegawaiIds($targets['pegawai_ids'], $waBody, 5);
+            // Pilih penerima WhatsApp SECARA KETAT mengikuti Hierarki Approval Izin tahap ini!
+            // Hanya fallback ke Admin pemegang izin_guru.approve apabila di hierarki tahap ini belum ada pegawai yang cocok / punya No WA.
+            $waPegIds = $targets['hierarchy_pegawai_ids'] ?? [];
+            if ($applicantPid > 0 && count($waPegIds) > 1) {
+                $waPegIds = array_values(array_filter($waPegIds, static fn($pid) => (int)$pid !== $applicantPid));
+            }
+            if (empty($waPegIds) && !$isInfoOnly) {
+                $waPegIds = array_values(array_filter($targets['pegawai_ids'] ?? [], static fn($pid) => (int)$pid !== $applicantPid));
+            }
+
+            if (empty($waPegIds)) {
+                return $summary;
+            }
+
+            // Ambil detail nama, jabatan, dan nomor WA penerima
+            $waPegIds = array_slice(array_values(array_unique(array_map('intval', $waPegIds))), 0, 5);
+            $ph = implode(',', array_fill(0, count($waPegIds), '?'));
+            $pegRows = self::db()->findAll(
+                "SELECT id, nama, gelar, jabatan, no_wa FROM `pegawai` WHERE id IN ({$ph})",
+                $waPegIds
+            );
+
+            // Jika ternyata penerima hierarki belum punya No WA sama sekali dan ini tahap Approval/Verifikasi, fallback ke Admin unit
+            $hasAnyWa = false;
+            foreach ($pegRows as $pr) {
+                if (trim((string)($pr['no_wa'] ?? '')) !== '') {
+                    $hasAnyWa = true;
+                    break;
+                }
+            }
+            if (!$hasAnyWa && !$isInfoOnly && !empty($targets['pegawai_ids'])) {
+                $fallbackIds = array_slice(array_values(array_unique(array_filter(
+                    array_map('intval', $targets['pegawai_ids']),
+                    static fn($pid) => $pid > 0 && $pid !== $applicantPid
+                ))), 0, 3);
+                if (!empty($fallbackIds)) {
+                    $ph2 = implode(',', array_fill(0, count($fallbackIds), '?'));
+                    $pegRows = self::db()->findAll(
+                        "SELECT id, nama, gelar, jabatan, no_wa FROM `pegawai` WHERE id IN ({$ph2})",
+                        $fallbackIds
+                    );
+                }
+            }
+
+            $extraDetail = '';
+            if ($izin['jenis_izin'] === 'keluar_mengajar') {
+                if (!empty($izin['kelas_terdampak'])) {
+                    $extraDetail .= "Kelas   : {$izin['kelas_terdampak']}\n";
+                }
+                if (!empty($izin['guru_pengganti'])) {
+                    $extraDetail .= "Pengganti: {$izin['guru_pengganti']}\n";
+                }
+            }
+
+            // Kirim WA + Link Approve Pribadi ke masing-masing approver tahap hierarki ini
+            $waReady = self::isWaGatewayReady();
+            $sentPhones = [];
+            foreach ($pegRows as $pr) {
+                $apPid = (int)$pr['id'];
+                $gelar = trim((string)($pr['gelar'] ?? ''));
+                $apNama = trim((string)$pr['nama'] . ($gelar !== '' && stripos((string)$pr['nama'], $gelar) === false ? ', ' . $gelar : ''));
+                $apJab  = trim((string)($pr['jabatan'] ?? '')) ?: $stepRole;
+                $phone  = trim((string)($pr['no_wa'] ?? ''));
+
+                // Tetap buatkan token agar link tersedia di sistem
+                $approveUrl = '';
+                if (!$isInfoOnly) {
+                    $tok = self::getOrCreateApprovalToken($izinId, $step, $apPid, $apNama, $apJab);
+                    if ($tok !== '') {
+                        $approveUrl = self::buildPublicUrl('/izin-approve/' . rawurlencode($tok));
+                    }
+                }
+                $portalDetailUrl = self::buildPublicUrl('/kelola-izin-guru?tab=' . ($isInfoOnly ? 'pengajuan' : 'approve') . '&highlight=' . $izinId);
+
+                if ($phone === '') {
+                    $summary['wa_skipped']++;
+                    continue;
+                }
+                if (isset($sentPhones[$phone])) {
+                    continue;
+                }
+                $sentPhones[$phone] = true;
+                $summary['recipients'][] = $apNama;
+
+                if (!$waReady) {
+                    $summary['wa_failed']++;
+                    continue;
+                }
+
+                if ($isInfoOnly) {
+                    $waBody = "*ℹ️ INFO PENGAJUAN IZIN (MENGETAHUI)*\n\n"
+                        . "Yth. *{$apNama}*\n"
+                        . "No. Izin : {$nomorIzin}\n"
+                        . "Pemohon  : *{$izin['nama_pegawai']}*\n"
+                        . "Unit/SK  : {$izin['label_sk']}\n"
+                        . "Jenis    : {$jenisLabel}\n"
+                        . "Tanggal  : {$tglDisplay}{$jamInfo}\n"
+                        . $extraDetail
+                        . "Alasan   : {$alasanSingkat}\n\n"
+                        . "Detail di Portal:\n{$portalDetailUrl}\n\n"
+                        . "_Pemberitahuan otomatis sesuai Hierarki Izin (Mengetahui / For Info — tidak memerlukan klik persetujuan)._";
+                } else {
+                    $waBody = "*📋 PERMOHONAN APPROVAL IZIN (TAHAP {$stepOrder})*\n\n"
+                        . "Yth. *{$apNama}* ({$stepRole})\n"
+                        . "No. Izin : {$nomorIzin}\n"
+                        . "Pemohon  : *{$izin['nama_pegawai']}*\n"
+                        . "Unit/SK  : {$izin['label_sk']}\n"
+                        . "Jenis    : {$jenisLabel}\n"
+                        . "Tanggal  : {$tglDisplay}{$jamInfo}\n"
+                        . $extraDetail
+                        . "Alasan   : {$alasanSingkat}\n"
+                        . "Tahap    : *Tahap {$stepOrder} — {$stepNama}*\n\n"
+                        . "Klik *Link Approve Langsung* di bawah ini untuk menyetujui atau menolak pengajuan:\n"
+                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl) . "\n\n"
+                        . "_Tautan ini khusus untuk giliran approval Anda sesuai Hierarki Izin Portal BIP._";
+                }
+
+                $wRes = WaGateway::send($phone, $waBody, ['module' => 'kelola-izin-guru']);
+                if (!empty($wRes['success'])) {
+                    $summary['wa_sent']++;
+                } else {
+                    $summary['wa_failed']++;
+                }
+            }
         } catch (Throwable $e) {
             error_log('IzinPegawaiModel notifyApproversForStep error: ' . $e->getMessage());
+        }
+        return $summary;
+    }
+
+    /**
+     * Cek cepat apakah WA Gateway aktif dan siap kirim
+     */
+    private static function isWaGatewayReady(): bool
+    {
+        try {
+            if (!class_exists('WaGateway') && is_file(BASE_PATH . '/core/WaGateway.php')) {
+                require_once BASE_PATH . '/core/WaGateway.php';
+            }
+            if (!class_exists('WaGateway') || !WaGateway::isEnabled()) {
+                return false;
+            }
+            $cfg = WaGateway::getSettings();
+            $prov = strtolower(trim((string)($cfg['wa_gateway_provider'] ?? 'self_hosted')));
+            if ($prov === 'self_hosted' || $prov === 'baileys' || $prov === '') {
+                $st = WaGateway::checkLocalServerStatus();
+                return !empty($st['connected']);
+            }
+            return true;
+        } catch (Throwable $e) {
+            return false;
         }
     }
 
@@ -1019,6 +1283,16 @@ class IzinPegawaiModel
                     'created_by_name' => $approverName,
                 ]
             );
+
+            // Kirim update progres tahap via WhatsApp ke pemohon
+            $waProg = "*⏳ PROGRES APPROVAL IZIN (TAHAP {$stepOrder} DISETUJUI)*\n\n"
+                . "Pegawai : *{$izin['nama_pegawai']}*\n"
+                . "Jenis   : {$jenisLabel}\n"
+                . "Tanggal : {$tglDisplay}\n"
+                . "Tahap {$stepOrder} : ✅ *{$stepNama}* (oleh {$approverName})\n"
+                . "Lanjut  : Menunggu *{$nextStepNama}*\n\n"
+                . "Pantau status izin di:\n" . self::buildPublicUrl('/mobile/izin');
+            self::sendWaNotificationToPegawaiIds([$pegawaiId], $waProg, 1);
         } catch (Throwable $e) {
             error_log('IzinPegawaiModel notifyApplicantStepProgress error: ' . $e->getMessage());
         }
@@ -1074,6 +1348,7 @@ class IzinPegawaiModel
 
             // Kirim juga notifikasi WhatsApp hasil persetujuan ke pegawai pemohon
             $waStatus = $isApproved ? '✅ *DISETUJUI*' : '❌ *DITOLAK*';
+            $mobileUrl = self::buildPublicUrl('/mobile/izin');
             $waMsg = "*STATUS PENGAJUAN IZIN PEGAWAI*\n\n"
                 . "Status  : {$waStatus}\n"
                 . "Pegawai : *{$izin['nama_pegawai']}*\n"
@@ -1081,7 +1356,8 @@ class IzinPegawaiModel
                 . "Tanggal : {$tglDisplay}\n"
                 . "Oleh    : {$approverName}"
                 . ($catatan !== '' ? "\nCatatan : {$catatan}" : '')
-                . ($syncNote !== '' ? "\n\n{$syncNote}" : '');
+                . ($syncNote !== '' ? "\n\n{$syncNote}" : '')
+                . "\n\nLihat detail status izin di:\n{$mobileUrl}";
             self::sendWaNotificationToPegawaiIds([$pegawaiId], $waMsg, 1);
         } catch (Throwable $e) {
             error_log('IzinPegawaiModel notifyApplicantResult error: ' . $e->getMessage());
@@ -1559,6 +1835,7 @@ class IzinPegawaiModel
                 @unlink($cand1);
             }
         }
+        self::db()->query("DELETE FROM `izin_approval_tokens` WHERE `izin_id` = ?", [$izinId]);
         self::db()->query("DELETE FROM `izin_pengajuan_step` WHERE `izin_id` = ?", [$izinId]);
         self::db()->query("DELETE FROM `izin_guru` WHERE `id` = ?", [$izinId]);
         return true;

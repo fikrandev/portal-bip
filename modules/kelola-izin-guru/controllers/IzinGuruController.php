@@ -459,4 +459,185 @@ class IzinGuruController
         }
         ExcelHelper::exportExcel('rekap-izin-pegawai-' . date('Ymd-His') . '.xlsx', $headers, $exportRows, 'Rekap Izin Pegawai');
     }
+
+    /**
+     * Halaman Publik Approval Izin Langsung via Link WhatsApp (/izin-approve/{token})
+     * Sesuai tahap aktif pada Hierarki Approval Izin — tanpa ribet login.
+     */
+    public static function publicApproveView(string $token): void
+    {
+        IzinPegawaiModel::init();
+        $resolved = IzinPegawaiModel::resolveApprovalToken($token);
+        if (!$resolved) {
+            http_response_code(404);
+            $pageError = 'Tautan approval izin tidak valid atau sudah dihapus. Silakan buka Portal BIP untuk melihat daftar pengajuan izin.';
+            $tokRow = null;
+            $izin = null;
+            $targetStep = null;
+            $activePendingStep = null;
+            $flashSuccess = null;
+            $flashError = null;
+            include BASE_PATH . '/modules/kelola-izin-guru/views/public_approve.php';
+            return;
+        }
+
+        $tokRow            = $resolved['token_row'];
+        $izin              = $resolved['izin'];
+        $targetStep        = $resolved['target_step'];
+        $activePendingStep = $resolved['active_pending_step'];
+        $pageError         = null;
+        $flashSuccess      = $_SESSION['_izin_pub_success'] ?? null;
+        $flashError        = $_SESSION['_izin_pub_error'] ?? null;
+        unset($_SESSION['_izin_pub_success'], $_SESSION['_izin_pub_error']);
+
+        include BASE_PATH . '/modules/kelola-izin-guru/views/public_approve.php';
+    }
+
+    /**
+     * Proses Keputusan Approve / Tolak dari Link WhatsApp (/izin-approve/{token})
+     */
+    public static function publicApproveAction(string $token): void
+    {
+        IzinPegawaiModel::init();
+        $resolved = IzinPegawaiModel::resolveApprovalToken($token);
+        $redirectUrl = url('izin-approve/' . rawurlencode($token));
+        if (!$resolved) {
+            http_response_code(404);
+            echo 'Tautan approval izin tidak valid.';
+            return;
+        }
+
+        if (!CSRF::validate()) {
+            $_SESSION['_izin_pub_error'] = 'Sesi halaman kadaluarsa. Silakan ulangi keputusan Anda.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        $tokRow            = $resolved['token_row'];
+        $izin              = $resolved['izin'];
+        $targetStep        = $resolved['target_step'];
+        $activePendingStep = $resolved['active_pending_step'];
+
+        $izinId    = (int)$izin['id'];
+        $stepOrder = (int)$tokRow['step_order'];
+        $keputusan = trim((string)($_POST['keputusan'] ?? ''));
+        $catatan   = trim((string)($_POST['catatan_approval'] ?? ''));
+
+        if (($izin['status'] ?? '') !== 'Menunggu Persetujuan') {
+            $_SESSION['_izin_pub_error'] = 'Pengajuan izin ini sudah selesai diproses sebelumnya (' . ($izin['status'] ?? '-') . ').';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if (!$targetStep || ($targetStep['status'] ?? '') !== 'Pending') {
+            $_SESSION['_izin_pub_error'] = 'Tahapan approval ini sudah selesai diproses sebelumnya.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if ($activePendingStep && (int)$activePendingStep['step_order'] !== $stepOrder) {
+            $_SESSION['_izin_pub_error'] = 'Belum giliran tahap ini. Saat ini sedang menunggu Tahap ' . (int)$activePendingStep['step_order'] . ' (' . ($activePendingStep['step_nama'] ?? '') . ').';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if (!in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+            $_SESSION['_izin_pub_error'] = 'Pilih keputusan Setujui atau Tolak.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if ($keputusan === 'Ditolak' && $catatan === '') {
+            $_SESSION['_izin_pub_error'] = 'Alasan penolakan wajib diisi jika menolak pengajuan izin.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        $apPid  = (int)($tokRow['approver_pegawai_id'] ?? 0);
+        $apNama = trim((string)($tokRow['approver_nama'] ?? '')) ?: 'Approver';
+        $apJab  = trim((string)($tokRow['approver_jabatan'] ?? ''));
+        $approverDisplay = ($apJab !== '' && stripos($apNama, $apJab) === false)
+            ? ($apNama . ' (' . $apJab . ')')
+            : $apNama;
+
+        $approverUserId = null;
+        if ($apPid > 0) {
+            try {
+                $uRow = Database::getInstance()->find("SELECT id FROM `users` WHERE `pegawai_id` = ? AND `is_active` = 1 LIMIT 1", [$apPid]);
+                if ($uRow && !empty($uRow['id'])) {
+                    $approverUserId = (int)$uRow['id'];
+                }
+            } catch (Throwable $e) {}
+        }
+
+        try {
+            IzinPegawaiModel::approveIzinStep($izinId, $stepOrder, $keputusan, $catatan, $approverUserId, $approverDisplay, false);
+            try {
+                Database::getInstance()->query("UPDATE `izin_approval_tokens` SET `used_at` = NOW() WHERE `izin_id` = ? AND `step_order` = ?", [$izinId, $stepOrder]);
+            } catch (Throwable $e) {}
+
+            $updated = IzinPegawaiModel::getIzinById($izinId);
+            if ($keputusan === 'Ditolak') {
+                $_SESSION['_izin_pub_success'] = 'Pengajuan izin telah DITOLAK. Notifikasi WhatsApp & Push telah dikirimkan ke pemohon.';
+            } elseif ($updated && ($updated['status'] ?? '') === 'Disetujui') {
+                $_SESSION['_izin_pub_success'] = 'Pengajuan izin telah DISETUJUI FINAL, otomatis disinkronkan ke Absensi, dan notifikasi WA + Push terkirim ke pemohon.';
+            } else {
+                $nextNama = 'tahap selanjutnya';
+                foreach (($updated['steps'] ?? []) as $st) {
+                    if (($st['status'] ?? '') === 'Pending') {
+                        $nextNama = 'Tahap ' . (int)$st['step_order'] . ' (' . ($st['step_nama'] ?? '') . ')';
+                        break;
+                    }
+                }
+                $_SESSION['_izin_pub_success'] = "Tahap {$stepOrder} berhasil DISETUJUI! Notifikasi WhatsApp & Link Approve otomatis diteruskan ke {$nextNama}.";
+            }
+            header('Location: ' . $redirectUrl . '?done=1');
+            exit;
+        } catch (Throwable $e) {
+            $_SESSION['_izin_pub_error'] = 'Gagal memproses persetujuan: ' . $e->getMessage();
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+    }
+
+    /**
+     * Kirim ulang Notifikasi WhatsApp + Link Approve ke Approver tahap aktif sesuai Hierarki Izin
+     */
+    public static function resendApprovalWa(): void
+    {
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'approve')) ?: 'approve';
+        if (!CSRF::validate()) {
+            Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), 'Token keamanan tidak valid.', 'error');
+        }
+        try {
+            $izinId = (int)($_POST['izin_id'] ?? 0);
+            $izin = IzinPegawaiModel::getIzinById($izinId);
+            if (!$izin || ($izin['status'] ?? '') !== 'Menunggu Persetujuan') {
+                throw new Exception('Pengajuan izin tidak ditemukan atau sudah selesai diproses.');
+            }
+            $activeStep = null;
+            foreach (($izin['steps'] ?? []) as $st) {
+                if (($st['status'] ?? '') === 'Pending') {
+                    $activeStep = $st;
+                    break;
+                }
+            }
+            if (!$activeStep) {
+                throw new Exception('Tidak ada tahapan approval yang sedang menunggu.');
+            }
+            $res = IzinPegawaiModel::notifyApproversForStep($izinId, $activeStep, false);
+            $recNames = !empty($res['recipients']) ? implode(', ', $res['recipients']) : '-';
+            if (($res['wa_sent'] ?? 0) > 0) {
+                Response::redirect(
+                    url('kelola-izin-guru?tab=' . urlencode($returnTab)),
+                    "Notifikasi WA & Link Approve Tahap {$activeStep['step_order']} ({$activeStep['step_nama']}) berhasil dikirim ke: {$recNames}.",
+                    'success'
+                );
+            } else {
+                Response::redirect(
+                    url('kelola-izin-guru?tab=' . urlencode($returnTab)),
+                    "WA belum terkirim (terkirim: {$res['wa_sent']}, tanpa No WA: {$res['wa_skipped']}, gagal: {$res['wa_failed']}). Pastikan WA Gateway terhubung & No WA approver ({$recNames}) sudah terisi.",
+                    'error'
+                );
+            }
+        } catch (Throwable $e) {
+            Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), $e->getMessage(), 'error');
+        }
+    }
 }

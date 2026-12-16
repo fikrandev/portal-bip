@@ -456,6 +456,14 @@ $renderStepTrail = function (array $row): string {
                                         Menunggu pejabat tahap <?= (int)($curStep['step_order'] ?? 1) ?>
                                     </div>
                                 <?php endif; ?>
+                                <form method="POST" action="<?= url('kelola-izin-guru/pengajuan/resend-wa') ?>" class="w-full" onsubmit="return confirm('Kirim ulang notifikasi WhatsApp + Link Approve Tahap <?= (int)($curStep['step_order'] ?? 1) ?> ke approver sesuai hierarki?');">
+                                    <?= CSRF::field() ?>
+                                    <input type="hidden" name="izin_id" value="<?= (int)$item['id'] ?>">
+                                    <input type="hidden" name="return_tab" value="approve">
+                                    <button type="submit" class="w-full px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer">
+                                        📲 Kirim WA Link
+                                    </button>
+                                </form>
                                 <a href="<?= url('kelola-izin-guru/cetak/' . (int)$item['id']) ?>" target="_blank" data-no-pjax
                                    class="w-full text-center px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold">
                                     🖨️ Cetak Surat

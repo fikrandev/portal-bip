@@ -1099,10 +1099,13 @@ $router->get('/kelola-pelanggaran-siswa/export', [PelanggaranSiswaController::cl
 $router->get('/kelola-pelanggaran-siswa/cetak', [PelanggaranSiswaController::class, 'cetak'], [Middleware::permissionRequired(['pelanggaran_siswa.export', 'pelanggaran_siswa.view'])]);
 
 // -- Kelola Izin Pegawai (Dashboard Harian, Izin Tidak Masuk & Keluar Kelas, Approval Berhierarki) --
+$router->get('/izin-approve/{token}', [IzinGuruController::class, 'publicApproveView']);
+$router->post('/izin-approve/{token}', [IzinGuruController::class, 'publicApproveAction']);
 $router->get('/kelola-izin-guru', [IzinGuruController::class, 'index'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
 $router->get('/kelola-izin-pegawai', [IzinGuruController::class, 'index'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
 $router->post('/kelola-izin-guru/pengajuan/store', [IzinGuruController::class, 'storePengajuan'], [Middleware::permissionRequired(['izin_guru.create', 'izin_guru.update', 'izin_guru.approve'])]);
 $router->post('/kelola-izin-guru/pengajuan/approve', [IzinGuruController::class, 'approve'], [Middleware::permissionRequired('izin_guru.approve')]);
+$router->post('/kelola-izin-guru/pengajuan/resend-wa', [IzinGuruController::class, 'resendApprovalWa'], [Middleware::permissionRequired(['izin_guru.approve', 'izin_guru.update'])]);
 $router->post('/kelola-izin-guru/pengajuan/delete', [IzinGuruController::class, 'deletePengajuan'], [Middleware::permissionRequired(['izin_guru.delete', 'izin_guru.approve'])]);
 $router->post('/kelola-izin-guru/hierarki/store', [IzinGuruController::class, 'storeHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
 $router->post('/kelola-izin-guru/hierarki/delete', [IzinGuruController::class, 'deleteHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
