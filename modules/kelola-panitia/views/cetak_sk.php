@@ -31,6 +31,7 @@ $mengingatLines = $splitLines($panitia['mengingat'] ?: $defaults['mengingat']);
 $diktumLines    = $splitLines($panitia['memutuskan'] ?: $defaults['memutuskan']);
 $diktumLabels   = ['PERTAMA', 'KEDUA', 'KETIGA', 'KEEMPAT', 'KELIMA', 'KEENAM'];
 $anggotaList    = $panitia['anggota'] ?? [];
+$groupedAnggota = PanitiaModel::groupAnggotaForTable($anggotaList);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -249,52 +250,67 @@ $anggotaList    = $panitia['anggota'] ?? [];
             </div>
 
             <div style="text-align:center;font-weight:bold;text-transform:uppercase;margin:8px 0 6px;">
-                SUSUNAN <?= e(strtoupper($panitia['nama_panitia'])) ?>
+                SUSUNAN &amp; URAIAN TUGAS <?= e(strtoupper($panitia['nama_panitia'])) ?>
             </div>
 
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th style="width:36px;">No</th>
-                        <th>Nama Pegawai</th>
-                        <th>Unit / Jabatan Pokok</th>
-                        <th>Jabatan Panitia</th>
+                        <th style="width:36px;">NO</th>
+                        <th style="width:38%;">NAMA</th>
+                        <th>TUGAS</th>
                         <?php if ($showInsentif): ?>
-                            <th style="width:125px;">Insentif / Bln</th>
+                            <th style="width:115px;">INSENTIF / BLN</th>
                         <?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($anggotaList)): ?>
-                        <tr><td colspan="<?= $showInsentif ? 5 : 4 ?>" class="text-center">Belum ada susunan anggota panitia.</td></tr>
+                    <?php if (empty($groupedAnggota)): ?>
+                        <tr><td colspan="<?= $showInsentif ? 4 : 3 ?>" class="text-center">Belum ada susunan anggota panitia.</td></tr>
                     <?php else:
                         $totIns = 0.0;
-                        foreach ($anggotaList as $i => $ag):
-                            $g = trim((string)($ag['gelar'] ?? ''));
-                            $nm = trim((string)$ag['nama_pegawai'] . ($g !== '' && stripos((string)$ag['nama_pegawai'], $g) === false ? ', ' . $g : ''));
-                            $totIns += (float)$ag['insentif'];
+                        foreach ($groupedAnggota as $i => $grp):
+                            $totIns += (float)($grp['total_insentif'] ?? 0);
+                            $divLabel = trim((string)($grp['seksi'] ?? ''));
+                            $jabLabel = trim((string)($grp['jabatan_panitia'] ?? 'Anggota'));
+                            $roleHeading = $divLabel !== '' ? ($divLabel . ' — ' . $jabLabel) : $jabLabel;
+                            $tugasLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)($grp['uraian_tugas'] ?? ''))), static fn($v) => $v !== ''));
+                            $members = $grp['members'] ?? [];
                     ?>
                         <tr>
-                            <td class="text-center"><?= $i + 1 ?></td>
+                            <td class="text-center" style="font-weight:bold;"><?= $i + 1 ?></td>
                             <td>
-                                <strong><?= e($nm) ?></strong>
-                                <?php if (!empty($ag['niy'])): ?><br><span style="font-size:9.5pt;">NIY. <?= e($ag['niy']) ?></span><?php endif; ?>
+                                <div style="font-weight:bold;text-transform:uppercase;font-size:10pt;border-bottom:1px solid #cbd5e1;padding-bottom:3px;margin-bottom:4px;">
+                                    <?= e($roleHeading) ?>
+                                </div>
+                                <?php foreach ($members as $mIdx => $ag): ?>
+                                    <div style="margin-bottom:3px;">
+                                        <strong><?= count($members) > 1 ? (($mIdx + 1) . '. ') : '' ?><?= e($ag['nama_tampil']) ?></strong>
+                                        <?php if (!empty($ag['niy'])): ?><br><span style="font-size:9pt;color:#334155;">NIY. <?= e($ag['niy']) ?></span><?php endif; ?>
+                                    </div>
+                                <?php endforeach; ?>
                             </td>
-                            <td><?= e($ag['unit_pegawai'] ?: '-') ?> — <?= e($ag['jabatan_pegawai'] ?: '-') ?></td>
-                            <td>
-                                <strong><?= e($ag['jabatan_panitia']) ?></strong>
-                                <?php if (!empty($ag['seksi'])): ?><br><span style="font-size:10pt;">Sie: <?= e($ag['seksi']) ?></span><?php endif; ?>
+                            <td style="font-size:10.5pt;line-height:1.4;">
+                                <?php if (empty($tugasLines)): ?>
+                                    <span style="color:#64748b;">-</span>
+                                <?php else: foreach ($tugasLines as $tl): ?>
+                                    <div style="margin-bottom:2px;"><?= e($tl) ?></div>
+                                <?php endforeach; endif; ?>
                             </td>
                             <?php if ($showInsentif): ?>
-                                <td class="text-right">Rp <?= number_format((float)$ag['insentif'], 0, ',', '.') ?></td>
+                                <td class="text-right" style="font-size:10pt;">
+                                    <?php foreach ($members as $ag): ?>
+                                        <div style="margin-bottom:3px;">Rp <?= number_format((float)$ag['insentif'], 0, ',', '.') ?></div>
+                                    <?php endforeach; ?>
+                                </td>
                             <?php endif; ?>
                         </tr>
                     <?php endforeach; endif; ?>
                 </tbody>
-                <?php if ($showInsentif && !empty($anggotaList)): ?>
+                <?php if ($showInsentif && !empty($groupedAnggota)): ?>
                     <tfoot>
                         <tr>
-                            <th colspan="4" class="text-right">Total Insentif Panitia per Bulan</th>
+                            <th colspan="3" class="text-right">Total Insentif Panitia per Bulan</th>
                             <th class="text-right">Rp <?= number_format($totIns, 0, ',', '.') ?></th>
                         </tr>
                     </tfoot>

@@ -28,7 +28,7 @@ class PanitiaModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v2')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v3')) {
             $needsSchema = false;
         }
 
@@ -85,7 +85,7 @@ class PanitiaModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
-            // Pastikan kolom link persuratan tersedia jika tabel sudah dibuat sebelumnya
+            // Pastikan kolom link persuratan & kolom uraian tugas / peran divisi tersedia
             try {
                 $colsPk = $pdo->query("SHOW COLUMNS FROM `panitia_kegiatan`")->fetchAll(PDO::FETCH_COLUMN);
                 if (!in_array('persuratan_surat_id', $colsPk, true)) {
@@ -96,8 +96,43 @@ class PanitiaModel
                 }
             } catch (Throwable $e) {}
 
+            // Tabel Master Template Divisi & Uraian Tugas (Koordinator & Anggota)
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `panitia_divisi_template` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `nama_divisi` VARCHAR(120) NOT NULL,
+                    `tugas_koordinator` TEXT DEFAULT NULL,
+                    `tugas_anggota` TEXT DEFAULT NULL,
+                    `urutan` INT(11) NOT NULL DEFAULT 10,
+                    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_pdt_nama` (`nama_divisi`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            // Tambah kolom peran_divisi & uraian_tugas di panitia_anggota + update unique key agar 1 pegawai bisa punya peran di divisi berbeda
+            try {
+                $colsPa = $pdo->query("SHOW COLUMNS FROM `panitia_anggota`")->fetchAll(PDO::FETCH_COLUMN);
+                if (!in_array('peran_divisi', $colsPa, true)) {
+                    $pdo->exec("ALTER TABLE `panitia_anggota` ADD COLUMN `peran_divisi` VARCHAR(30) NOT NULL DEFAULT 'anggota' AFTER `seksi`");
+                }
+                if (!in_array('uraian_tugas', $colsPa, true)) {
+                    $pdo->exec("ALTER TABLE `panitia_anggota` ADD COLUMN `uraian_tugas` TEXT NULL DEFAULT NULL AFTER `peran_divisi`");
+                }
+                // Perluas unique key bila masih 3 kolom agar divisi berbeda tidak saling menimpa
+                $idxRows = $pdo->query("SHOW INDEX FROM `panitia_anggota` WHERE Key_name = 'uk_pa_panitia_pegawai_jab'")->fetchAll(PDO::FETCH_ASSOC);
+                if (count($idxRows) === 3) {
+                    $pdo->exec("ALTER TABLE `panitia_anggota` DROP INDEX `uk_pa_panitia_pegawai_jab`, ADD UNIQUE KEY `uk_pa_panitia_pegawai_jab` (`panitia_id`, `pegawai_id`, `jabatan_panitia`, `seksi`(80))");
+                }
+            } catch (Throwable $e) {}
+
+            // Seed template divisi default jika tabel masih kosong
+            self::seedDefaultDivisiTemplates();
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_panitia', 'v2');
+                SecurityHelper::markSchemaStamp('kelola_panitia', 'v3');
             }
         }
 
@@ -866,16 +901,213 @@ class PanitiaModel
     }
 
     /**
-     * Tambah / Edit Anggota Panitia beserta Nominal Insentif
+     * Seed template tugas masing-masing divisi secara otomatis jika belum ada data
+     */
+    public static function seedDefaultDivisiTemplates(): void
+    {
+        try {
+            $cnt = (int)(self::db()->find("SELECT COUNT(*) AS c FROM `panitia_divisi_template`")['c'] ?? 0);
+            if ($cnt > 0) {
+                return;
+            }
+            $defaults = [
+                [
+                    'nama_divisi'       => 'Pengurus Inti',
+                    'tugas_koordinator' => "1. Bertanggung jawab penuh atas perencanaan, pelaksanaan, dan evaluasi keseluruhan kegiatan.\n2. Memimpin rapat koordinasi seluruh koordinator divisi.\n3. Mengambil keputusan strategis dan melaporkan hasil kegiatan kepada Pimpinan.",
+                    'tugas_anggota'     => "1. Membantu Ketua dalam pengelolaan administrasi, surat-menyurat, dan notulensi rapat (Sekretaris).\n2. Menyusun RAB, mengelola arus kas, dan menyusun laporan pertanggungjawaban keuangan (Bendahara).\n3. Mendukung kelancaran koordinasi antar divisi panitia.",
+                    'urutan'            => 1,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Acara',
+                    'tugas_koordinator' => "1. Menyusun konsep, rundown, dan teknis pelaksanaan acara dari pembukaan hingga penutupan.\n2. Mengkoordinasikan MC, pengisi acara, narasumber, dan seluruh anggota divisi acara.\n3. Memastikan seluruh rangkaian acara berjalan tepat waktu dan sesuai susunan kegiatan.",
+                    'tugas_anggota'     => "1. Menyiapkan kebutuhan teknis panggung, properti acara, dan daftar hadir pengisi acara.\n2. Mendampingi pengisi acara/tamu serta mengatur alur mobilisasi peserta selama acara.\n3. Membantu kelancaran transisi antar sesi sesuai arahan Koordinator Acara.",
+                    'urutan'            => 2,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Keamanan',
+                    'tugas_koordinator' => "1. Menyusun rencana pengamanan, penempatan pos jaga, dan alur lalu lintas/parkir area kegiatan.\n2. Mengkoordinasikan seluruh anggota keamanan sebelum, selama, dan sesudah kegiatan berlangsung.\n3. Menangani situasi darurat/kendala ketertiban serta berkoordinasi langsung dengan Ketua Panitia.",
+                    'tugas_anggota'     => "1. Menjaga ketertiban, kenyamanan, dan keamanan seluruh area kegiatan dan tamu undangan.\n2. Mengatur parkir kendaraan peserta, orang tua, dan tamu agar tertib dan aman.\n3. Memantau pintu masuk/keluar serta segera melapor ke Koordinator bila terjadi kendala di lapangan.",
+                    'urutan'            => 3,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Perlengkapan & Sarpras',
+                    'tugas_koordinator' => "1. Menginventarisir seluruh kebutuhan sarana, prasarana, sound system, tenda, kursi, dan dekorasi.\n2. Mengatur pengadaan, peminjaman, penataan lokasi, dan pengembalian seluruh peralatan.\n3. Memastikan kelayakan fasilitas teknis (listrik, audio, LCD/proyektor) sebelum acara dimulai.",
+                    'tugas_anggota'     => "1. Menata tempat, meja, kursi, spanduk, dan perlengkapan lain sesuai denah kegiatan.\n2. Membantu operasional teknis sound system, listrik, dan peralatan selama acara berlangsung.\n3. Merapikan, mengecek kelengkapan, dan mengembalikan seluruh perlengkapan setelah acara selesai.",
+                    'urutan'            => 4,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Konsumsi',
+                    'tugas_koordinator' => "1. Merencanakan menu, jumlah porsi, anggaran, dan jadwal penyediaan konsumsi panitia, tamu, dan peserta.\n2. Mengkoordinasikan pemesanan/pengolahan serta pembagian konsumsi tepat waktu.\n3. Memastikan kebersihan, kehalalan, dan kecukupan stok konsumsi selama kegiatan.",
+                    'tugas_anggota'     => "1. Menyiapkan, mengemas, dan mendistribusikan konsumsi kepada tamu VIP, peserta, dan panitia.\n2. Memastikan ketersediaan air minum dan jamuan di meja tamu/ruang transit.\n3. Membantu menjaga kebersihan area konsumsi serta merapikan peralatan makan.",
+                    'urutan'            => 5,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Humas & Dokumentasi',
+                    'tugas_koordinator' => "1. Menyusun strategi publikasi, undangan resmi, dan penyebaran informasi kegiatan.\n2. Mengkoordinasikan tim foto, video, desain grafis, dan publikasi media sosial lembaga.\n3. Menghimpun seluruh arsip dokumentasi kegiatan untuk laporan pertanggungjawaban.",
+                    'tugas_anggota'     => "1. Mendistribusikan undangan serta melayani informasi bagi tamu, orang tua, dan peserta.\n2. Mengambil dokumentasi foto dan video seluruh momen penting kegiatan.\n3. Membantu pengeditan materi publikasi (flyer, spanduk, reels) dan pengarsipan foto.",
+                    'urutan'            => 6,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi Kesekretariatan & Pendaftaran',
+                    'tugas_koordinator' => "1. Mengkoordinasikan pembuatan daftar hadir, formulir pendaftaran, ID card, sertifikat, dan berkas acara.\n2. Mengatur alur registrasi peserta dan tamu undangan agar tertib dan cepat.\n3. Merekap data kehadiran peserta/tamu untuk laporan kegiatan.",
+                    'tugas_anggota'     => "1. Melayani registrasi/daftar ulang peserta dan tamu di meja pendaftaran.\n2. Membagikan perlengkapan peserta (kit, nomor urut, sertifikat, atau cenderamata).\n3. Menginput dan merapikan berkas administrasi serta daftar hadir.",
+                    'urutan'            => 7,
+                ],
+                [
+                    'nama_divisi'       => 'Divisi P3K & Kesehatan',
+                    'tugas_koordinator' => "1. Menyiapkan kotak P3K, obat-obatan dasar, dan ruang/pos kesehatan selama kegiatan.\n2. Mengkoordinasikan penanganan pertama bila ada peserta atau panitia yang memerlukan pertolongan medis.\n3. Menyiapkan kontak/jalur rujukan fasilitas kesehatan terdekat untuk keadaan darurat.",
+                    'tugas_anggota'     => "1. Berjaga di pos kesehatan dan memantau kondisi kesehatan peserta selama kegiatan.\n2. Memberikan pertolongan pertama pada keluhan ringan (pusing, luka ringan, kelelahan).\n3. Membantu evakuasi dan pendampingan peserta yang membutuhkan istirahat atau rujukan.",
+                    'urutan'            => 8,
+                ],
+            ];
+            foreach ($defaults as $d) {
+                self::db()->query("
+                    INSERT IGNORE INTO `panitia_divisi_template` (`nama_divisi`, `tugas_koordinator`, `tugas_anggota`, `urutan`, `is_active`)
+                    VALUES (?, ?, ?, ?, 1)
+                ", [$d['nama_divisi'], $d['tugas_koordinator'], $d['tugas_anggota'], $d['urutan']]);
+            }
+        } catch (Throwable $e) {
+            error_log('PanitiaModel seedDefaultDivisiTemplates error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Ambil daftar seluruh Template Divisi & Tugas
+     */
+    public static function getDivisiTemplates(bool $onlyActive = false): array
+    {
+        self::init();
+        $where = $onlyActive ? "WHERE `is_active` = 1" : "";
+        return self::db()->findAll("
+            SELECT * FROM `panitia_divisi_template`
+            {$where}
+            ORDER BY `urutan` ASC, `nama_divisi` ASC
+        ");
+    }
+
+    /**
+     * Simpan / Edit Template Divisi & Tugas (Koordinator + Anggota)
+     */
+    public static function saveDivisiTemplate(array $data): int
+    {
+        self::init();
+        $id           = (int)($data['id'] ?? 0);
+        $namaDivisi   = trim((string)($data['nama_divisi'] ?? ''));
+        $tugasKoor    = trim((string)($data['tugas_koordinator'] ?? '')) ?: null;
+        $tugasAnggota = trim((string)($data['tugas_anggota'] ?? '')) ?: null;
+        $urutan       = max(1, (int)($data['urutan'] ?? 10));
+        $isActive     = isset($data['is_active']) ? ((int)$data['is_active'] === 1 ? 1 : 0) : 1;
+
+        if ($namaDivisi === '') {
+            throw new InvalidArgumentException('Nama Divisi wajib diisi.');
+        }
+
+        if ($id > 0) {
+            self::db()->query("
+                UPDATE `panitia_divisi_template`
+                SET `nama_divisi` = ?, `tugas_koordinator` = ?, `tugas_anggota` = ?, `urutan` = ?, `is_active` = ?, `updated_at` = NOW()
+                WHERE `id` = ?
+            ", [$namaDivisi, $tugasKoor, $tugasAnggota, $urutan, $isActive, $id]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `panitia_divisi_template` (`nama_divisi`, `tugas_koordinator`, `tugas_anggota`, `urutan`, `is_active`)
+            VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                `tugas_koordinator` = VALUES(`tugas_koordinator`),
+                `tugas_anggota` = VALUES(`tugas_anggota`),
+                `urutan` = VALUES(`urutan`),
+                `is_active` = VALUES(`is_active`),
+                `updated_at` = NOW()
+        ", [$namaDivisi, $tugasKoor, $tugasAnggota, $urutan, $isActive]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function deleteDivisiTemplate(int $id): bool
+    {
+        self::init();
+        if ($id <= 0) {
+            return false;
+        }
+        self::db()->query("DELETE FROM `panitia_divisi_template` WHERE `id` = ?", [$id]);
+        return true;
+    }
+
+    /**
+     * Resolusi uraian tugas otomatis dari Template Divisi apabila uraian_tugas kosong
+     */
+    public static function resolveTugasFromTemplate(?string $seksi, string $jabatan, string $peranDivisi = ''): ?string
+    {
+        $divName = trim((string)$seksi);
+        if ($divName === '') {
+            return null;
+        }
+        $tpl = self::db()->find("SELECT * FROM `panitia_divisi_template` WHERE LOWER(TRIM(nama_divisi)) = LOWER(TRIM(?)) LIMIT 1", [$divName]);
+        if (!$tpl) {
+            return null;
+        }
+        $pLow = strtolower(trim($peranDivisi !== '' ? $peranDivisi : $jabatan));
+        $isKoor = str_contains($pLow, 'koordinator') || str_contains($pLow, 'ketua') || str_contains($pLow, 'penanggung');
+        return $isKoor
+            ? (trim((string)($tpl['tugas_koordinator'] ?? '')) ?: null)
+            : (trim((string)($tpl['tugas_anggota'] ?? '')) ?: null);
+    }
+
+    /**
+     * Kelompokkan daftar anggota panitia berdasarkan (Divisi + Jabatan + Tugas)
+     * agar tampilan Tabel (NO | NAMA | TUGAS) dan Cetak SK rapi ketika 1 jabatan diisi > 1 pegawai!
+     */
+    public static function groupAnggotaForTable(array $anggotaList): array
+    {
+        $groups = [];
+        foreach ($anggotaList as $ag) {
+            $seksi   = trim((string)($ag['seksi'] ?? ''));
+            $jabatan = trim((string)($ag['jabatan_panitia'] ?? 'Anggota')) ?: 'Anggota';
+            $peran   = trim((string)($ag['peran_divisi'] ?? ''));
+            $tugas   = trim((string)($ag['uraian_tugas'] ?? ''));
+            if ($tugas === '' && $seksi !== '') {
+                $tugas = (string)(self::resolveTugasFromTemplate($seksi, $jabatan, $peran) ?? '');
+            }
+            $gKey = strtolower($seksi) . '||' . strtolower($jabatan) . '||' . md5($tugas);
+            if (!isset($groups[$gKey])) {
+                $groups[$gKey] = [
+                    'seksi'           => $seksi,
+                    'jabatan_panitia' => $jabatan,
+                    'peran_divisi'    => $peran,
+                    'uraian_tugas'    => $tugas,
+                    'urutan'          => (int)($ag['urutan'] ?? 10),
+                    'members'         => [],
+                    'total_insentif'  => 0.0,
+                ];
+            }
+            $g = trim((string)($ag['gelar'] ?? ''));
+            $ag['nama_tampil'] = trim((string)$ag['nama_pegawai'] . ($g !== '' && stripos((string)$ag['nama_pegawai'], $g) === false ? ', ' . $g : ''));
+            $groups[$gKey]['members'][] = $ag;
+            if ((int)($ag['is_active'] ?? 1) === 1) {
+                $groups[$gKey]['total_insentif'] += (float)($ag['insentif'] ?? 0);
+            }
+        }
+        return array_values($groups);
+    }
+
+    /**
+     * Tambah / Edit Anggota Panitia (mendukung pilih LEBIH DARI 1 PEGAWAI sekaligus dalam 1 jabatan!)
+     * beserta Divisi, Peran (Koordinator/Anggota), Uraian Tugas (auto dari template), dan Nominal Insentif.
      */
     public static function saveAnggota(array $data): int
     {
         self::init();
         $id          = (int)($data['id'] ?? 0);
         $panitiaId   = (int)($data['panitia_id'] ?? 0);
-        $pegawaiId   = (int)($data['pegawai_id'] ?? 0);
         $jabatan     = trim((string)($data['jabatan_panitia'] ?? 'Anggota')) ?: 'Anggota';
         $seksi       = trim((string)($data['seksi'] ?? '')) ?: null;
+        $peranDivisi = trim((string)($data['peran_divisi'] ?? ''));
+        if ($peranDivisi === '') {
+            $jLow = strtolower($jabatan);
+            $peranDivisi = (str_contains($jLow, 'koordinator') || str_contains($jLow, 'ketua')) ? 'koordinator' : 'anggota';
+        }
+        $uraianTugas = trim((string)($data['uraian_tugas'] ?? '')) ?: self::resolveTugasFromTemplate($seksi, $jabatan, $peranDivisi);
         $insentif    = self::parseNominal($data['insentif'] ?? 0);
         $urutan      = max(1, (int)($data['urutan'] ?? 10));
         $isActive    = isset($data['is_active']) ? ((int)$data['is_active'] === 1 ? 1 : 0) : 1;
@@ -884,33 +1116,73 @@ class PanitiaModel
         if ($panitiaId <= 0) {
             throw new InvalidArgumentException('Kepanitiaan tidak valid.');
         }
-        if ($pegawaiId <= 0) {
-            throw new InvalidArgumentException('Pegawai wajib dipilih.');
+
+        // Kumpulkan daftar pegawai_id (dukung multi-select pegawai_ids[] maupun single pegawai_id)
+        $pegawaiIds = [];
+        if (!empty($data['pegawai_ids']) && is_array($data['pegawai_ids'])) {
+            foreach ($data['pegawai_ids'] as $rawPid) {
+                $v = (int)$rawPid;
+                if ($v > 0) $pegawaiIds[] = $v;
+            }
+        }
+        if (empty($pegawaiIds) && !empty($data['pegawai_id'])) {
+            $v = (int)$data['pegawai_id'];
+            if ($v > 0) $pegawaiIds[] = $v;
+        }
+        $pegawaiIds = array_values(array_unique($pegawaiIds));
+
+        if (empty($pegawaiIds)) {
+            throw new InvalidArgumentException('Minimal 1 Pegawai wajib dipilih dari daftar pegawai.');
         }
 
         if ($id > 0) {
+            $firstPid = $pegawaiIds[0];
             self::db()->query("
                 UPDATE `panitia_anggota`
-                SET `pegawai_id` = ?, `jabatan_panitia` = ?, `seksi` = ?, `insentif` = ?,
-                    `urutan` = ?, `is_active` = ?, `catatan` = ?, `updated_at` = NOW()
+                SET `pegawai_id` = ?, `jabatan_panitia` = ?, `seksi` = ?, `peran_divisi` = ?, `uraian_tugas` = ?,
+                    `insentif` = ?, `urutan` = ?, `is_active` = ?, `catatan` = ?, `updated_at` = NOW()
                 WHERE `id` = ? AND `panitia_id` = ?
-            ", [$pegawaiId, $jabatan, $seksi, $insentif, $urutan, $isActive, $catatan, $id, $panitiaId]);
-            return $id;
+            ", [$firstPid, $jabatan, $seksi, $peranDivisi, $uraianTugas, $insentif, $urutan, $isActive, $catatan, $id, $panitiaId]);
+
+            // Jika saat edit user juga menambahkan pegawai tambahan untuk jabatan yang sama
+            if (count($pegawaiIds) > 1) {
+                for ($k = 1; $k < count($pegawaiIds); $k++) {
+                    self::db()->query("
+                        INSERT INTO `panitia_anggota` (
+                            `panitia_id`, `pegawai_id`, `jabatan_panitia`, `seksi`, `peran_divisi`, `uraian_tugas`, `insentif`, `urutan`, `is_active`, `catatan`
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON DUPLICATE KEY UPDATE
+                            `peran_divisi` = VALUES(`peran_divisi`),
+                            `uraian_tugas` = VALUES(`uraian_tugas`),
+                            `insentif` = VALUES(`insentif`),
+                            `urutan` = VALUES(`urutan`),
+                            `is_active` = VALUES(`is_active`),
+                            `catatan` = VALUES(`catatan`),
+                            `updated_at` = NOW()
+                    ", [$panitiaId, $pegawaiIds[$k], $jabatan, $seksi, $peranDivisi, $uraianTugas, $insentif, $urutan, $isActive, $catatan]);
+                }
+            }
+            return count($pegawaiIds);
         }
 
-        self::db()->query("
-            INSERT INTO `panitia_anggota` (
-                `panitia_id`, `pegawai_id`, `jabatan_panitia`, `seksi`, `insentif`, `urutan`, `is_active`, `catatan`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-                `seksi` = VALUES(`seksi`),
-                `insentif` = VALUES(`insentif`),
-                `urutan` = VALUES(`urutan`),
-                `is_active` = VALUES(`is_active`),
-                `catatan` = VALUES(`catatan`),
-                `updated_at` = NOW()
-        ", [$panitiaId, $pegawaiId, $jabatan, $seksi, $insentif, $urutan, $isActive, $catatan]);
-        return (int)self::db()->lastInsertId();
+        $savedCount = 0;
+        foreach ($pegawaiIds as $pid) {
+            self::db()->query("
+                INSERT INTO `panitia_anggota` (
+                    `panitia_id`, `pegawai_id`, `jabatan_panitia`, `seksi`, `peran_divisi`, `uraian_tugas`, `insentif`, `urutan`, `is_active`, `catatan`
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    `peran_divisi` = VALUES(`peran_divisi`),
+                    `uraian_tugas` = VALUES(`uraian_tugas`),
+                    `insentif` = VALUES(`insentif`),
+                    `urutan` = VALUES(`urutan`),
+                    `is_active` = VALUES(`is_active`),
+                    `catatan` = VALUES(`catatan`),
+                    `updated_at` = NOW()
+            ", [$panitiaId, $pid, $jabatan, $seksi, $peranDivisi, $uraianTugas, $insentif, $urutan, $isActive, $catatan]);
+            $savedCount++;
+        }
+        return $savedCount;
     }
 
     public static function deleteAnggota(int $id): bool

@@ -31,7 +31,7 @@ class PanitiaController
         }
 
         $tab = trim((string)($_GET['tab'] ?? 'dashboard'));
-        if (!in_array($tab, ['dashboard', 'daftar', 'sk', 'sinkron'], true)) {
+        if (!in_array($tab, ['dashboard', 'daftar', 'template', 'sk', 'sinkron'], true)) {
             $tab = 'dashboard';
         }
 
@@ -59,7 +59,10 @@ class PanitiaController
             $selectedPanitiaId = (int)$panitiaList[0]['id'];
         }
         $selectedPanitia = $selectedPanitiaId > 0 ? PanitiaModel::getPanitiaById($selectedPanitiaId) : null;
-        $pegawaiOptions = ($tab === 'daftar' || $selectedPanitia) ? PanitiaModel::getActivePegawaiOptions() : [];
+        $selectedGroupedAnggota = $selectedPanitia ? PanitiaModel::groupAnggotaForTable($selectedPanitia['anggota'] ?? []) : [];
+        $divisiTemplates = PanitiaModel::getDivisiTemplates(false);
+        $activeDivisiTemplates = array_values(array_filter($divisiTemplates, static fn($t) => (int)($t['is_active'] ?? 1) === 1));
+        $pegawaiOptions = PanitiaModel::getActivePegawaiOptions();
         if ($isUnitRestricted && !empty($pegawaiOptions)) {
             $allowedLow = array_map(static fn($u) => strtolower(trim((string)$u)), $unitScope['units']);
             usort($pegawaiOptions, static function ($a, $b) use ($allowedLow) {
@@ -103,10 +106,11 @@ class PanitiaController
             ['label' => 'Administrasi', 'url' => url('dashboard')],
             ['label' => 'Kelola Panitia', 'url' => url('kelola-panitia')],
             ['label' => match ($tab) {
-                'daftar'  => 'Daftar & Anggota Panitia',
-                'sk'      => 'SK Panitia',
-                'sinkron' => 'Sinkronisasi Penggajian',
-                default   => 'Dashboard Panitia',
+                'daftar'   => 'Daftar & Anggota Panitia',
+                'template' => 'Template Tugas Divisi',
+                'sk'       => 'SK Panitia',
+                'sinkron'  => 'Sinkronisasi Penggajian',
+                default    => 'Dashboard Panitia',
             }],
         ];
         $customSidebar = MODULES_PATH . '/kelola-panitia/views/sidebar.php';
@@ -138,9 +142,40 @@ class PanitiaController
                 }
             }
             $id = PanitiaModel::savePanitia($_POST, Auth::id());
+
+            // Simpan susunan divisi & multi-pegawai awal apabila diisi langsung saat membuat panitia
+            $addedInitCount = 0;
+            if (!empty($_POST['init_rows']) && is_array($_POST['init_rows'])) {
+                $ord = 1;
+                foreach ($_POST['init_rows'] as $row) {
+                    if (!is_array($row)) continue;
+                    $pids = [];
+                    if (!empty($row['pegawai_ids']) && is_array($row['pegawai_ids'])) {
+                        foreach ($row['pegawai_ids'] as $rp) {
+                            $pv = (int)$rp;
+                            if ($pv > 0) $pids[] = $pv;
+                        }
+                    }
+                    if (empty($pids)) continue;
+                    $addedInitCount += PanitiaModel::saveAnggota([
+                        'panitia_id'      => $id,
+                        'pegawai_ids'     => $pids,
+                        'seksi'           => trim((string)($row['seksi'] ?? '')),
+                        'jabatan_panitia' => trim((string)($row['jabatan_panitia'] ?? 'Anggota')) ?: 'Anggota',
+                        'peran_divisi'    => trim((string)($row['peran_divisi'] ?? '')),
+                        'uraian_tugas'    => trim((string)($row['uraian_tugas'] ?? '')),
+                        'insentif'        => $row['insentif'] ?? 0,
+                        'urutan'          => $ord++,
+                        'is_active'       => 1,
+                    ]);
+                }
+            }
+
             $msg = $isEdit
                 ? 'Data Kepanitiaan & SK Panitia berhasil diperbarui.'
-                : 'Kepanitiaan baru berhasil dibuat. Silakan tambahkan susunan anggota dan insentifnya.';
+                : ($addedInitCount > 0
+                    ? "Kepanitiaan baru berhasil dibuat beserta {$addedInitCount} personil susunan panitia."
+                    : 'Kepanitiaan baru berhasil dibuat. Silakan tambahkan susunan anggota dan tugasnya.');
             Response::redirect(url('kelola-panitia?tab=' . urlencode($returnTab) . '&panitia_id=' . $id), $msg, 'success');
         } catch (Throwable $e) {
             Response::redirect(url('kelola-panitia?tab=' . urlencode($returnTab)), 'Gagal menyimpan panitia: ' . $e->getMessage(), 'error');
@@ -220,11 +255,49 @@ class PanitiaController
         $redirect = url('kelola-panitia?tab=daftar&panitia_id=' . $panitiaId);
         try {
             $isEdit = !empty($_POST['id']);
-            PanitiaModel::saveAnggota($_POST);
-            Response::redirect($redirect, $isEdit ? 'Data anggota & insentif panitia berhasil diperbarui.' : 'Anggota panitia berhasil ditambahkan.', 'success');
+            $savedCount = PanitiaModel::saveAnggota($_POST);
+            $msg = $isEdit
+                ? 'Data anggota, tugas & insentif panitia berhasil diperbarui.'
+                : ($savedCount > 1
+                    ? "{$savedCount} pegawai berhasil ditambahkan sekaligus ke jabatan panitia."
+                    : 'Anggota panitia berhasil ditambahkan.');
+            Response::redirect($redirect, $msg, 'success');
         } catch (Throwable $e) {
             Response::redirect($redirect, 'Gagal menyimpan anggota panitia: ' . $e->getMessage(), 'error');
         }
+    }
+
+    public static function storeTemplate(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_create'] && !$access['can_update']) {
+            Response::forbidden('Anda tidak memiliki izin mengelola template tugas divisi panitia.');
+            return;
+        }
+        CSRF::validate();
+        $redirect = url('kelola-panitia?tab=template');
+        try {
+            $isEdit = !empty($_POST['id']);
+            PanitiaModel::saveDivisiTemplate($_POST);
+            Response::redirect($redirect, $isEdit ? 'Template tugas divisi berhasil diperbarui.' : 'Template tugas divisi baru berhasil disimpan.', 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan template divisi: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    public static function deleteTemplate(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_delete'] && !$access['can_update']) {
+            Response::forbidden('Anda tidak memiliki izin menghapus template tugas divisi.');
+            return;
+        }
+        CSRF::validate();
+        $id = (int)($_POST['id'] ?? 0);
+        PanitiaModel::deleteDivisiTemplate($id);
+        Response::redirect(url('kelola-panitia?tab=template'), 'Template divisi berhasil dihapus.', 'success');
     }
 
     public static function deleteAnggota(): void
@@ -347,19 +420,24 @@ class PanitiaController
             return;
         }
 
-        $headers = ['No', 'Nama Pegawai', 'NIY', 'Unit Penugasan', 'Jabatan Panitia', 'Seksi / Bidang', 'Insentif (Rp)', 'Status', 'Nomor SK', 'Masa Berlaku'];
+        $headers = ['No', 'Nama Pegawai', 'NIY', 'Unit Penugasan', 'Divisi / Seksi', 'Jabatan Panitia', 'Uraian Tugas', 'Insentif (Rp)', 'Status', 'Nomor SK', 'Masa Berlaku'];
         $rows = [];
         $masaBerlaku = PanitiaModel::formatTanggalIndo($panitia['tanggal_mulai']) . ' s.d. ' . PanitiaModel::formatTanggalIndo($panitia['tanggal_selesai']);
         foreach (($panitia['anggota'] ?? []) as $idx => $a) {
             $g = trim((string)($a['gelar'] ?? ''));
             $namaFull = trim((string)$a['nama_pegawai'] . ($g !== '' && stripos((string)$a['nama_pegawai'], $g) === false ? ', ' . $g : ''));
+            $tugas = trim((string)($a['uraian_tugas'] ?? ''));
+            if ($tugas === '' && !empty($a['seksi'])) {
+                $tugas = (string)(PanitiaModel::resolveTugasFromTemplate($a['seksi'], (string)$a['jabatan_panitia'], (string)($a['peran_divisi'] ?? '')) ?? '');
+            }
             $rows[] = [
                 $idx + 1,
                 $namaFull,
                 $a['niy'] ?: '-',
                 $a['unit_pegawai'] ?: '-',
-                $a['jabatan_panitia'] ?: 'Anggota',
                 $a['seksi'] ?: '-',
+                $a['jabatan_panitia'] ?: 'Anggota',
+                $tugas ?: '-',
                 (float)$a['insentif'],
                 (int)$a['is_active'] === 1 ? 'Aktif' : 'Nonaktif',
                 $panitia['nomor_sk'] ?: '-',

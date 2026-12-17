@@ -881,6 +881,8 @@ $router->post('/kelola-panitia/status', [PanitiaController::class, 'toggleStatus
 $router->post('/kelola-panitia/delete', [PanitiaController::class, 'deletePanitia'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-panitia/anggota/store', [PanitiaController::class, 'storeAnggota'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-panitia/anggota/delete', [PanitiaController::class, 'deleteAnggota'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/template/store', [PanitiaController::class, 'storeTemplate'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-panitia/template/delete', [PanitiaController::class, 'deleteTemplate'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-panitia/sync-penggajian', [PanitiaController::class, 'syncPenggajian'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/cetak-sk/{id}', [PanitiaController::class, 'cetakSk'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-panitia/export/{id}', [PanitiaController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);

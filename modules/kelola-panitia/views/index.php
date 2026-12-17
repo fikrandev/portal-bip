@@ -18,7 +18,25 @@ $effBadge = static function (string $code, string $label): string {
     };
 };
 
-$jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Koordinator Sie', 'Anggota'];
+$jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua', 'Sekretaris', 'Bendahara', 'Koordinator', 'Anggota'];
+$divisiTemplates = $divisiTemplates ?? [];
+$activeDivisiTemplates = $activeDivisiTemplates ?? [];
+$selectedGroupedAnggota = $selectedGroupedAnggota ?? [];
+$pegawaiOptionsJson = array_map(static fn($p) => [
+    'id'   => (int)$p['id'],
+    'nama' => (string)$p['nama_tampil'],
+    'unit' => (string)($p['unit_efektif'] ?? 'Yayasan'),
+    'jab'  => (string)($p['jabatan_efektif'] ?? 'Pegawai'),
+    'niy'  => (string)($p['niy'] ?? ''),
+], $pegawaiOptions ?? []);
+$divisiTemplatesJson = array_map(static fn($t) => [
+    'id'                => (int)$t['id'],
+    'nama_divisi'       => (string)$t['nama_divisi'],
+    'tugas_koordinator' => (string)($t['tugas_koordinator'] ?? ''),
+    'tugas_anggota'     => (string)($t['tugas_anggota'] ?? ''),
+    'urutan'            => (int)($t['urutan'] ?? 10),
+    'is_active'         => (int)($t['is_active'] ?? 1),
+], $divisiTemplates);
 ?>
 
 <div class="space-y-5">
@@ -42,6 +60,10 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                     + Buat Kepanitiaan / SK Baru
                 </button>
             <?php endif; ?>
+            <a href="<?= url('kelola-panitia?tab=template') ?>"
+               class="px-3.5 py-2.5 rounded-xl <?= $tab === 'template' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' ?> text-xs font-bold">
+                🧩 Template Tugas Divisi
+            </a>
             <a href="<?= url('kelola-panitia?tab=sinkron') ?>"
                class="px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold">
                 💰 Cek Sinkron Penggajian
@@ -255,72 +277,125 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                             </div>
                         </div>
 
-                        <!-- Susunan Anggota & Insentif -->
+                        <!-- Susunan Anggota, Tugas (NO | NAMA | TUGAS) & Insentif -->
                         <div class="space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
-                                    <h3 class="text-sm font-extrabold text-slate-900">👥 Susunan Anggota &amp; Insentif Panitia</h3>
-                                    <p class="text-[11px] text-slate-500">Total <?= (int)$selectedPanitia['total_anggota'] ?> personil &bull; Total Insentif: <strong class="text-amber-700 font-mono">Rp <?= number_format((float)$selectedPanitia['total_insentif'], 0, ',', '.') ?></strong></p>
+                                    <h3 class="text-sm font-extrabold text-slate-900">👥 Susunan Panitia, Uraian Tugas &amp; Insentif</h3>
+                                    <p class="text-[11px] text-slate-500">
+                                        Total <strong><?= (int)$selectedPanitia['total_anggota'] ?> personil</strong> dalam <?= count($selectedGroupedAnggota) ?> jabatan/divisi
+                                        &bull; Total Insentif: <strong class="text-amber-700 font-mono">Rp <?= number_format((float)$selectedPanitia['total_insentif'], 0, ',', '.') ?></strong>
+                                    </p>
                                 </div>
-                                <?php if ($canCreate || $canUpdate): ?>
-                                    <button type="button" onclick="openAnggotaModal(null)"
-                                            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer">
-                                        + Tambah Anggota &amp; Insentif
-                                    </button>
-                                <?php endif; ?>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <a href="<?= url('kelola-panitia?tab=template') ?>" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold">
+                                        🧩 Atur Template Divisi
+                                    </a>
+                                    <?php if ($canCreate || $canUpdate): ?>
+                                        <button type="button" onclick="openAnggotaModal(null)"
+                                                class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer">
+                                            + Tambah Anggota / Divisi (Multi-Pegawai)
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
                             </div>
 
                             <div class="overflow-x-auto border border-slate-200 rounded-2xl">
                                 <table class="w-full text-left border-collapse text-xs">
                                     <thead>
-                                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase">
+                                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
                                             <th class="py-2.5 px-3 w-10 text-center">No</th>
-                                            <th class="py-2.5 px-3">Nama Pegawai &amp; Unit</th>
-                                            <th class="py-2.5 px-3">Jabatan Panitia / Seksi</th>
-                                            <th class="py-2.5 px-3 text-right">Insentif (Rp)</th>
-                                            <th class="py-2.5 px-3 text-center">Status</th>
-                                            <th class="py-2.5 px-3 text-right">Aksi</th>
+                                            <th class="py-2.5 px-3 min-w-[240px]">Nama (Jabatan &amp; Divisi)</th>
+                                            <th class="py-2.5 px-3 min-w-[260px]">Tugas</th>
+                                            <th class="py-2.5 px-3 text-right whitespace-nowrap">Insentif (Rp)</th>
                                         </tr>
                                     </thead>
-                                    <tbody class="divide-y divide-slate-100">
-                                        <?php if (empty($selectedPanitia['anggota'])): ?>
-                                            <tr><td colspan="6" class="py-8 text-center text-slate-400">Belum ada anggota panitia. Klik <strong>+ Tambah Anggota &amp; Insentif</strong> untuk mengisi susunan panitia.</td></tr>
-                                        <?php else: foreach ($selectedPanitia['anggota'] as $idx => $ag):
-                                            $g = trim((string)($ag['gelar'] ?? ''));
-                                            $namaPeg = trim((string)$ag['nama_pegawai'] . ($g !== '' && stripos((string)$ag['nama_pegawai'], $g) === false ? ', ' . $g : ''));
-                                            $agPayload = htmlspecialchars(json_encode($ag, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                    <tbody class="divide-y divide-slate-200">
+                                        <?php if (empty($selectedGroupedAnggota)): ?>
+                                            <tr><td colspan="4" class="py-8 text-center text-slate-400">Belum ada anggota panitia. Klik <strong>+ Tambah Anggota / Divisi</strong> untuk memilih pegawai (bisa lebih dari 1 orang dalam 1 jabatan) beserta template tugasnya.</td></tr>
+                                        <?php else: foreach ($selectedGroupedAnggota as $gIdx => $grp):
+                                            $grpPreset = htmlspecialchars(json_encode([
+                                                'seksi'           => $grp['seksi'],
+                                                'jabatan_panitia' => $grp['jabatan_panitia'],
+                                                'peran_divisi'    => $grp['peran_divisi'],
+                                                'uraian_tugas'    => $grp['uraian_tugas'],
+                                                'urutan'          => $grp['urutan'],
+                                                'insentif'        => !empty($grp['members'][0]['insentif']) ? (float)$grp['members'][0]['insentif'] : 0,
+                                            ], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                            $tugasLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)$grp['uraian_tugas'])), static fn($v) => $v !== ''));
                                         ?>
-                                            <tr class="hover:bg-slate-50/70">
-                                                <td class="py-2.5 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
-                                                <td class="py-2.5 px-3">
-                                                    <div class="font-extrabold text-slate-900"><?= e($namaPeg) ?></div>
-                                                    <div class="text-[10.5px] text-slate-500"><?= e($ag['unit_pegawai']) ?> &bull; <?= e($ag['jabatan_pegawai']) ?><?= !empty($ag['niy']) ? ' • ' . e($ag['niy']) : '' ?></div>
+                                            <tr class="hover:bg-slate-50/60 align-top">
+                                                <td class="py-3 px-3 text-center font-extrabold text-slate-500"><?= $gIdx + 1 ?></td>
+                                                <td class="py-3 px-3 space-y-2">
+                                                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                                        <div class="flex flex-wrap items-center gap-1.5">
+                                                            <?php if (!empty($grp['seksi'])): ?>
+                                                                <span class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 font-extrabold text-[11px]"><?= e($grp['seksi']) ?></span>
+                                                            <?php endif; ?>
+                                                            <span class="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 font-extrabold text-[11px]"><?= e($grp['jabatan_panitia']) ?></span>
+                                                            <span class="text-[10px] font-bold text-slate-400">(<?= count($grp['members']) ?> org)</span>
+                                                        </div>
+                                                        <?php if ($canCreate || $canUpdate): ?>
+                                                            <button type="button" onclick="openAnggotaModalForGroup(<?= $grpPreset ?>)"
+                                                                    class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                                                    title="Tambah pegawai lain pada jabatan/divisi ini">
+                                                                + Personil
+                                                            </button>
+                                                        <?php endif; ?>
+                                                    </div>
+
+                                                    <div class="space-y-1.5">
+                                                        <?php foreach ($grp['members'] as $mIdx => $ag):
+                                                            $agPayload = htmlspecialchars(json_encode($ag, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                                        ?>
+                                                            <div class="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                                                                <div class="min-w-0">
+                                                                    <div class="font-extrabold text-slate-900 leading-snug">
+                                                                        <?= count($grp['members']) > 1 ? (($mIdx + 1) . '. ') : '' ?><?= e($ag['nama_tampil']) ?>
+                                                                        <?php if ((int)$ag['is_active'] !== 1): ?>
+                                                                            <span class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">Nonaktif</span>
+                                                                        <?php endif; ?>
+                                                                    </div>
+                                                                    <div class="text-[10px] text-slate-500"><?= e($ag['unit_pegawai']) ?> &bull; <?= e($ag['jabatan_pegawai']) ?></div>
+                                                                </div>
+                                                                <div class="flex items-center gap-1 shrink-0">
+                                                                    <?php if ($canUpdate || $canCreate): ?>
+                                                                        <button type="button" onclick="openAnggotaModal(<?= $agPayload ?>)" class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-bold cursor-pointer">Edit</button>
+                                                                    <?php endif; ?>
+                                                                    <?php if ($canDelete || $canUpdate): ?>
+                                                                        <form method="POST" action="<?= url('kelola-panitia/anggota/delete') ?>" onsubmit="return confirm('Hapus <?= e(addslashes($ag['nama_tampil'])) ?> dari susunan panitia?')" class="inline">
+                                                                            <?= CSRF::field() ?>
+                                                                            <input type="hidden" name="id" value="<?= (int)$ag['id'] ?>">
+                                                                            <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
+                                                                            <button type="submit" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold cursor-pointer">✕</button>
+                                                                        </form>
+                                                                    <?php endif; ?>
+                                                                </div>
+                                                            </div>
+                                                        <?php endforeach; ?>
+                                                    </div>
                                                 </td>
-                                                <td class="py-2.5 px-3">
-                                                    <span class="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-800 border border-violet-200 font-bold"><?= e($ag['jabatan_panitia']) ?></span>
-                                                    <?php if (!empty($ag['seksi'])): ?>
-                                                        <div class="text-[10.5px] text-slate-500 mt-0.5">Sie: <?= e($ag['seksi']) ?></div>
+                                                <td class="py-3 px-3 text-slate-700 leading-relaxed">
+                                                    <?php if (empty($tugasLines)): ?>
+                                                        <span class="text-slate-400 italic">Belum ada uraian tugas. Pilih Divisi dari template untuk mengisi otomatis.</span>
+                                                    <?php else: ?>
+                                                        <div class="space-y-1">
+                                                            <?php foreach ($tugasLines as $tl): ?>
+                                                                <div><?= e($tl) ?></div>
+                                                            <?php endforeach; ?>
+                                                        </div>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td class="py-2.5 px-3 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap">
-                                                    Rp <?= number_format((float)$ag['insentif'], 0, ',', '.') ?>
-                                                </td>
-                                                <td class="py-2.5 px-3 text-center">
-                                                    <?= (int)$ag['is_active'] === 1
-                                                        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Aktif</span>'
-                                                        : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">Nonaktif</span>' ?>
-                                                </td>
-                                                <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
-                                                    <?php if ($canUpdate || $canCreate): ?>
-                                                        <button type="button" onclick="openAnggotaModal(<?= $agPayload ?>)" class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer">Edit</button>
-                                                    <?php endif; ?>
-                                                    <?php if ($canDelete || $canUpdate): ?>
-                                                        <form method="POST" action="<?= url('kelola-panitia/anggota/delete') ?>" onsubmit="return confirm('Hapus anggota ini dari susunan panitia?')" class="inline">
-                                                            <?= CSRF::field() ?>
-                                                            <input type="hidden" name="id" value="<?= (int)$ag['id'] ?>">
-                                                            <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
-                                                            <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold cursor-pointer">Hapus</button>
-                                                        </form>
+                                                <td class="py-3 px-3 text-right whitespace-nowrap">
+                                                    <?php foreach ($grp['members'] as $ag): ?>
+                                                        <div class="font-mono font-bold text-slate-800 text-[11px]">
+                                                            Rp <?= number_format((float)$ag['insentif'], 0, ',', '.') ?>
+                                                        </div>
+                                                    <?php endforeach; ?>
+                                                    <?php if (count($grp['members']) > 1): ?>
+                                                        <div class="mt-1 pt-1 border-t border-slate-200 font-mono font-extrabold text-amber-800 text-[11px]">
+                                                            Sub: Rp <?= number_format((float)$grp['total_insentif'], 0, ',', '.') ?>
+                                                        </div>
                                                     <?php endif; ?>
                                                 </td>
                                             </tr>
@@ -331,7 +406,6 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                                             <tr class="bg-amber-50/70 border-t-2 border-amber-200 font-extrabold text-slate-900">
                                                 <td colspan="3" class="py-2.5 px-3 text-right">Total Insentif Panitia Aktif:</td>
                                                 <td class="py-2.5 px-3 text-right font-mono text-amber-800">Rp <?= number_format((float)$selectedPanitia['total_insentif'], 0, ',', '.') ?></td>
-                                                <td colspan="2"></td>
                                             </tr>
                                         </tfoot>
                                     <?php endif; ?>
@@ -340,6 +414,85 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                         </div>
                     </div>
                 <?php endif; ?>
+            </div>
+        </div>
+
+    <?php elseif ($tab === 'template'): ?>
+        <!-- ==================== TAB TEMPLATE TUGAS MASING-MASING DIVISI ==================== -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-extrabold text-slate-900">🧩 Master Template Tugas Masing-Masing Divisi</h2>
+                    <p class="text-xs text-slate-500">
+                        Atur uraian tugas baku untuk <strong>Koordinator</strong> dan <strong>Anggota</strong> setiap divisi (misal: Divisi Keamanan, Acara, Konsumsi, Perlengkapan, dll). Saat membuat panitia atau menambah anggota, tugas akan otomatis terisi ke tabel <strong>No, Nama, Tugas</strong>.
+                    </p>
+                </div>
+                <?php if ($canCreate || $canUpdate): ?>
+                    <button type="button" onclick="openTemplateModal(null)"
+                            class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm cursor-pointer">
+                        + Tambah Template Divisi
+                    </button>
+                <?php endif; ?>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <?php if (empty($divisiTemplates)): ?>
+                    <div class="lg:col-span-2 py-12 text-center rounded-2xl border border-dashed border-slate-200 text-slate-400 text-xs">
+                        Belum ada template tugas divisi.
+                    </div>
+                <?php else: foreach ($divisiTemplates as $tpl):
+                    $tplJson = htmlspecialchars(json_encode($tpl, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                    $koorLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)($tpl['tugas_koordinator'] ?? '')))));
+                    $angLines  = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string)($tpl['tugas_anggota'] ?? '')))));
+                ?>
+                    <div class="rounded-2xl border border-slate-200 p-4 space-y-3 bg-slate-50/40 hover:border-indigo-200 transition-all">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-800 text-[10px] font-black">#<?= (int)$tpl['urutan'] ?></span>
+                                    <h3 class="text-sm font-extrabold text-slate-900"><?= e($tpl['nama_divisi']) ?></h3>
+                                    <?= (int)$tpl['is_active'] === 1
+                                        ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Aktif</span>'
+                                        : '<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-500 text-[10px] font-bold">Nonaktif</span>' ?>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <?php if ($canUpdate || $canCreate): ?>
+                                    <button type="button" onclick="openTemplateModal(<?= $tplJson ?>)"
+                                            class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer">
+                                        ✏️ Edit
+                                    </button>
+                                <?php endif; ?>
+                                <?php if ($canDelete || $canUpdate): ?>
+                                    <form method="POST" action="<?= url('kelola-panitia/template/delete') ?>" onsubmit="return confirm('Hapus template divisi <?= e(addslashes($tpl['nama_divisi'])) ?>?')" class="inline">
+                                        <?= CSRF::field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$tpl['id'] ?>">
+                                        <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[11px] font-bold cursor-pointer">🗑️</button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11.5px]">
+                            <div class="p-3 rounded-xl bg-white border border-violet-200/80 space-y-1">
+                                <div class="text-[10.5px] font-extrabold text-violet-800 uppercase tracking-wide">👔 Tugas Koordinator</div>
+                                <?php if (empty($koorLines)): ?>
+                                    <div class="text-slate-400 italic">Belum diisi</div>
+                                <?php else: foreach ($koorLines as $kl): ?>
+                                    <div class="text-slate-700 leading-snug"><?= e($kl) ?></div>
+                                <?php endforeach; endif; ?>
+                            </div>
+                            <div class="p-3 rounded-xl bg-white border border-emerald-200/80 space-y-1">
+                                <div class="text-[10.5px] font-extrabold text-emerald-800 uppercase tracking-wide">👥 Tugas Anggota</div>
+                                <?php if (empty($angLines)): ?>
+                                    <div class="text-slate-400 italic">Belum diisi</div>
+                                <?php else: foreach ($angLines as $al): ?>
+                                    <div class="text-slate-700 leading-snug"><?= e($al) ?></div>
+                                <?php endforeach; endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; endif; ?>
             </div>
         </div>
 
@@ -647,6 +800,21 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
                 </div>
             </details>
 
+            <!-- Susunan Divisi & Multi-Pegawai Awal (Hanya saat Buat Panitia Baru) -->
+            <div id="mp_init_anggota_section" class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="text-[11.5px] font-extrabold text-indigo-950">👥 Susunan Divisi &amp; Personil Panitia (Opsional — Langsung Pilih Multi-Pegawai)</div>
+                        <div class="text-[10.5px] text-indigo-700">Pilih Divisi &amp; Peran (Koordinator / Anggota) → tugas otomatis terisi dari template → cari &amp; pilih 1 atau lebih pegawai dari dropdown data pegawai.</div>
+                    </div>
+                    <button type="button" onclick="addPanitiaInitRow()"
+                            class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold cursor-pointer shrink-0">
+                        + Tambah Divisi / Jabatan
+                    </button>
+                </div>
+                <div id="mp_init_rows" class="space-y-2.5"></div>
+            </div>
+
             <div>
                 <label class="block font-bold text-slate-700 mb-1">Keterangan Tambahan (Opsional)</label>
                 <input type="text" name="keterangan" id="mp_ket" placeholder="Catatan internal kepanitiaan..." class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
@@ -661,63 +829,111 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
 </div>
 <?php endif; ?>
 
-<!-- ==================== MODAL 2: TAMBAH / EDIT ANGGOTA & INSENTIF PANITIA ==================== -->
+<!-- ==================== MODAL 2: TAMBAH / EDIT ANGGOTA (MULTI-PEGAWAI DROPDOWN SEARCH + TEMPLATE TUGAS) ==================== -->
 <?php if ($selectedPanitia && ($canCreate || $canUpdate)): ?>
 <div id="modalAnggotaPanitia" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
-    <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden">
-        <div class="px-6 py-4 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between">
+    <div class="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="px-6 py-4 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between shrink-0">
             <div>
-                <h3 id="ma_title" class="text-sm font-extrabold text-slate-900">👤 Tambah Anggota &amp; Insentif Panitia</h3>
-                <p class="text-[11px] text-slate-500">Panitia: <strong><?= e($selectedPanitia['nama_panitia']) ?></strong></p>
+                <h3 id="ma_title" class="text-sm font-extrabold text-slate-900">👥 Tambah Anggota &amp; Tugas Panitia</h3>
+                <p class="text-[11px] text-slate-500">Panitia: <strong><?= e($selectedPanitia['nama_panitia']) ?></strong> &bull; Bisa pilih <strong>lebih dari 1 pegawai</strong> dalam 1 jabatan.</p>
             </div>
             <button type="button" onclick="document.getElementById('modalAnggotaPanitia').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
         </div>
 
-        <form method="POST" action="<?= url('kelola-panitia/anggota/store') ?>" class="p-6 space-y-3.5 text-xs">
+        <form method="POST" action="<?= url('kelola-panitia/anggota/store') ?>" id="formAnggotaPanitia" onsubmit="return validateAnggotaForm()" class="p-6 space-y-4 text-xs overflow-y-auto">
             <?= CSRF::field() ?>
             <input type="hidden" name="id" id="ma_id" value="">
             <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
 
-            <div>
-                <label class="block font-bold text-slate-700 mb-1">Pilih Pegawai <span class="text-rose-500">*</span></label>
-                <input type="text" id="ma_peg_search" oninput="filterAnggotaPegawaiSelect()" placeholder="Ketik cepat nama pegawai..."
-                       class="w-full px-3 py-1.5 mb-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
-                <select name="pegawai_id" id="ma_pegawai_id" required class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
-                    <option value="">-- Pilih Pegawai Aktif --</option>
-                    <?php foreach ($pegawaiOptions as $po): ?>
-                        <option value="<?= (int)$po['id'] ?>"><?= e($po['nama_tampil']) ?> (<?= e($po['unit_efektif']) ?> — <?= e($po['jabatan_efektif']) ?>)</option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-
+            <!-- Divisi (Template) & Peran / Jabatan -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block font-bold text-slate-700 mb-1">Jabatan dalam Panitia <span class="text-rose-500">*</span></label>
-                    <input type="text" name="jabatan_panitia" id="ma_jabatan" required placeholder="Contoh: Ketua Panitia"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                    <label class="block font-bold text-slate-700 mb-1">Divisi / Seksi (Dari Template Tugas)</label>
+                    <select name="seksi" id="ma_seksi_select" onchange="onMaDivisiOrPeranChange()" class="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 font-bold text-slate-900">
+                        <option value="">— Pilih Divisi (Opsional) —</option>
+                        <?php foreach ($activeDivisiTemplates as $dt): ?>
+                            <option value="<?= e($dt['nama_divisi']) ?>"><?= e($dt['nama_divisi']) ?></option>
+                        <?php endforeach; ?>
+                        <option value="__custom__">+ Tulis Nama Divisi Lain...</option>
+                    </select>
+                    <input type="text" id="ma_seksi_custom" oninput="syncCustomSeksi()" placeholder="Ketik nama divisi lain..."
+                           class="hidden w-full mt-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Peran / Jabatan dalam Panitia <span class="text-rose-500">*</span></label>
+                    <div class="flex gap-1.5 mb-1.5">
+                        <button type="button" onclick="setMaPeran('koordinator','Koordinator')" id="btnPeranKoor"
+                                class="flex-1 py-1.5 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 font-extrabold cursor-pointer">
+                            👔 Koordinator
+                        </button>
+                        <button type="button" onclick="setMaPeran('anggota','Anggota')" id="btnPeranAng"
+                                class="flex-1 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-extrabold cursor-pointer">
+                            👥 Anggota
+                        </button>
+                    </div>
+                    <input type="hidden" name="peran_divisi" id="ma_peran" value="anggota">
+                    <input type="text" name="jabatan_panitia" id="ma_jabatan" required placeholder="Contoh: Koordinator / Anggota / Ketua Panitia"
+                           oninput="onMaJabatanInput()"
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-bold">
                     <div class="flex flex-wrap gap-1 mt-1.5">
                         <?php foreach ($jabatanPresets as $jp): ?>
-                            <button type="button" onclick="document.getElementById('ma_jabatan').value='<?= e($jp) ?>'" class="px-2 py-0.5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-700 text-[10px] font-bold cursor-pointer"><?= e($jp) ?></button>
+                            <button type="button" onclick="applyJabatanPreset('<?= e($jp) ?>')" class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-violet-100 text-slate-700 hover:text-violet-800 text-[10px] font-bold cursor-pointer"><?= e($jp) ?></button>
                         <?php endforeach; ?>
                     </div>
                 </div>
-                <div>
-                    <label class="block font-bold text-slate-700 mb-1">Seksi / Bidang (Opsional)</label>
-                    <input type="text" name="seksi" id="ma_seksi" placeholder="Contoh: Sie Acara / Konsumsi"
-                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50">
+            </div>
+
+            <!-- Multi-Select Dropdown Search Pegawai (BUKAN INPUT MANUAL!) -->
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="font-extrabold text-slate-800">
+                        👤 Pilih Pegawai (Dropdown Search — Bisa Pilih &gt;1 Pegawai) <span class="text-rose-500">*</span>
+                    </label>
+                    <span id="ma_selected_count" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">0 dipilih</span>
                 </div>
+
+                <!-- Chip Pegawai Terpilih -->
+                <div id="ma_selected_chips" class="flex flex-wrap gap-1.5 min-h-[30px] p-2 rounded-xl bg-white border border-slate-200">
+                    <span class="text-[11px] text-slate-400 italic">Belum ada pegawai dipilih. Cari &amp; klik nama pegawai di bawah...</span>
+                </div>
+
+                <!-- Searchable Dropdown Pegawai -->
+                <div class="relative">
+                    <input type="text" id="ma_peg_search" autocomplete="off"
+                           onfocus="renderMaPegawaiDropdown()" oninput="renderMaPegawaiDropdown()"
+                           placeholder="🔍 Ketik nama pegawai, NIY, unit, atau jabatan untuk mencari..."
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-white focus:ring-2 focus:ring-emerald-400 font-semibold">
+                    <div id="ma_peg_dropdown"
+                         class="hidden absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl z-30 divide-y divide-slate-100">
+                    </div>
+                </div>
+                <div id="ma_hidden_inputs"></div>
+            </div>
+
+            <!-- Uraian Tugas (Otomatis dari Template Divisi) -->
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label class="font-bold text-slate-700">📝 Uraian Tugas (Otomatis dari Template Divisi)</label>
+                    <button type="button" onclick="applyMaTemplateTugas(true)" class="text-[10.5px] font-bold text-indigo-700 hover:underline cursor-pointer">
+                        🔄 Isi Ulang dari Template Divisi
+                    </button>
+                </div>
+                <textarea name="uraian_tugas" id="ma_tugas" rows="4"
+                          placeholder="Otomatis terisi sesuai Template Divisi (Koordinator / Anggota), tetap bisa disesuaikan bila perlu..."
+                          class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white leading-relaxed"></textarea>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div class="sm:col-span-2">
-                    <label class="block font-bold text-emerald-900 mb-1">💰 Nominal Insentif / Bulan (Rp)</label>
+                    <label class="block font-bold text-emerald-900 mb-1">💰 Nominal Insentif / Orang / Bulan (Rp)</label>
                     <input type="text" inputmode="numeric" name="insentif" id="ma_insentif" value="0" placeholder="Contoh: 250000"
                            class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50/50 focus:bg-white font-mono font-extrabold text-emerald-900">
-                    <p class="text-[10px] text-slate-500 mt-0.5">Otomatis masuk ke Pendapatan di Penggajian selama panitia aktif.</p>
+                    <p class="text-[10px] text-slate-500 mt-0.5">Berlaku per orang &amp; otomatis masuk ke Penggajian selama panitia aktif.</p>
                 </div>
                 <div>
                     <label class="block font-bold text-slate-700 mb-1">Urutan di SK</label>
-                    <input type="number" name="urutan" id="ma_urutan" value="<?= count($selectedPanitia['anggota'] ?? []) + 1 ?>" min="1"
+                    <input type="number" name="urutan" id="ma_urutan" value="<?= count($selectedGroupedAnggota) + 1 ?>" min="1"
                            class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold text-center">
                 </div>
             </div>
@@ -731,7 +947,64 @@ $jabatanPresets = ['Penanggung Jawab', 'Pengarah', 'Ketua Panitia', 'Wakil Ketua
 
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onclick="document.getElementById('modalAnggotaPanitia').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
-                <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">💾 Simpan Anggota</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">💾 Simpan Anggota &amp; Tugas</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- ==================== MODAL 3: TAMBAH / EDIT TEMPLATE TUGAS DIVISI ==================== -->
+<?php if ($canCreate || $canUpdate): ?>
+<div id="modalTemplateDivisi" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+        <div class="px-6 py-4 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between shrink-0">
+            <div>
+                <h3 id="mt_title" class="text-sm font-extrabold text-slate-900">🧩 Tambah Template Tugas Divisi</h3>
+                <p class="text-[11px] text-slate-500">Tentukan uraian tugas Koordinator dan Anggota untuk divisi ini (1 baris = 1 poin tugas).</p>
+            </div>
+            <button type="button" onclick="document.getElementById('modalTemplateDivisi').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
+        </div>
+
+        <form method="POST" action="<?= url('kelola-panitia/template/store') ?>" class="p-6 space-y-4 text-xs overflow-y-auto">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="id" id="mt_id" value="">
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div class="sm:col-span-3">
+                    <label class="block font-bold text-slate-700 mb-1">Nama Divisi / Seksi <span class="text-rose-500">*</span></label>
+                    <input type="text" name="nama_divisi" id="mt_nama" required placeholder="Contoh: Divisi Keamanan"
+                           class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-bold">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Urutan</label>
+                    <input type="number" name="urutan" id="mt_urutan" value="<?= count($divisiTemplates) + 1 ?>" min="1"
+                           class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold text-center">
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-violet-900 mb-1">👔 Template Tugas Koordinator Divisi</label>
+                <textarea name="tugas_koordinator" id="mt_koor" rows="4"
+                          placeholder="1. Menyusun rencana kerja divisi...&#10;2. Mengkoordinasikan seluruh anggota divisi...&#10;3. Melaporkan perkembangan kepada Ketua Panitia."
+                          class="w-full px-3.5 py-2.5 rounded-xl border border-violet-200 bg-violet-50/30 focus:bg-white leading-relaxed"></textarea>
+            </div>
+
+            <div>
+                <label class="block font-bold text-emerald-900 mb-1">👥 Template Tugas Anggota Divisi</label>
+                <textarea name="tugas_anggota" id="mt_anggota" rows="4"
+                          placeholder="1. Melaksanakan tugas lapangan sesuai pembagian dari Koordinator...&#10;2. Menjaga ketertiban & kelancaran area tugas..."
+                          class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/30 focus:bg-white leading-relaxed"></textarea>
+            </div>
+
+            <label class="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" name="is_active" id="mt_active" value="1" checked class="rounded text-indigo-600">
+                <span>Aktifkan Template Divisi ini pada pilihan Panitia</span>
+            </label>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="document.getElementById('modalTemplateDivisi').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold cursor-pointer">💾 Simpan Template Divisi</button>
             </div>
         </form>
     </div>
@@ -745,6 +1018,26 @@ const LOCKED_PAN_UNIT      = <?= json_encode($lockedUnit ?? '', JSON_UNESCAPED_U
 const DEFAULT_PAN_SK_INFO  = <?= json_encode($defaultSkInfo ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
 const DEFAULT_PAN_SK_TEXTS = <?= json_encode($defaultSkTexts, JSON_UNESCAPED_UNICODE) ?>;
 const PANITIA_NEXT_NOMOR_API = <?= json_encode(url('kelola-panitia/api/next-nomor-sk'), JSON_UNESCAPED_SLASHES) ?>;
+const PAN_PEGAWAI_LIST     = <?= json_encode($pegawaiOptionsJson, JSON_UNESCAPED_UNICODE) ?>;
+const PAN_DIVISI_TEMPLATES = <?= json_encode($divisiTemplatesJson, JSON_UNESCAPED_UNICODE) ?>;
+
+function escHtml(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function findDivisiTemplate(divName) {
+    const k = String(divName || '').trim().toLowerCase();
+    if (!k) return null;
+    return PAN_DIVISI_TEMPLATES.find(t => t.nama_divisi.trim().toLowerCase() === k) || null;
+}
+
+function getTemplateTugasText(divName, peranOrJab) {
+    const tpl = findDivisiTemplate(divName);
+    if (!tpl) return '';
+    const p = String(peranOrJab || '').toLowerCase();
+    const isKoor = p.includes('koordinator') || p.includes('ketua') || p.includes('penanggung');
+    return isKoor ? (tpl.tugas_koordinator || '') : (tpl.tugas_anggota || '');
+}
 
 async function fetchNextPanitiaNomorSk(forceApply = false) {
     const isEdit = !!(document.getElementById('mp_id')?.value);
@@ -806,36 +1099,399 @@ function openPanitiaModal(existing) {
             ? 'Klik "🔄 Ambil Urutan" jika ingin memperbarui nomor dari Persuratan.'
             : `Mengikuti urutan Surat Keluar: ${DEFAULT_PAN_SK_INFO.scope_label || 'Persuratan Yayasan'}`;
     }
+    const initSec = document.getElementById('mp_init_anggota_section');
+    const initWrap = document.getElementById('mp_init_rows');
+    if (initSec && initWrap) {
+        initWrap.innerHTML = '';
+        panInitRowCounter = 0;
+        if (existing) {
+            initSec.classList.add('hidden');
+        } else {
+            initSec.classList.remove('hidden');
+            addPanitiaInitRow();
+        }
+    }
     m.classList.remove('hidden');
     if (!existing) {
         fetchNextPanitiaNomorSk(false);
     }
 }
 
+/* ==================== MULTI-PEGAWAI INITIAL ROWS DI MODAL BUAT PANITIA ==================== */
+let panInitRowCounter = 0;
+const panInitRowSelected = {}; // rowIdx => Set(pegawai_id)
+
+function addPanitiaInitRow() {
+    const wrap = document.getElementById('mp_init_rows');
+    if (!wrap) return;
+    const idx = ++panInitRowCounter;
+    panInitRowSelected[idx] = new Set();
+
+    const activeDivs = PAN_DIVISI_TEMPLATES.filter(t => Number(t.is_active) === 1);
+    const divOpts = ['<option value="">— Pilih Divisi —</option>']
+        .concat(activeDivs.map(t => `<option value="${escHtml(t.nama_divisi)}">${escHtml(t.nama_divisi)}</option>`)).join('');
+
+    const card = document.createElement('div');
+    card.id = `mp_init_row_${idx}`;
+    card.className = 'p-3 rounded-xl bg-white border border-indigo-200/80 space-y-2.5';
+    card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] font-extrabold text-indigo-800 uppercase">Baris Jabatan / Divisi #${idx}</span>
+            <button type="button" onclick="removePanitiaInitRow(${idx})" class="text-[10.5px] font-bold text-rose-600 hover:underline cursor-pointer">✕ Hapus Baris</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+                <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Divisi (Template)</label>
+                <select name="init_rows[${idx}][seksi]" id="ir_div_${idx}" onchange="onInitRowDivChange(${idx})"
+                        class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold text-[11px]">
+                    ${divOpts}
+                </select>
+            </div>
+            <div>
+                <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Jabatan / Peran</label>
+                <select name="init_rows[${idx}][jabatan_panitia]" id="ir_jab_${idx}" onchange="onInitRowDivChange(${idx})"
+                        class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold text-[11px]">
+                    <option value="Koordinator">Koordinator</option>
+                    <option value="Anggota" selected>Anggota</option>
+                    <option value="Ketua Panitia">Ketua Panitia</option>
+                    <option value="Wakil Ketua">Wakil Ketua</option>
+                    <option value="Sekretaris">Sekretaris</option>
+                    <option value="Bendahara">Bendahara</option>
+                    <option value="Penanggung Jawab">Penanggung Jawab</option>
+                </select>
+                <input type="hidden" name="init_rows[${idx}][peran_divisi]" id="ir_peran_${idx}" value="anggota">
+            </div>
+            <div>
+                <label class="block text-[10px] font-bold text-emerald-800 mb-0.5">Insentif / Org (Rp)</label>
+                <input type="text" inputmode="numeric" name="init_rows[${idx}][insentif]" value="0"
+                       class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 font-mono font-bold text-[11px]">
+            </div>
+        </div>
+        <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Pilih Pegawai (Dropdown Search — Bisa &gt;1 Orang)</label>
+            <div id="ir_chips_${idx}" class="flex flex-wrap gap-1 mb-1.5 min-h-[24px] p-1.5 rounded-lg bg-slate-50 border border-slate-200">
+                <span class="text-[10px] text-slate-400 italic">Cari &amp; pilih pegawai dari dropdown di bawah...</span>
+            </div>
+            <div class="relative">
+                <input type="text" id="ir_search_${idx}" autocomplete="off"
+                       onfocus="renderInitRowDropdown(${idx})" oninput="renderInitRowDropdown(${idx})"
+                       placeholder="🔍 Ketik nama / NIY / unit pegawai..."
+                       class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-[11px]">
+                <div id="ir_dd_${idx}" class="hidden absolute left-0 right-0 mt-1 max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 divide-y divide-slate-100"></div>
+            </div>
+            <div id="ir_hidden_${idx}"></div>
+        </div>
+        <div>
+            <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Uraian Tugas (Otomatis dari Template Divisi)</label>
+            <textarea name="init_rows[${idx}][uraian_tugas]" id="ir_tugas_${idx}" rows="2"
+                      placeholder="Pilih Divisi untuk mengisi tugas otomatis..."
+                      class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-[11px]"></textarea>
+        </div>
+    `;
+    wrap.appendChild(card);
+}
+
+function removePanitiaInitRow(idx) {
+    document.getElementById(`mp_init_row_${idx}`)?.remove();
+    delete panInitRowSelected[idx];
+}
+
+function onInitRowDivChange(idx) {
+    const divVal = document.getElementById(`ir_div_${idx}`)?.value || '';
+    const jabVal = document.getElementById(`ir_jab_${idx}`)?.value || 'Anggota';
+    const pLow = jabVal.toLowerCase();
+    const peran = (pLow.includes('koordinator') || pLow.includes('ketua') || pLow.includes('penanggung')) ? 'koordinator' : 'anggota';
+    const peranEl = document.getElementById(`ir_peran_${idx}`);
+    if (peranEl) peranEl.value = peran;
+    const tugasEl = document.getElementById(`ir_tugas_${idx}`);
+    const tplTxt = getTemplateTugasText(divVal, peran);
+    if (tugasEl && tplTxt) tugasEl.value = tplTxt;
+}
+
+function renderInitRowDropdown(idx) {
+    const dd = document.getElementById(`ir_dd_${idx}`);
+    const q = (document.getElementById(`ir_search_${idx}`)?.value || '').trim().toLowerCase();
+    if (!dd) return;
+    const sel = panInitRowSelected[idx] || new Set();
+    const matches = PAN_PEGAWAI_LIST.filter(p => {
+        if (!q) return true;
+        return p.nama.toLowerCase().includes(q) || p.unit.toLowerCase().includes(q) || p.jab.toLowerCase().includes(q) || p.niy.toLowerCase().includes(q);
+    }).slice(0, 40);
+
+    if (!matches.length) {
+        dd.innerHTML = '<div class="px-3 py-2 text-[11px] text-slate-400">Pegawai tidak ditemukan.</div>';
+    } else {
+        dd.innerHTML = matches.map(p => {
+            const picked = sel.has(p.id);
+            return `<button type="button" onclick="toggleInitRowPegawai(${idx}, ${p.id})"
+                class="w-full text-left px-3 py-1.5 hover:bg-indigo-50 flex items-center justify-between gap-2 text-[11px] cursor-pointer ${picked ? 'bg-emerald-50/70' : ''}">
+                <div class="min-w-0">
+                    <div class="font-bold text-slate-900 truncate">${escHtml(p.nama)}</div>
+                    <div class="text-[10px] text-slate-500 truncate">${escHtml(p.unit)} • ${escHtml(p.jab)}</div>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${picked ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">${picked ? '✓ Dipilih' : '+ Pilih'}</span>
+            </button>`;
+        }).join('');
+    }
+    dd.classList.remove('hidden');
+}
+
+function toggleInitRowPegawai(idx, pid) {
+    if (!panInitRowSelected[idx]) panInitRowSelected[idx] = new Set();
+    if (panInitRowSelected[idx].has(pid)) panInitRowSelected[idx].delete(pid);
+    else panInitRowSelected[idx].add(pid);
+    renderInitRowChips(idx);
+    renderInitRowDropdown(idx);
+}
+
+function renderInitRowChips(idx) {
+    const chips = document.getElementById(`ir_chips_${idx}`);
+    const hid = document.getElementById(`ir_hidden_${idx}`);
+    const sel = Array.from(panInitRowSelected[idx] || []);
+    if (!chips || !hid) return;
+    if (!sel.length) {
+        chips.innerHTML = '<span class="text-[10px] text-slate-400 italic">Cari &amp; pilih pegawai dari dropdown di bawah...</span>';
+        hid.innerHTML = '';
+        return;
+    }
+    chips.innerHTML = sel.map(pid => {
+        const p = PAN_PEGAWAI_LIST.find(x => x.id === pid);
+        const nm = p ? p.nama : ('Pegawai #' + pid);
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-200 text-[10.5px] font-bold">
+            ${escHtml(nm)}
+            <button type="button" onclick="toggleInitRowPegawai(${idx}, ${pid})" class="text-rose-600 hover:text-rose-800 font-black cursor-pointer">&times;</button>
+        </span>`;
+    }).join('');
+    hid.innerHTML = sel.map(pid => `<input type="hidden" name="init_rows[${idx}][pegawai_ids][]" value="${pid}">`).join('');
+}
+
+/* ==================== MODAL 2: MULTI-SELECT PEGAWAI & TEMPLATE TUGAS ==================== */
+let maSelectedIds = new Set();
+
 function openAnggotaModal(existing) {
     const m = document.getElementById('modalAnggotaPanitia');
     if (!m) return;
-    document.getElementById('ma_title').textContent = existing ? '✏️ Edit Anggota & Insentif Panitia' : '👤 Tambah Anggota & Insentif Panitia';
-    document.getElementById('ma_id').value = existing ? existing.id : '';
-    document.getElementById('ma_peg_search').value = '';
-    filterAnggotaPegawaiSelect();
-    document.getElementById('ma_pegawai_id').value = existing ? String(existing.pegawai_id) : '';
-    document.getElementById('ma_jabatan').value = existing ? (existing.jabatan_panitia || 'Anggota') : '';
-    document.getElementById('ma_seksi').value = existing ? (existing.seksi || '') : '';
+    const isEdit = !!(existing && existing.id);
+    document.getElementById('ma_title').textContent = isEdit ? '✏️ Edit Anggota, Tugas & Insentif Panitia' : '👥 Tambah Anggota & Tugas Panitia (Multi-Pegawai)';
+    document.getElementById('ma_id').value = isEdit ? existing.id : '';
+
+    // Set Divisi / Seksi
+    const seksiVal = existing ? (existing.seksi || '') : '';
+    const selSeksi = document.getElementById('ma_seksi_select');
+    const custSeksi = document.getElementById('ma_seksi_custom');
+    const optMatch = Array.from(selSeksi.options).find(o => o.value.toLowerCase() === seksiVal.toLowerCase() && o.value !== '__custom__');
+    if (seksiVal === '') {
+        selSeksi.value = '';
+        custSeksi.classList.add('hidden');
+        custSeksi.value = '';
+        selSeksi.name = 'seksi';
+        custSeksi.name = '';
+    } else if (optMatch) {
+        selSeksi.value = optMatch.value;
+        custSeksi.classList.add('hidden');
+        custSeksi.value = '';
+        selSeksi.name = 'seksi';
+        custSeksi.name = '';
+    } else {
+        selSeksi.value = '__custom__';
+        custSeksi.classList.remove('hidden');
+        custSeksi.value = seksiVal;
+        selSeksi.name = '';
+        custSeksi.name = 'seksi';
+    }
+
+    const jabVal = existing ? (existing.jabatan_panitia || 'Anggota') : 'Anggota';
+    const peranVal = existing && existing.peran_divisi ? existing.peran_divisi : ((jabVal.toLowerCase().includes('koordinator') || jabVal.toLowerCase().includes('ketua')) ? 'koordinator' : 'anggota');
+    document.getElementById('ma_jabatan').value = jabVal;
+    document.getElementById('ma_peran').value = peranVal;
+    highlightPeranButtons(peranVal);
+
+    document.getElementById('ma_tugas').value = existing ? (existing.uraian_tugas || getTemplateTugasText(seksiVal, peranVal)) : '';
     document.getElementById('ma_insentif').value = existing ? String(Math.round(Number(existing.insentif || 0))) : '0';
-    document.getElementById('ma_urutan').value = existing ? String(existing.urutan || 10) : String(<?= count($selectedPanitia['anggota'] ?? []) + 1 ?>);
+    document.getElementById('ma_urutan').value = existing ? String(existing.urutan || 10) : String(<?= count($selectedGroupedAnggota) + 1 ?>);
     document.getElementById('ma_active').checked = existing ? (Number(existing.is_active) === 1) : true;
+
+    maSelectedIds = new Set();
+    if (existing && existing.pegawai_id) {
+        maSelectedIds.add(Number(existing.pegawai_id));
+    }
+    document.getElementById('ma_peg_search').value = '';
+    document.getElementById('ma_peg_dropdown').classList.add('hidden');
+    renderMaSelectedChips();
     m.classList.remove('hidden');
 }
 
-function filterAnggotaPegawaiSelect() {
-    const q = (document.getElementById('ma_peg_search')?.value || '').trim().toLowerCase();
-    const sel = document.getElementById('ma_pegawai_id');
-    if (!sel) return;
-    Array.from(sel.options).forEach((opt, i) => {
-        if (i === 0) return;
-        const txt = (opt.textContent || '').toLowerCase();
-        opt.hidden = (q !== '' && !txt.includes(q));
+function openAnggotaModalForGroup(grp) {
+    openAnggotaModal({
+        id: '',
+        seksi: grp.seksi || '',
+        jabatan_panitia: grp.jabatan_panitia || 'Anggota',
+        peran_divisi: grp.peran_divisi || 'anggota',
+        uraian_tugas: grp.uraian_tugas || '',
+        insentif: grp.insentif || 0,
+        urutan: grp.urutan || 10,
+        is_active: 1,
+        pegawai_id: '',
     });
 }
+
+function highlightPeranButtons(peran) {
+    const bK = document.getElementById('btnPeranKoor');
+    const bA = document.getElementById('btnPeranAng');
+    if (bK) bK.className = 'flex-1 py-1.5 rounded-lg border font-extrabold cursor-pointer ' + (peran === 'koordinator' ? 'bg-violet-600 text-white border-violet-700 shadow-xs' : 'border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100');
+    if (bA) bA.className = 'flex-1 py-1.5 rounded-lg border font-extrabold cursor-pointer ' + (peran === 'anggota' ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs' : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100');
+}
+
+function setMaPeran(peran, jabLabel) {
+    document.getElementById('ma_peran').value = peran;
+    document.getElementById('ma_jabatan').value = jabLabel;
+    highlightPeranButtons(peran);
+    applyMaTemplateTugas(true);
+}
+
+function applyJabatanPreset(jp) {
+    document.getElementById('ma_jabatan').value = jp;
+    onMaJabatanInput();
+}
+
+function onMaJabatanInput() {
+    const jLow = (document.getElementById('ma_jabatan')?.value || '').toLowerCase();
+    const peran = (jLow.includes('koordinator') || jLow.includes('ketua') || jLow.includes('penanggung')) ? 'koordinator' : 'anggota';
+    document.getElementById('ma_peran').value = peran;
+    highlightPeranButtons(peran);
+    applyMaTemplateTugas(false);
+}
+
+function onMaDivisiOrPeranChange() {
+    const sel = document.getElementById('ma_seksi_select');
+    const cust = document.getElementById('ma_seksi_custom');
+    if (sel.value === '__custom__') {
+        cust.classList.remove('hidden');
+        sel.name = '';
+        cust.name = 'seksi';
+        cust.focus();
+    } else {
+        cust.classList.add('hidden');
+        sel.name = 'seksi';
+        cust.name = '';
+        applyMaTemplateTugas(true);
+    }
+}
+
+function syncCustomSeksi() {
+    // Biarkan input custom mengirim name="seksi"
+}
+
+function applyMaTemplateTugas(forceReplace) {
+    const sel = document.getElementById('ma_seksi_select');
+    const divName = sel.value === '__custom__' ? '' : sel.value;
+    const peran = document.getElementById('ma_peran')?.value || 'anggota';
+    const txt = getTemplateTugasText(divName, peran);
+    const ta = document.getElementById('ma_tugas');
+    if (ta && txt && (forceReplace || ta.value.trim() === '')) {
+        ta.value = txt;
+    }
+}
+
+function renderMaPegawaiDropdown() {
+    const dd = document.getElementById('ma_peg_dropdown');
+    const q = (document.getElementById('ma_peg_search')?.value || '').trim().toLowerCase();
+    if (!dd) return;
+    const matches = PAN_PEGAWAI_LIST.filter(p => {
+        if (!q) return true;
+        return p.nama.toLowerCase().includes(q) || p.unit.toLowerCase().includes(q) || p.jab.toLowerCase().includes(q) || p.niy.toLowerCase().includes(q);
+    }).slice(0, 60);
+
+    if (!matches.length) {
+        dd.innerHTML = '<div class="px-3.5 py-2.5 text-xs text-slate-400">Pegawai tidak ditemukan di data pegawai.</div>';
+    } else {
+        dd.innerHTML = matches.map(p => {
+            const picked = maSelectedIds.has(p.id);
+            return `<button type="button" onclick="toggleMaPegawai(${p.id})"
+                class="w-full text-left px-3.5 py-2 hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs cursor-pointer ${picked ? 'bg-emerald-50/80' : ''}">
+                <div class="min-w-0">
+                    <div class="font-bold text-slate-900 truncate">${escHtml(p.nama)}</div>
+                    <div class="text-[10.5px] text-slate-500 truncate">${escHtml(p.unit)} • ${escHtml(p.jab)}${p.niy ? ' • ' + escHtml(p.niy) : ''}</div>
+                </div>
+                <span class="px-2.5 py-0.5 rounded-lg text-[10.5px] font-extrabold shrink-0 ${picked ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}">${picked ? '✓ Dipilih' : '+ Pilih'}</span>
+            </button>`;
+        }).join('');
+    }
+    dd.classList.remove('hidden');
+}
+
+function toggleMaPegawai(pid) {
+    const isEditSingle = !!(document.getElementById('ma_id')?.value);
+    if (maSelectedIds.has(pid)) {
+        maSelectedIds.delete(pid);
+    } else {
+        if (isEditSingle && maSelectedIds.size === 0) {
+            maSelectedIds.add(pid);
+        } else {
+            maSelectedIds.add(pid);
+        }
+    }
+    renderMaSelectedChips();
+    renderMaPegawaiDropdown();
+}
+
+function renderMaSelectedChips() {
+    const chips = document.getElementById('ma_selected_chips');
+    const hid = document.getElementById('ma_hidden_inputs');
+    const cnt = document.getElementById('ma_selected_count');
+    const arr = Array.from(maSelectedIds);
+    if (cnt) cnt.textContent = arr.length + ' dipilih';
+    if (!arr.length) {
+        chips.innerHTML = '<span class="text-[11px] text-slate-400 italic">Belum ada pegawai dipilih. Cari &amp; klik nama pegawai di bawah...</span>';
+        hid.innerHTML = '';
+        return;
+    }
+    chips.innerHTML = arr.map(pid => {
+        const p = PAN_PEGAWAI_LIST.find(x => x.id === pid);
+        const nm = p ? p.nama : ('Pegawai #' + pid);
+        return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-900 border border-emerald-200 text-[11px] font-bold">
+            ${escHtml(nm)}
+            <button type="button" onclick="toggleMaPegawai(${pid})" class="text-rose-600 hover:text-rose-800 font-black cursor-pointer">&times;</button>
+        </span>`;
+    }).join('');
+    hid.innerHTML = arr.map(pid => `<input type="hidden" name="pegawai_ids[]" value="${pid}">`).join('');
+}
+
+function validateAnggotaForm() {
+    if (maSelectedIds.size === 0) {
+        alert('Silakan pilih minimal 1 pegawai dari dropdown pencarian data pegawai.');
+        document.getElementById('ma_peg_search')?.focus();
+        return false;
+    }
+    return true;
+}
+
+/* ==================== MODAL 3: TEMPLATE TUGAS DIVISI ==================== */
+function openTemplateModal(existing) {
+    const m = document.getElementById('modalTemplateDivisi');
+    if (!m) return;
+    document.getElementById('mt_title').textContent = existing ? '✏️ Edit Template Tugas Divisi' : '🧩 Tambah Template Tugas Divisi';
+    document.getElementById('mt_id').value = existing ? existing.id : '';
+    document.getElementById('mt_nama').value = existing ? (existing.nama_divisi || '') : '';
+    document.getElementById('mt_urutan').value = existing ? String(existing.urutan || 10) : String(PAN_DIVISI_TEMPLATES.length + 1);
+    document.getElementById('mt_koor').value = existing ? (existing.tugas_koordinator || '') : '';
+    document.getElementById('mt_anggota').value = existing ? (existing.tugas_anggota || '') : '';
+    document.getElementById('mt_active').checked = existing ? (Number(existing.is_active) === 1) : true;
+    m.classList.remove('hidden');
+}
+
+document.addEventListener('click', function(e) {
+    const maDd = document.getElementById('ma_peg_dropdown');
+    const maInp = document.getElementById('ma_peg_search');
+    if (maDd && !maDd.classList.contains('hidden') && !maDd.contains(e.target) && e.target !== maInp) {
+        maDd.classList.add('hidden');
+    }
+    document.querySelectorAll('[id^="ir_dd_"]').forEach(dd => {
+        const idx = dd.id.replace('ir_dd_', '');
+        const inp = document.getElementById('ir_search_' + idx);
+        if (!dd.classList.contains('hidden') && !dd.contains(e.target) && e.target !== inp) {
+            dd.classList.add('hidden');
+        }
+    });
+});
 </script>
