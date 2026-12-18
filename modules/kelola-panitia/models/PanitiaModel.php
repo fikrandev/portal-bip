@@ -406,6 +406,10 @@ class PanitiaModel
         $nomorUrut = 1;
         $kodeSurat = 'SK';
         $jenisId = null;
+        $formatNomor = '{no}/{kode}/{unit}/{romawi}/{tahun}';
+        $kodeUnit = '';
+        $lastNomorSurat = '';
+        $otherUnitInfo = '';
         $ttdNama = '';
         $ttdJabatan = ($scope === 'yayasan') ? 'Ketua Yayasan Bina Insan Palu' : "Kepala Sekolah {$unitNama}";
         $ttdNiy = '';
@@ -435,14 +439,56 @@ class PanitiaModel
                     }
 
                     $gen = PersuratanModel::generateNomorSurat($scope, $unitNama, $jenisId, $tgl);
-                    $nomorSk   = (string)($gen['nomor_surat'] ?? '');
-                    $nomorUrut = (int)($gen['nomor_urut'] ?? 1);
-                    $kodeSurat = (string)($gen['kode_surat'] ?? 'SK');
+                    $nomorSk        = (string)($gen['nomor_surat'] ?? '');
+                    $nomorUrut      = (int)($gen['nomor_urut'] ?? 1);
+                    $kodeSurat      = (string)($gen['kode_surat'] ?? 'SK');
+                    $formatNomor    = (string)($gen['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}');
+                    $kodeUnit       = (string)($gen['kode_unit'] ?? '');
+                    $lastNomorSurat = (string)($gen['last_nomor_surat'] ?? '');
+                    if (!empty($gen['other_unit_last']) && $lastNomorSurat === '') {
+                        $otherUnitInfo = "Catatan: nomor {$gen['other_unit_last']} tercatat di unit {$gen['other_unit_nama']}";
+                    }
 
                     // Jika jenis SK belum terdaftar di persuratan_jenis (fallback kode 'SRT'), ganti segmen /SRT/ menjadi /SK/
                     if ($jenisId === null && $kodeSurat === 'SRT' && str_contains($nomorSk, '/SRT/')) {
                         $nomorSk = str_replace('/SRT/', '/SK/', $nomorSk);
                         $kodeSurat = 'SK';
+                    }
+
+                    // Cek juga panitia_kegiatan pada unit & tahun yang sama agar SK Panitia sebelumnya yang belum tersinkron ke persuratan tidak bentrok nomor
+                    $yearInt = (int)date('Y', strtotime($tgl));
+                    $panRows = self::db()->findAll("
+                        SELECT unit, nomor_sk
+                        FROM `panitia_kegiatan`
+                        WHERE YEAR(COALESCE(tanggal_sk, tanggal_mulai)) = ?
+                          AND nomor_sk IS NOT NULL AND TRIM(nomor_sk) != ''
+                    ", [$yearInt]);
+                    $maxPanNo = 0;
+                    $maxPanStr = '';
+                    $targetKey = PersuratanModel::normalizeUnitKey($unitNama);
+                    foreach ($panRows as $pr) {
+                        $pTarget = self::resolvePersuratanTarget((string)($pr['unit'] ?? 'Yayasan'));
+                        if ($pTarget['scope'] !== $scope) continue;
+                        if ($scope === 'sekolah' && PersuratanModel::normalizeUnitKey($pTarget['unit_nama']) !== $targetKey) continue;
+                        $pNo = PersuratanModel::extractNomorUrutFromNomor((string)$pr['nomor_sk']);
+                        if ($pNo !== null && $pNo > $maxPanNo) {
+                            $maxPanNo = $pNo;
+                            $maxPanStr = trim((string)$pr['nomor_sk']);
+                        }
+                    }
+                    if ($maxPanNo >= $nomorUrut) {
+                        $nomorUrut = $maxPanNo + 1;
+                        $lastNomorSurat = $maxPanStr ?: $lastNomorSurat;
+                        $ts = strtotime($tgl) ?: time();
+                        $romawiMap = [1=>'I',2=>'II',3=>'III',4=>'IV',5=>'V',6=>'VI',7=>'VII',8=>'VIII',9=>'IX',10=>'X',11=>'XI',12=>'XII'];
+                        $nomorSk = strtr($formatNomor, [
+                            '{no}'     => str_pad((string)$nomorUrut, 3, '0', STR_PAD_LEFT),
+                            '{kode}'   => $kodeSurat,
+                            '{unit}'   => $kodeUnit ?: strtoupper($unitNama),
+                            '{romawi}' => $romawiMap[(int)date('n', $ts)] ?? 'I',
+                            '{bulan}'  => date('m', $ts),
+                            '{tahun}'  => date('Y', $ts),
+                        ]);
                     }
 
                     // Ambil penandatangan resmi sesuai scope & unit
@@ -480,6 +526,8 @@ class PanitiaModel
             'scope'                 => $scope,
             'unit_nama'             => $unitNama,
             'scope_label'           => $target['scope_label'],
+            'last_nomor_surat'      => $lastNomorSurat,
+            'other_unit_info'       => $otherUnitInfo,
             'penandatangan_nama'    => $ttdNama,
             'penandatangan_jabatan' => $ttdJabatan,
             'penandatangan_niy'     => $ttdNiy,
@@ -843,14 +891,14 @@ class PanitiaModel
                 'nomor_surat'           => $nomorSk,
                 'tanggal_surat'         => $tanggalSk,
                 'perihal'               => 'SK Pembentukan ' . $namaPanitia,
-                'tujuan_surat'          => 'Susunan ' . $namaPanitia,
+                'tujuan'                => 'Susunan ' . $namaPanitia,
                 'sifat_surat'           => 'Penting',
                 'status_surat'          => 'Terkirim',
                 'ttd_mode'              => 'manual',
                 'penandatangan'         => $ttdNama,
                 'penandatangan_jabatan' => $ttdJabatan,
                 'penandatangan_niy'     => $ttdNiy,
-                'ringkasan'             => "Surat Keputusan Panitia ({$namaPanitia}) masa aktif " . self::formatTanggalIndo($tglMulai) . ' s.d. ' . self::formatTanggalIndo($tglSelesai) . '. Dibuat otomatis dari modul Kelola Panitia.',
+                'isi_ringkas'           => "Surat Keputusan Panitia ({$namaPanitia}) masa aktif " . self::formatTanggalIndo($tglMulai) . ' s.d. ' . self::formatTanggalIndo($tglSelesai) . '. Dibuat otomatis dari modul Kelola Panitia.',
             ];
 
             $savedId = PersuratanModel::saveSurat($scope, $payload, null, $existingSuratId);

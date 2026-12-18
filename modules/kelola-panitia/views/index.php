@@ -1054,7 +1054,16 @@ async function fetchNextPanitiaNomorSk(forceApply = false) {
                 document.getElementById('mp_nomor_sk').value = json.nomor_sk;
             }
             if (hintEl) {
-                hintEl.textContent = `Urutan #${json.nomor_urut || 1} — ${json.scope_label || 'Persuratan'} (otomatis tercatat di Surat Keluar)`;
+                let msg = `Urutan #${json.nomor_urut || 1} — ${json.scope_label || 'Persuratan'}`;
+                if (json.last_nomor_surat) {
+                    msg += ` (melanjutkan dari ${json.last_nomor_surat})`;
+                } else {
+                    msg += ' (otomatis tercatat di Surat Keluar)';
+                    if (json.other_unit_info) {
+                        msg += ` • ${json.other_unit_info}`;
+                    }
+                }
+                hintEl.textContent = msg;
             }
             if (!isEdit || forceApply) {
                 if (json.penandatangan_jabatan) document.getElementById('mp_ttd_jab').value = json.penandatangan_jabatan;

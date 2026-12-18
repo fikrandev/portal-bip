@@ -627,13 +627,42 @@ class PersuratanModel
     {
         $clean = trim($nomorSurat);
         if ($clean === '') return null;
-        if (preg_match('/^0*([1-9][0-9]{0,5})(?=\D|$)/', $clean, $m)) {
-            return (int)$m[1];
+        // Format paling umum: diawali angka urut seperti "001/SK/SD-BIP/XII/2026" atau "001.A/..."
+        if (preg_match('/^0*([1-9][0-9]{0,4})(?=\D|$)/', $clean, $m)) {
+            $n = (int)$m[1];
+            if ($n < 1990 || $n > 2100) return $n;
         }
-        if (preg_match('/(?:^|\/)0*([1-9][0-9]{0,5})(?=\/|$)/', $clean, $m)) {
-            return (int)$m[1];
+        // Angka urut di antara tanda garis miring: "SK/001/SD-BIP/XII/2026"
+        if (preg_match('/(?:^|\/)\s*0*([1-9][0-9]{0,4})\s*(?=\/|$)/', $clean, $m)) {
+            $n = (int)$m[1];
+            if ($n < 1990 || $n > 2100) return $n;
+        }
+        // Format berawalan kode/titik/strip/spasi: "B-001/...", "SK.001/...", "No. 001/..."
+        if (preg_match_all('/(?:^|[\s\/\.\-:])0*([1-9][0-9]{0,4})(?=[\s\/\.\-:]|$)/', $clean, $matches)) {
+            foreach ($matches[1] as $rawNum) {
+                $n = (int)$rawNum;
+                if ($n > 0 && ($n < 1990 || $n > 2100)) {
+                    return $n;
+                }
+            }
         }
         return null;
+    }
+
+    /**
+     * Normalisasi kunci unit untuk pencocokan alias unit (misal SD <-> SDIT / SD IT / SD-BIP)
+     */
+    public static function normalizeUnitKey(string $unitNama): string
+    {
+        $u = strtoupper(trim($unitNama));
+        if ($u === '' || str_contains($u, 'YAYASAN') || str_contains($u, 'YBIP') || str_contains($u, 'YYS')) {
+            return 'YAYASAN';
+        }
+        if (preg_match('/^(PAUD|TK|KB)\b/', $u) || str_contains($u, 'PAUD')) return 'PAUD';
+        if (preg_match('/^SD(?:\s*IT|IT|\-|\b)/', $u)) return 'SD';
+        if (preg_match('/^SMP(?:\s*IT|IT|\-|\b)/', $u)) return 'SMP';
+        if (preg_match('/^SMA(?:\s*IT|IT|\-|\b)/', $u)) return 'SMA';
+        return $u;
     }
 
     private static function inferJenisIdFromText(string $scope, string $text): ?int
@@ -695,22 +724,71 @@ class PersuratanModel
         $kodeSurat = strtoupper(trim((string)($jenis['kode_surat'] ?? 'SRT'))) ?: 'SRT';
         $format = trim((string)($jenis['format_nomor'] ?? '{no}/{kode}/{unit}/{romawi}/{tahun}')) ?: '{no}/{kode}/{unit}/{romawi}/{tahun}';
 
-        $maxRow = self::db()->find("
-            SELECT COALESCE(MAX(nomor_urut), 0) AS max_no
-            FROM `persuratan_surat`
-            WHERE scope = ? AND arah = 'keluar' AND LOWER(TRIM(unit_nama)) = LOWER(TRIM(?)) AND YEAR(tanggal_surat) = ?
-        ", [$scope, $unitNama, (int)$tahun]);
-        $maxNo = (int)($maxRow['max_no'] ?? 0);
+        $targetUnitKey = self::normalizeUnitKey($unitNama);
+        $kodeUnitUp = strtoupper(trim((string)$kodeUnit));
 
-        $existingRows = self::db()->findAll("
-            SELECT nomor_urut, nomor_surat
-            FROM `persuratan_surat`
-            WHERE scope = ? AND arah = 'keluar' AND LOWER(TRIM(unit_nama)) = LOWER(TRIM(?)) AND YEAR(tanggal_surat) = ?
-        ", [$scope, $unitNama, (int)$tahun]);
+        // Ambil seluruh surat keluar pada scope & tahun terkait (termasuk rentang persuratan_tahun jika ada)
+        $tahunRange = self::db()->find("
+            SELECT tanggal_mulai, tanggal_selesai
+            FROM `persuratan_tahun`
+            WHERE scope = ? AND tahun = ?
+            LIMIT 1
+        ", [$scope, (int)$tahun]);
+
+        if ($tahunRange && !empty($tahunRange['tanggal_mulai']) && !empty($tahunRange['tanggal_selesai'])) {
+            $existingRows = self::db()->findAll("
+                SELECT unit_nama, nomor_urut, nomor_surat, tanggal_surat
+                FROM `persuratan_surat`
+                WHERE scope = ? AND arah = 'keluar'
+                  AND (YEAR(tanggal_surat) = ? OR (tanggal_surat BETWEEN ? AND ?))
+                ORDER BY id DESC
+            ", [$scope, (int)$tahun, $tahunRange['tanggal_mulai'], $tahunRange['tanggal_selesai']]);
+        } else {
+            $existingRows = self::db()->findAll("
+                SELECT unit_nama, nomor_urut, nomor_surat, tanggal_surat
+                FROM `persuratan_surat`
+                WHERE scope = ? AND arah = 'keluar'
+                  AND YEAR(tanggal_surat) = ?
+                ORDER BY id DESC
+            ", [$scope, (int)$tahun]);
+        }
+
+        $maxNo = 0;
+        $lastNomorSurat = '';
+        $scopeMaxNo = 0;
+        $scopeLastNomor = '';
+        $scopeOtherUnit = '';
+
         foreach ($existingRows as $er) {
             $u = (int)($er['nomor_urut'] ?? 0);
-            $parsed = self::extractNomorUrutFromNomor((string)($er['nomor_surat'] ?? ''));
-            $maxNo = max($maxNo, $u, (int)($parsed ?? 0));
+            $noStr = trim((string)($er['nomor_surat'] ?? ''));
+            $parsed = self::extractNomorUrutFromNomor($noStr);
+            $effNo = max($u, (int)($parsed ?? 0));
+            if ($effNo <= 0 && $noStr !== '') {
+                $effNo = 1;
+            }
+
+            $rowUnitNama = trim((string)($er['unit_nama'] ?? ''));
+            $rowUnitKey = self::normalizeUnitKey($rowUnitNama);
+            $matchesUnit = ($scope === 'yayasan')
+                || (strtolower($rowUnitNama) === strtolower(trim($unitNama)))
+                || ($rowUnitKey === $targetUnitKey)
+                || ($kodeUnitUp !== '' && str_contains(strtoupper($noStr), '/' . $kodeUnitUp . '/'));
+
+            if ($matchesUnit) {
+                if ($effNo > $maxNo) {
+                    $maxNo = $effNo;
+                    $lastNomorSurat = $noStr;
+                } elseif ($effNo === $maxNo && $lastNomorSurat === '' && $noStr !== '') {
+                    $lastNomorSurat = $noStr;
+                }
+            } else {
+                if ($effNo > $scopeMaxNo) {
+                    $scopeMaxNo = $effNo;
+                    $scopeLastNomor = $noStr;
+                    $scopeOtherUnit = $rowUnitNama;
+                }
+            }
         }
 
         $nextNo = $maxNo + 1;
@@ -726,10 +804,15 @@ class PersuratanModel
         ]);
 
         return [
-            'nomor_urut'   => $nextNo,
-            'kode_surat'   => $kodeSurat,
-            'nomor_surat'  => $nomorSurat,
-            'format_nomor' => $format,
+            'nomor_urut'       => $nextNo,
+            'kode_surat'       => $kodeSurat,
+            'nomor_surat'      => $nomorSurat,
+            'format_nomor'     => $format,
+            'kode_unit'        => $kodeUnit,
+            'last_nomor_surat' => $lastNomorSurat,
+            'other_unit_max'   => $scopeMaxNo,
+            'other_unit_last'  => $scopeLastNomor,
+            'other_unit_nama'  => $scopeOtherUnit,
         ];
     }
 
