@@ -2908,9 +2908,10 @@ class AbsenPegawaiModel
 
     /**
      * Catat Absen Pulang Pegawai / Guru
-     * Memvalidasi jam pulang (default 15.00) dan radius kantor
+     * Memvalidasi jam pulang (default 15.00). Check-out diperbolehkan dari luar radius kantor
+     * sambil tetap mencatat koordinat GPS & jarak pulang bila tersedia.
      */
-    public static function recordCheckout(int $pegawaiId, float $lat, float $lng, ?float $accuracy = null): array
+    public static function recordCheckout(int $pegawaiId, ?float $lat = null, ?float $lng = null, ?float $accuracy = null): array
     {
         self::init();
         if ($pegawaiId <= 0) {
@@ -2959,21 +2960,13 @@ class AbsenPegawaiModel
         $radiusBatas = (int)$efektif['radius_meter'];
         $namaKantor = $efektif['nama_kantor'];
 
-        $jarak = self::calculateDistance($lat, $lng, $targetLat, $targetLng);
+        $hasValidCoords = ($lat !== null && $lng !== null && !($lat == 0.0 && $lng == 0.0) && $lat >= -90 && $lat <= 90 && $lng >= -180 && $lng <= 180);
+        $jarak = $hasValidCoords ? self::calculateDistance($lat, $lng, $targetLat, $targetLng) : null;
+        // Cegah overflow DECIMAL(8,2) jika pegawai check-out sangat jauh (> 999 km)
+        $jarakDb = $jarak !== null ? min(999999.99, max(0.0, (float)$jarak)) : null;
         $toleransiAkurasi = ($accuracy !== null && $accuracy > 0) ? min(60.0, max(15.0, (float)$accuracy)) : 15.0;
         $maxAllowedDistance = max((float)$radiusBatas, 15.0) + $toleransiAkurasi;
-
-        if ($jarak > $maxAllowedDistance) {
-            return [
-                'success' => false,
-                'message' => "Anda berada di luar radius presensi ({$jarak}m dari {$namaKantor}). Batas radius maksimal adalah {$radiusBatas}m.",
-                'data' => [
-                    'distance' => $jarak,
-                    'max_radius' => $radiusBatas,
-                    'target_office' => $namaKantor
-                ]
-            ];
-        }
+        $diLuarRadius = ($jarak !== null && $jarak > $maxAllowedDistance);
 
         try {
             self::db()->query("
@@ -2986,9 +2979,9 @@ class AbsenPegawaiModel
                 WHERE `pegawai_id` = ? AND `tanggal` = ?
             ", [
                 $currentTime,
-                $lat,
-                $lng,
-                $jarak,
+                $hasValidCoords ? $lat : null,
+                $hasValidCoords ? $lng : null,
+                $jarakDb,
                 $pegawaiId,
                 $todayDate
             ]);
@@ -3008,17 +3001,29 @@ class AbsenPegawaiModel
                             `jarak_pulang_meter` = ?,
                             `updated_at` = NOW()
                         WHERE `user_id` = ? AND `tanggal` = ?
-                    ", [$currentTime, $lat, $lng, (int)round($jarak), $uid, $todayDate]);
+                    ", [
+                        $currentTime,
+                        $hasValidCoords ? $lat : null,
+                        $hasValidCoords ? $lng : null,
+                        $jarak !== null ? (int)round($jarak) : null,
+                        $uid,
+                        $todayDate
+                    ]);
                 }
             } catch (Throwable $e) {}
 
             $pulangFmt = date('H:i', strtotime($currentTime)) . ' WITA';
+            $msg = $diLuarRadius
+                ? "Absen pulang berhasil dicatat (di luar radius, jarak " . number_format((float)$jarak, 0, ',', '.') . "m dari {$namaKantor})."
+                : 'Absen pulang berhasil dicatat!';
             return [
                 'success' => true,
-                'message' => 'Absen pulang berhasil dicatat!',
+                'message' => $msg,
                 'data' => [
-                    'jam_pulang' => $pulangFmt,
-                    'jam_pulang_raw' => $currentTime
+                    'jam_pulang'     => $pulangFmt,
+                    'jam_pulang_raw' => $currentTime,
+                    'distance'       => $jarak,
+                    'di_luar_radius' => $diLuarRadius,
                 ]
             ];
         } catch (Throwable $e) {

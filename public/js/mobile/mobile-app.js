@@ -531,25 +531,19 @@ window.handleDoCheckout = function(btn) {
   const targetBtn = btn || document.querySelector('#absen-action-container button');
   if (targetBtn && targetBtn.disabled) return;
 
-  if (!window.isGpsReadyForAttendance()) {
-    AndroidUI.alert({
-      title: 'GPS & Jarak Belum Siap',
-      subtitle: 'Menunggu Perhitungan Jarak',
-      message: gpsState.status === 'error'
-        ? (gpsState.errorMessage || 'GPS belum terbaca. Aktifkan lokasi perangkat lalu tekan Refresh GPS.')
-        : 'Lokasi GPS dan jarak ke sekolah masih dihitung. Silakan tunggu hingga jarak tampil sebelum melakukan Check-out.',
-      icon: '📍',
-      iconBg: 'bg-amber-100 text-amber-700'
-    });
-    return;
-  }
+  const schoolInfo = window.getEffectiveSchoolCoords();
+  const hasGpsNow = window.isGpsReadyForAttendance();
+  const isOutOfRadius = hasGpsNow && gpsState.distance > Math.max(schoolInfo.radius, 25);
+  const confirmMsg = isOutOfRadius
+    ? `Anda berada di luar radius sekolah (${gpsState.distance}m), namun absen pulang tetap diperbolehkan. Lanjutkan Absen Pulang sekarang?`
+    : 'Apakah Anda ingin melakukan Absen Pulang sekarang?';
 
   AndroidUI.confirm({
     title: 'Konfirmasi Absen Pulang',
-    subtitle: 'Presensi Pulang Sore',
+    subtitle: isOutOfRadius ? 'Presensi Pulang (Di Luar Radius)' : 'Presensi Pulang Sore',
     icon: '🏠',
     iconBg: 'bg-amber-100 text-amber-700',
-    message: 'Apakah Anda ingin melakukan Absen Pulang sekarang?',
+    message: confirmMsg,
     confirmText: 'Ya, Absen Pulang',
     cancelText: 'Batal',
     onConfirm: async () => {
@@ -573,9 +567,7 @@ window.handleDoCheckout = function(btn) {
       try {
         const school = window.getEffectiveSchoolCoords();
         const coords = gpsState.coords;
-        if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
-          throw new Error('Koordinat GPS belum terbaca.');
-        }
+        const hasValidCoords = !!(coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lng));
 
         const baseUrl = (window.APP_BASE_URL || '').replace(/\/+$/, '');
         const controller = new AbortController();
@@ -591,9 +583,9 @@ window.handleDoCheckout = function(btn) {
             'X-Requested-With': 'XMLHttpRequest'
           },
           body: JSON.stringify({
-            latitude: coords.lat,
-            longitude: coords.lng,
-            accuracy: coords.accuracy || null
+            latitude: hasValidCoords ? coords.lat : null,
+            longitude: hasValidCoords ? coords.lng : null,
+            accuracy: hasValidCoords ? (coords.accuracy || null) : null
           })
         });
         clearTimeout(timeoutId);
@@ -748,13 +740,17 @@ function renderAttendancePageUI() {
       </div>
     `;
   } else if (state.checkin && !state.checkout) {
-    // 2. Already checked in, show compact masuk badge + Check-out button (requires jam pulang & GPS ready)
-    const canCheckoutNow = isAllowed && gpsReady;
+    // 2. Already checked in, show compact masuk badge + Check-out button (diperbolehkan di luar radius)
+    const school = window.getEffectiveSchoolCoords();
+    const isOutRadius = gpsReady && gpsState.distance > Math.max(school.radius, 25);
+    const canCheckoutNow = isAllowed;
     const checkoutSubText = !isAllowed
-      ? `Aktif mulai pukul ${window.getPulangTimeDisplay()} WITA`
+      ? `Aktif mulai pukul ${window.getPulangTimeDisplay()} WITA (bisa di luar radius)`
       : (gpsReady
-        ? `Jarak: ${gpsState.distance}m • Siap Check-out`
-        : (gpsError ? (gpsState.errorMessage || 'Aktifkan GPS lalu tekan Refresh GPS') : 'Sedang menghitung jarak GPS ke sekolah...'));
+        ? (isOutRadius
+          ? `Jarak: ${gpsState.distance}m (Di Luar Radius — Check-out Tetap Bisa)`
+          : `Jarak: ${gpsState.distance}m (Dalam Radius) • Siap Check-out`)
+        : 'Check-out diperbolehkan di luar radius • Lokasi dicatat otomatis jika GPS aktif');
 
     container.innerHTML = `
       <!-- Absen Masuk Recorded (Compact) -->
@@ -778,10 +774,10 @@ function renderAttendancePageUI() {
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h3 class="font-extrabold text-slate-800 text-sm">Presensi Pulang (Check-out)</h3>
-            <p class="text-[11px] ${isAllowed && gpsError ? 'text-rose-600 font-semibold' : 'text-slate-400'}">${checkoutSubText}</p>
+            <p class="text-[11px] ${isOutRadius ? 'text-amber-700 font-semibold' : 'text-slate-400'}">${checkoutSubText}</p>
           </div>
           <span class="px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${canCheckoutNow ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}">
-            ${!isAllowed ? ('Belum Jam ' + window.getPulangTimeDisplay()) : (gpsReady ? 'Waktunya Pulang' : (gpsError ? 'GPS Belum Terbaca' : 'Hitung Jarak...'))}
+            ${!isAllowed ? ('Belum Jam ' + window.getPulangTimeDisplay()) : 'Waktunya Pulang'}
           </span>
         </div>
 
@@ -792,20 +788,14 @@ function renderAttendancePageUI() {
           </button>
         ` : `
           <button type="button" disabled aria-disabled="true" class="w-full py-4 min-h-[58px] bg-slate-200 text-slate-500 font-extrabold text-sm rounded-2xl cursor-not-allowed flex items-center justify-center gap-2">
-            <span class="text-lg ${isAllowed && !gpsError ? 'animate-spin' : ''}">${!isAllowed ? '🔒' : (gpsError ? '📍' : '⏳')}</span>
-            <span>${!isAllowed ? ('CHECK-OUT (AKTIF JAM ' + window.getPulangTimeDisplay() + ')') : (gpsError ? 'CHECK-OUT NONAKTIF (GPS BELUM TERBACA)' : 'MENGHITUNG JARAK GPS...')}</span>
+            <span class="text-lg">🔒</span>
+            <span>CHECK-OUT (AKTIF JAM ${window.getPulangTimeDisplay()})</span>
           </button>
-          ${!isAllowed ? `
-            <div class="text-center">
-              <button type="button" onclick="toggleSimulateAfternoon()" class="text-[10px] font-bold text-blue-600 hover:underline">
-                🧪 Simulasi jam ${window.getPulangTimeDisplay()} untuk uji coba
-              </button>
-            </div>
-          ` : (gpsError ? `
-            <button type="button" onclick="window.initGeolocation(true)" class="w-full py-2.5 rounded-xl bg-primary-50 hover:bg-primary-100 text-primary-700 border border-primary-200 text-xs font-bold press-bounce">
-              ↻ Coba Kunci Ulang GPS Sekarang
+          <div class="text-center">
+            <button type="button" onclick="toggleSimulateAfternoon()" class="text-[10px] font-bold text-blue-600 hover:underline">
+              🧪 Simulasi jam ${window.getPulangTimeDisplay()} untuk uji coba
             </button>
-          ` : '')}
+          </div>
         `}
       </div>
     `;

@@ -1102,11 +1102,13 @@ class PortalGuruController
 
         $lat = isset($payload['latitude']) && is_numeric($payload['latitude']) ? (float) $payload['latitude'] : (isset($payload['lat']) && is_numeric($payload['lat']) ? (float) $payload['lat'] : null);
         $lng = isset($payload['longitude']) && is_numeric($payload['longitude']) ? (float) $payload['longitude'] : (isset($payload['lng']) && is_numeric($payload['lng']) ? (float) $payload['lng'] : null);
-        $accuracy = isset($payload['accuracy']) ? (float) $payload['accuracy'] : null;
+        $accuracy = isset($payload['accuracy']) && is_numeric($payload['accuracy']) ? (float) $payload['accuracy'] : null;
 
+        // Check-out diperbolehkan di luar radius (koordinat GPS tetap direkam bila valid, namun tidak memblokir pulang)
         if ($lat === null || $lng === null || ($lat == 0.0 && $lng == 0.0) || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
-            echo json_encode(['success' => false, 'message' => 'Titik koordinat GPS belum terbaca atau tidak valid.']);
-            exit;
+            $lat = null;
+            $lng = null;
+            $accuracy = null;
         }
 
         $result = AbsenPegawaiModel::recordCheckout($pegawaiId, $lat, $lng, $accuracy);
