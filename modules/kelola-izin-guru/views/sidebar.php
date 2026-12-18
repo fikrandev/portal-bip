@@ -139,14 +139,14 @@ $sbMyTurnCount  = (int)($dashboardData['my_turn_pending'] ?? 0);
         </div>
     </div>
 
-    <!-- Footer Back to Portal -->
-    <div class="p-4 border-t border-primary-800/60 shrink-0">
+    <!-- Sidebar Footer -->
+    <div class="p-4 border-t border-primary-800/50 bg-primary-950/20 shrink-0">
         <a href="<?= url('dashboard') ?>"
-           class="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl bg-primary-800/80 hover:bg-primary-700 text-primary-100 hover:text-white text-xs font-bold transition-colors">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3"/>
+           class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-primary-200 hover:text-white hover:bg-primary-800/60 transition-all duration-200 group">
+            <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
             </svg>
-            <span>Kembali ke Dashboard Portal</span>
+            <span class="truncate">Kembali ke Portal Utama</span>
         </a>
     </div>
 </aside>

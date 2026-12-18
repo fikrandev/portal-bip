@@ -28,7 +28,7 @@ $panggilanCntSb = (int)($summary['panggilan_ortu'] ?? 0);
                 </div>
             <?php else: ?>
                 <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-500 to-rose-500 flex items-center justify-center shadow-lg text-white font-bold shrink-0">
-                    ⚠️
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"/></svg>
                 </div>
             <?php endif; ?>
             <div class="min-w-0">
@@ -159,22 +159,22 @@ $panggilanCntSb = (int)($summary['panggilan_ortu'] ?? 0);
             <ul class="space-y-1">
                 <li>
                     <a href="<?= url('mobile/pelanggaran-siswa') ?>" target="_blank"
-                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 hover:bg-primary-800/60 hover:text-white transition-all text-sm">
-                        <span class="text-base">📱</span>
+                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 font-medium hover:bg-primary-800/60 hover:text-white border border-transparent transition-all duration-200 group text-sm">
+                        <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 0 0 6 3.75v16.5a2.25 2.25 0 0 0 2.25 2.25h7.5A2.25 2.25 0 0 0 18 20.25V3.75a2.25 2.25 0 0 0-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3"/></svg>
                         <span class="truncate">Catat via Portal Guru</span>
                     </a>
                 </li>
                 <li>
                     <a href="<?= url('kelola-keterlambatan-siswa') ?>"
-                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 hover:bg-primary-800/60 hover:text-white transition-all text-sm">
-                        <span class="text-base">⏳</span>
+                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 font-medium hover:bg-primary-800/60 hover:text-white border border-transparent transition-all duration-200 group text-sm">
+                        <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg>
                         <span class="truncate">Keterlambatan Siswa</span>
                     </a>
                 </li>
                 <li>
                     <a href="<?= url('kelola-buku-angkatan-siswa') ?>"
-                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 hover:bg-primary-800/60 hover:text-white transition-all text-sm">
-                        <span class="text-base">📚</span>
+                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-primary-200 font-medium hover:bg-primary-800/60 hover:text-white border border-transparent transition-all duration-200 group text-sm">
+                        <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25"/></svg>
                         <span class="truncate">Buku Angkatan Siswa</span>
                     </a>
                 </li>
@@ -182,13 +182,14 @@ $panggilanCntSb = (int)($summary['panggilan_ortu'] ?? 0);
         </div>
     </div>
 
+    <!-- Sidebar Footer -->
     <div class="p-4 border-t border-primary-800/50 bg-primary-950/20 shrink-0">
         <a href="<?= url('dashboard') ?>"
-           class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-primary-200 hover:bg-primary-800/60 hover:text-white transition-colors text-sm font-medium">
-            <svg class="w-4 h-4 shrink-0 text-primary-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>
+           class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-primary-200 hover:text-white hover:bg-primary-800/60 transition-all duration-200 group">
+            <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
             </svg>
-            <span>Kembali ke Portal Utama</span>
+            <span class="truncate">Kembali ke Portal Utama</span>
         </a>
     </div>
 </aside>

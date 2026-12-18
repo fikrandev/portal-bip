@@ -186,11 +186,12 @@ $staffTotal = (int)($dashStats['total_support_staff'] ?? 0);
 
     <!-- Sidebar Footer -->
     <div class="p-4 border-t border-primary-800/50 bg-primary-950/20 shrink-0">
-        <a href="<?= url('dashboard') ?>" class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-primary-200 hover:text-white hover:bg-primary-800/60 transition-all duration-200 group">
+        <a href="<?= url('dashboard') ?>"
+           class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-primary-200 hover:text-white hover:bg-primary-800/60 transition-all duration-200 group">
             <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
             </svg>
-            <span class="truncate">Kembali ke Beranda</span>
+            <span class="truncate">Kembali ke Portal Utama</span>
         </a>
     </div>
 </aside>

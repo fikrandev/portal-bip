@@ -60,7 +60,7 @@ if (!function_exists('renderProkerSidebarLink')) {
                 </div>
             <?php else: ?>
                 <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-white font-black shadow-md shrink-0">
-                    📋
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25Z"/></svg>
                 </div>
             <?php endif; ?>
             <div class="min-w-0">
@@ -112,7 +112,7 @@ if (!function_exists('renderProkerSidebarLink')) {
         </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto overflow-x-hidden py-4 px-4 space-y-5">
+    <div class="flex-1 overflow-y-auto overflow-x-hidden custom-scrollbar py-4 px-4 space-y-5">
         <div>
             <h3 class="px-3 mb-2 text-[11px] font-bold text-primary-400 uppercase tracking-wider">Proker Support System</h3>
             <ul class="space-y-1">
@@ -151,10 +151,14 @@ if (!function_exists('renderProkerSidebarLink')) {
         </div>
     </div>
 
-    <div class="p-4 border-t border-primary-800/60 bg-primary-950/30 shrink-0">
-        <a href="<?= url('dashboard') ?>" class="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-xl bg-primary-800/70 hover:bg-primary-700 text-primary-100 text-xs font-bold transition-all">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/></svg>
-            Kembali ke Portal Utama
+    <!-- Sidebar Footer -->
+    <div class="p-4 border-t border-primary-800/50 bg-primary-950/20 shrink-0">
+        <a href="<?= url('dashboard') ?>"
+           class="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-primary-200 hover:text-white hover:bg-primary-800/60 transition-all duration-200 group">
+            <svg class="w-5 h-5 text-primary-400 group-hover:text-primary-300 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
+            </svg>
+            <span class="truncate">Kembali ke Portal Utama</span>
         </a>
     </div>
 </aside>
