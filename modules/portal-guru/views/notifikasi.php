@@ -60,7 +60,7 @@
                 <p class="text-[11.5px] text-slate-600 mt-1.5 leading-relaxed whitespace-pre-line"><?= e($n['message']) ?></p>
                 <?php if (!empty($n['link_url'])): ?>
                     <a href="<?= e($n['link_url']) ?>"
-                       onclick="event.stopPropagation(); window.BipNotifCenter && window.BipNotifCenter.markClick(<?= (int)$n['id'] ?>)"
+                       onclick="return openMobileNotifLink(event, this, <?= (int)$n['id'] ?>)"
                        class="mt-2.5 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-primary-600 text-white text-[11px] font-bold shadow-xs press-bounce">
                         <span><?= e($n['link_label'] ?: 'Buka Tautan') ?></span>
                         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
@@ -73,6 +73,24 @@
 </div>
 
 <script>
+function openMobileNotifLink(ev, linkEl, id) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const href = linkEl.getAttribute('href') || '';
+    const card = linkEl.closest('.mobile-notif-card');
+    if (card) card.classList.remove('ring-1', 'ring-primary-200', 'bg-primary-50/20');
+    const go = function() { if (href) window.location.assign(href); };
+    if (id && window.BipNotifCenter && typeof window.BipNotifCenter.markClick === 'function') {
+        Promise.race([
+            window.BipNotifCenter.markClick(id).catch(function() {}),
+            new Promise(function(r) { setTimeout(r, 350); })
+        ]).finally(go);
+    } else {
+        go();
+    }
+    return false;
+}
+
 function markOneMobileNotifRead(cardEl, id) {
     if (!id || !cardEl) return;
     if (cardEl.classList.contains('ring-1')) {

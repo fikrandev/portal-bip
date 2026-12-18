@@ -106,6 +106,7 @@
         activePopupId: null,
         popupQueue: [],
         autoSubTried: false,
+        mutationEpoch: 0,
     };
 
     function getSeenPushKey() {
@@ -512,27 +513,39 @@
         }
     }
 
-    function navigateFromNotification(rawHref, notifId) {
+    async function navigateFromNotification(rawHref, notifId) {
         if (!rawHref) return;
         const menu = document.getElementById('notif-dropdown-menu');
         if (menu) menu.classList.add('hidden');
 
         if (notifId > 0) {
+            state.mutationEpoch++;
             const matched = state.inboxItems.find(function (x) { return Number(x.id) === notifId; });
             if (matched && !matched.is_read) {
                 matched.is_read = true;
                 state.unreadCount = Math.max(0, state.unreadCount - 1);
                 updateUnreadBadges();
             }
+            const payloadStr = JSON.stringify({ notifikasi_id: notifId, platform: PLATFORM });
+            const clickUrl = apiUrl('api/notifikasi/click');
             try {
-                fetch(apiUrl('api/notifikasi/click'), {
+                // Pastikan request tandai-dibaca selesai sebelum pindah halaman (maks tunggu 350ms agar tetap responsif)
+                const reqPromise = fetch(clickUrl, {
                     method: 'POST',
                     credentials: 'same-origin',
                     keepalive: true,
+                    cache: 'no-store',
                     headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    body: JSON.stringify({ notifikasi_id: notifId, platform: PLATFORM })
+                    body: payloadStr
                 }).catch(function () {});
-            } catch (e) {}
+                await Promise.race([reqPromise, new Promise(function (resolve) { setTimeout(resolve, 350); })]);
+            } catch (e) {
+                try {
+                    if (navigator.sendBeacon) {
+                        navigator.sendBeacon(clickUrl, new Blob([payloadStr], { type: 'application/json' }));
+                    }
+                } catch (e2) {}
+            }
         }
 
         if (window.PortalRouter && typeof window.PortalRouter.invalidateCache === 'function') {
@@ -631,15 +644,29 @@
                     <p class="text-[11px] text-slate-600 mt-0.5 whitespace-pre-line line-clamp-3">${escapeHtml(it.pesan)}</p>
                     <div class="mt-1.5 flex items-center justify-between gap-2">
                         <span class="text-[10px] text-slate-400 truncate">${escapeHtml(it.created_by_name || 'Sistem')}</span>
-                        ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-no-pjax="1" data-click-id="${it.id}" class="bip-dd-link inline-block text-[11px] font-bold text-primary-600 hover:underline shrink-0">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                        <div class="flex items-center gap-2 shrink-0">
+                            ${!it.is_read ? `<button type="button" data-mark-one-id="${it.id}" class="bip-dd-mark-one text-[10px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer">✓ Dibaca</button>` : ''}
+                            ${it.link_url ? `<a href="${escapeHtml(it.link_url)}" data-no-pjax="1" data-click-id="${it.id}" class="bip-dd-link inline-block text-[11px] font-bold text-primary-600 hover:underline shrink-0">${escapeHtml(it.link_label || 'Buka Tautan')} ↗</a>` : ''}
+                        </div>
                     </div>
                 </div>
             `;
         }).join('');
 
+        listEl.querySelectorAll('.bip-dd-mark-one').forEach(function (btnEl) {
+            btnEl.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                const nid = Number(btnEl.getAttribute('data-mark-one-id') || 0);
+                if (nid > 0) {
+                    markOneRead(nid);
+                }
+            });
+        });
+
         listEl.querySelectorAll('.bip-dd-item').forEach(function (cardEl) {
             cardEl.addEventListener('click', function (ev) {
-                if (ev.target && ev.target.closest('.bip-dd-link')) return;
+                if (ev.target && (ev.target.closest('.bip-dd-link') || ev.target.closest('.bip-dd-mark-one'))) return;
                 const nid = Number(cardEl.getAttribute('data-item-id') || 0);
                 if (nid > 0) {
                     const matched = state.inboxItems.find(function (x) { return Number(x.id) === nid; });
@@ -648,11 +675,7 @@
                         return;
                     }
                     if (matched && !matched.is_read) {
-                        matched.is_read = true;
-                        state.unreadCount = Math.max(0, state.unreadCount - 1);
-                        updateUnreadBadges();
-                        renderTopbarDropdown();
-                        postJson('api/notifikasi/read', { notifikasi_id: nid, platform: PLATFORM }).catch(function () {});
+                        markOneRead(nid);
                     }
                 }
             });
@@ -717,20 +740,69 @@
         }
     }
 
-    async function markAllRead() {
+    async function markOneRead(nid) {
+        const idNum = Number(nid || 0);
+        if (idNum <= 0) return { success: false };
+        const myEpoch = ++state.mutationEpoch;
+        const matched = state.inboxItems.find(function (x) { return Number(x.id) === idNum; });
+        if (matched && !matched.is_read) {
+            matched.is_read = true;
+            state.unreadCount = Math.max(0, state.unreadCount - 1);
+            updateUnreadBadges();
+            renderTopbarDropdown();
+        }
         try {
-            const res = await postJson('api/notifikasi/read', { all: 1, platform: PLATFORM });
-            if (res && res.success) {
-                state.unreadCount = 0;
-                state.inboxItems = state.inboxItems.map(function (it) {
-                    return Object.assign({}, it, { is_read: true });
-                });
+            const res = await postJson('api/notifikasi/read', { notifikasi_id: idNum, platform: PLATFORM });
+            if (res && res.success && myEpoch === state.mutationEpoch) {
+                if (typeof res.unread_count === 'number') {
+                    state.unreadCount = res.unread_count;
+                }
+                if (Array.isArray(res.inbox_items)) {
+                    state.inboxItems = res.inbox_items;
+                }
                 updateUnreadBadges();
                 renderTopbarDropdown();
             }
             return res;
         } catch (e) {
             return { success: false };
+        }
+    }
+
+    async function markAllRead() {
+        const myEpoch = ++state.mutationEpoch;
+        const markAllBtn = document.getElementById('notif-dropdown-mark-all');
+        const prevBtnText = markAllBtn ? markAllBtn.textContent : '';
+        if (markAllBtn) {
+            markAllBtn.disabled = true;
+            markAllBtn.textContent = 'Menyimpan...';
+        }
+        // Optimistic update langsung hilangkan badge lonceng
+        state.unreadCount = 0;
+        state.inboxItems = state.inboxItems.map(function (it) {
+            return Object.assign({}, it, { is_read: true });
+        });
+        updateUnreadBadges();
+        renderTopbarDropdown();
+
+        try {
+            const res = await postJson('api/notifikasi/read', { all: 1, platform: PLATFORM });
+            if (res && res.success && myEpoch === state.mutationEpoch) {
+                state.unreadCount = typeof res.unread_count === 'number' ? res.unread_count : 0;
+                if (Array.isArray(res.inbox_items)) {
+                    state.inboxItems = res.inbox_items;
+                }
+                updateUnreadBadges();
+                renderTopbarDropdown();
+            }
+            return res;
+        } catch (e) {
+            return { success: false };
+        } finally {
+            if (markAllBtn) {
+                markAllBtn.disabled = false;
+                markAllBtn.textContent = prevBtnText || 'Tandai Semua Dibaca';
+            }
         }
     }
 
@@ -834,14 +906,17 @@
     // ── Polling Feed Engine ─────────────────────────────────────────────
     let firstFetchDone = false;
     async function fetchFeed() {
+        const fetchEpoch = state.mutationEpoch;
         try {
-            const res = await fetch(apiUrl(`api/notifikasi/feed?platform=${encodeURIComponent(PLATFORM)}`), {
+            const res = await fetch(apiUrl(`api/notifikasi/feed?platform=${encodeURIComponent(PLATFORM)}&_=${Date.now()}`), {
                 credentials: 'same-origin',
                 cache: 'no-store',
             });
             if (!res.ok) return;
             const data = await res.json();
             if (!data || !data.success) return;
+            // Abaikan hasil polling lama jika user baru saja klik Tandai Dibaca saat polling sedang berlangsung
+            if (fetchEpoch !== state.mutationEpoch) return;
 
             state.userId = Number(data.user_id || 0);
             state.vapidPublicKey = data.vapid_public_key || '';
@@ -897,7 +972,7 @@
             return postJson('api/notifikasi/click', { notifikasi_id: id, platform: PLATFORM });
         },
         markRead: function (id) {
-            return postJson('api/notifikasi/read', { notifikasi_id: id, platform: PLATFORM });
+            return markOneRead(id);
         },
         rebindTopbar: bindTopbarBell,
     };

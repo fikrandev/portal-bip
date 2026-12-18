@@ -426,6 +426,7 @@ class PusatNotifikasiController
             session_write_close();
         }
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         if ($userId <= 0) {
             http_response_code(401);
@@ -448,6 +449,7 @@ class PusatNotifikasiController
         echo json_encode([
             'success'      => true,
             'unread_count' => $feed['unread_count'],
+            'inbox_items'  => $feed['inbox_items'],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
@@ -462,6 +464,7 @@ class PusatNotifikasiController
             session_write_close();
         }
         header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
         if ($userId <= 0) {
             http_response_code(401);
@@ -480,8 +483,12 @@ class PusatNotifikasiController
         if ($notifId > 0) {
             PusatNotifikasiModel::markRead($userId, $notifId, $platform, true);
         }
+        $feed = PusatNotifikasiModel::getFeedForUser($userId, $platform);
 
-        echo json_encode(['success' => true]);
+        echo json_encode([
+            'success'      => true,
+            'unread_count' => $feed['unread_count'],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }
 

@@ -1853,7 +1853,8 @@ class PusatNotifikasiModel
 
         $pushItems = [];
         $popupItems = [];
-        $inboxItems = [];
+        $unreadInbox = [];
+        $readInbox = [];
         $unreadCount = 0;
 
         foreach ($rows as $row) {
@@ -1911,8 +1912,12 @@ class PusatNotifikasiModel
                 'is_read'              => $isRead,
             ];
 
-            if (count($inboxItems) < 30) {
-                $inboxItems[] = $item;
+            if (!$isRead) {
+                if (count($unreadInbox) < 30) {
+                    $unreadInbox[] = $item;
+                }
+            } elseif (count($readInbox) < 30) {
+                $readInbox[] = $item;
             }
             if ($item['tipe'] === 'push' && count($pushItems) < 20) {
                 $pushItems[] = $item;
@@ -1921,6 +1926,9 @@ class PusatNotifikasiModel
                 $popupItems[] = $item;
             }
         }
+
+        // Prioritaskan notifikasi belum dibaca agar selalu tampil di lonceng, diikuti riwayat terbaru (maks 30 item)
+        $inboxItems = array_slice(array_merge($unreadInbox, $readInbox), 0, 30);
 
         return [
             'push_items'   => $pushItems,
@@ -1931,7 +1939,7 @@ class PusatNotifikasiModel
     }
 
     /**
-     * Tandai notifikasi sebagai sudah dibaca (atau semua notifikasi aktif pada feed user)
+     * Tandai notifikasi sebagai sudah dibaca (atau SELURUH notifikasi aktif yang belum dibaca milik user tanpa batas 30 item)
      */
     public static function markRead(int $userId, ?int $notifikasiId, string $platform = 'web', bool $isClick = false): bool
     {
@@ -1960,7 +1968,47 @@ class PusatNotifikasiModel
             return true;
         }
 
-        $feed = self::getFeedForUser($userId, $platform);
+        // Tandai SEMUA notifikasi aktif yang belum dibaca oleh user ini (tidak dibatasi 30 item inbox!)
+        $profile = self::resolveUserProfile($userId);
+        if (empty($profile['is_active'])) {
+            return true;
+        }
+
+        $isAdminViewer = !empty($profile['is_admin']);
+        if ($isAdminViewer) {
+            $unreadRows = self::db()->findAll("
+                SELECT n.*
+                FROM `pusat_notifikasi` n
+                LEFT JOIN `pusat_notifikasi_reads` r
+                       ON r.notifikasi_id = n.id AND r.user_id = ?
+                WHERE n.status = 'aktif'
+                  AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
+                  AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
+                  AND COALESCE(r.is_read, 0) = 0
+                ORDER BY n.id DESC
+            ", [$userId, $now, $now]);
+        } else {
+            $unreadRows = self::db()->findAll("
+                SELECT n.*
+                FROM `pusat_notifikasi` n
+                LEFT JOIN `pusat_notifikasi_reads` r
+                       ON r.notifikasi_id = n.id AND r.user_id = ?
+                WHERE n.status = 'aktif'
+                  AND (n.mulai_at IS NULL OR n.mulai_at <= ?)
+                  AND (n.berakhir_at IS NULL OR n.berakhir_at >= ?)
+                  AND COALESCE(r.is_read, 0) = 0
+                  AND (
+                      n.target_jenis_akun <> 'users'
+                      OR FIND_IN_SET(?, REPLACE(COALESCE(n.target_role_ids, ''), ' ', '')) > 0
+                  )
+                ORDER BY n.id DESC
+            ", [$userId, $now, $now, (string)$userId]);
+        }
+
+        if (empty($unreadRows)) {
+            return true;
+        }
+
         $stmt = self::db()->getConnection()->prepare("
             INSERT INTO `pusat_notifikasi_reads` (notifikasi_id, user_id, platform, is_read, read_at)
             VALUES (?, ?, ?, 1, ?)
@@ -1969,9 +2017,12 @@ class PusatNotifikasiModel
                 is_read = 1,
                 read_at = COALESCE(read_at, VALUES(read_at))
         ");
-        foreach ($feed['inbox_items'] as $item) {
-            if (empty($item['is_read'])) {
-                $stmt->execute([(int)$item['id'], $userId, $platform, $now]);
+        foreach ($unreadRows as $row) {
+            $rowPlatform = ((string)($row['target_platform'] ?? 'both') === 'mobile') ? 'mobile' : 'web';
+            $matches = self::doesNotificationMatchUser($row, $profile, $platform)
+                || ($rowPlatform !== $platform && self::doesNotificationMatchUser($row, $profile, $rowPlatform));
+            if ($matches) {
+                $stmt->execute([(int)$row['id'], $userId, $platform, $now]);
             }
         }
         return true;
