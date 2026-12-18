@@ -126,7 +126,13 @@
 
                                     <p class="text-xs text-slate-500">
                                         Tipe: <span class="font-semibold text-slate-700"><?= e($item['tipe_karir']) ?></span> • 
-                                        <?= !empty($item['is_otomatis']) ? '<span class="text-blue-600 font-semibold">🤖 Otomatis dari SK</span>' : '<span class="text-purple-600 font-semibold">✍️ Input Manual</span>' ?>
+                                        <?php if (($item['tipe_karir'] ?? '') === 'Kepanitiaan' || !empty($item['panitia_anggota_id'])): ?>
+                                            <span class="text-violet-700 font-semibold">📋 Otomatis dari Kelola Panitia</span>
+                                        <?php elseif (!empty($item['is_otomatis'])): ?>
+                                            <span class="text-blue-600 font-semibold">🤖 Otomatis dari SK</span>
+                                        <?php else: ?>
+                                            <span class="text-purple-600 font-semibold">✍️ Input Manual</span>
+                                        <?php endif; ?>
                                     </p>
                                 </div>
 

@@ -28,7 +28,7 @@ class PanitiaModel
         self::$initialized = true;
 
         $needsSchema = true;
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v3')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_panitia', 'v4')) {
             $needsSchema = false;
         }
 
@@ -46,6 +46,7 @@ class PanitiaModel
                     `tanggal_selesai` DATE NOT NULL,
                     `status` ENUM('aktif','selesai','nonaktif') NOT NULL DEFAULT 'aktif',
                     `sync_penggajian` TINYINT(1) NOT NULL DEFAULT 1,
+                    `min_kehadiran_persen` TINYINT(3) UNSIGNED NOT NULL DEFAULT 80,
                     `menimbang` TEXT DEFAULT NULL,
                     `mengingat` TEXT DEFAULT NULL,
                     `memutuskan` TEXT DEFAULT NULL,
@@ -85,7 +86,7 @@ class PanitiaModel
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ");
 
-            // Pastikan kolom link persuratan & kolom uraian tugas / peran divisi tersedia
+            // Pastikan kolom link persuratan, min_kehadiran_persen & kolom uraian tugas / peran divisi tersedia
             try {
                 $colsPk = $pdo->query("SHOW COLUMNS FROM `panitia_kegiatan`")->fetchAll(PDO::FETCH_COLUMN);
                 if (!in_array('persuratan_surat_id', $colsPk, true)) {
@@ -93,6 +94,55 @@ class PanitiaModel
                 }
                 if (!in_array('persuratan_scope', $colsPk, true)) {
                     $pdo->exec("ALTER TABLE `panitia_kegiatan` ADD COLUMN `persuratan_scope` VARCHAR(20) NULL DEFAULT NULL AFTER `persuratan_surat_id`");
+                }
+                if (!in_array('min_kehadiran_persen', $colsPk, true)) {
+                    $pdo->exec("ALTER TABLE `panitia_kegiatan` ADD COLUMN `min_kehadiran_persen` TINYINT(3) UNSIGNED NOT NULL DEFAULT 80 AFTER `sync_penggajian`");
+                }
+            } catch (Throwable $e) {}
+
+            // Tabel Absensi Panitia: Sesi Rapat/Kegiatan & Detail Kehadiran Anggota
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `panitia_absensi_sesi` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `panitia_id` INT(11) NOT NULL,
+                    `nama_sesi` VARCHAR(180) NOT NULL,
+                    `tanggal` DATE NOT NULL,
+                    `waktu_mulai` VARCHAR(10) DEFAULT NULL,
+                    `waktu_selesai` VARCHAR(10) DEFAULT NULL,
+                    `lokasi` VARCHAR(150) DEFAULT NULL,
+                    `keterangan` VARCHAR(255) DEFAULT NULL,
+                    `created_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_pas_panitia_tgl` (`panitia_id`, `tanggal`, `id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `panitia_absensi_detail` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `sesi_id` INT(11) NOT NULL,
+                    `panitia_id` INT(11) NOT NULL,
+                    `pegawai_id` BIGINT(20) UNSIGNED NOT NULL,
+                    `status` ENUM('Hadir','Izin','Sakit','Alpa') NOT NULL DEFAULT 'Hadir',
+                    `catatan` VARCHAR(255) DEFAULT NULL,
+                    `updated_by` BIGINT(20) UNSIGNED DEFAULT NULL,
+                    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_pad_sesi_peg` (`sesi_id`, `pegawai_id`),
+                    KEY `idx_pad_panitia_peg` (`panitia_id`, `pegawai_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+
+            // Tambah kolom tautan panitia_anggota_id di tabel pegawai_karir agar kepanitiaan otomatis masuk Riwayat Karir Pegawai
+            try {
+                $hasKarirTable = $pdo->query("SHOW TABLES LIKE 'pegawai_karir'")->fetchColumn();
+                if ($hasKarirTable) {
+                    $colsKarir = $pdo->query("SHOW COLUMNS FROM `pegawai_karir`")->fetchAll(PDO::FETCH_COLUMN);
+                    if (!in_array('panitia_anggota_id', $colsKarir, true)) {
+                        $pdo->exec("ALTER TABLE `pegawai_karir` ADD COLUMN `panitia_anggota_id` INT(11) NULL DEFAULT NULL AFTER `penugasan_id`, ADD KEY `idx_pk_panitia_anggota` (`panitia_anggota_id`)");
+                    }
                 }
             } catch (Throwable $e) {}
 
@@ -131,8 +181,11 @@ class PanitiaModel
             // Seed template divisi default jika tabel masih kosong
             self::seedDefaultDivisiTemplates();
 
+            // Backfill seluruh data kepanitiaan yang sudah ada ke Riwayat Karir Pegawai (idempoten)
+            self::syncAllPanitiaToKarir();
+
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('kelola_panitia', 'v3');
+                SecurityHelper::markSchemaStamp('kelola_panitia', 'v4');
             }
         }
 
@@ -590,7 +643,9 @@ class PanitiaModel
         $rows = self::db()->findAll("
             SELECT pk.*,
                    COALESCE(ag.total_anggota, 0) AS total_anggota,
-                   COALESCE(ag.total_insentif, 0) AS total_insentif
+                   COALESCE(ag.total_insentif, 0) AS total_insentif_dasar,
+                   COALESCE(ag.total_insentif, 0) AS total_insentif,
+                   COALESCE(ss.total_sesi, 0) AS total_sesi
             FROM `panitia_kegiatan` pk
             LEFT JOIN (
                 SELECT panitia_id,
@@ -600,10 +655,40 @@ class PanitiaModel
                 WHERE is_active = 1
                 GROUP BY panitia_id
             ) ag ON ag.panitia_id = pk.id
+            LEFT JOIN (
+                SELECT panitia_id, COUNT(*) AS total_sesi
+                FROM `panitia_absensi_sesi`
+                GROUP BY panitia_id
+            ) ss ON ss.panitia_id = pk.id
             WHERE " . implode(' AND ', $where) . "
             ORDER BY (pk.status = 'aktif' AND CURDATE() BETWEEN pk.tanggal_mulai AND pk.tanggal_selesai) DESC,
                      pk.tanggal_mulai DESC, pk.id DESC
         ", $params);
+
+        // Hitung insentif efektif berbasis absensi untuk panitia yang sudah memiliki sesi absensi
+        $panIdsWithSesi = [];
+        foreach ($rows as $r) {
+            if ((int)($r['total_sesi'] ?? 0) > 0) {
+                $panIdsWithSesi[] = (int)$r['id'];
+            }
+        }
+        $effTotalsByPan = [];
+        if (!empty($panIdsWithSesi)) {
+            $attSummaries = self::getAttendanceSummariesForPanitias($panIdsWithSesi);
+            $phPan = implode(',', array_fill(0, count($panIdsWithSesi), '?'));
+            $agRows = self::db()->findAll("
+                SELECT panitia_id, pegawai_id, insentif
+                FROM `panitia_anggota`
+                WHERE is_active = 1 AND panitia_id IN ({$phPan})
+            ", $panIdsWithSesi);
+            foreach ($agRows as $ar) {
+                $pId = (int)$ar['panitia_id'];
+                $pegId = (int)$ar['pegawai_id'];
+                $sum = $attSummaries[$pId] ?? null;
+                $calc = self::calculateEffectiveInsentif((float)$ar['insentif'], $sum, $pegId);
+                $effTotalsByPan[$pId] = ($effTotalsByPan[$pId] ?? 0.0) + $calc['insentif_efektif'];
+            }
+        }
 
         $statusFilter = trim((string)($filters['status'] ?? ''));
         $out = [];
@@ -613,6 +698,11 @@ class PanitiaModel
             $r['eff_label']  = $eff['label'];
             $r['is_running'] = $eff['is_running'];
             $r['sisa_hari']  = $eff['sisa_hari'];
+            $r['min_kehadiran_persen'] = max(1, min(100, (int)($r['min_kehadiran_persen'] ?? 80)));
+            $r['total_sesi'] = (int)($r['total_sesi'] ?? 0);
+            if ($r['total_sesi'] > 0 && array_key_exists((int)$r['id'], $effTotalsByPan)) {
+                $r['total_insentif'] = $effTotalsByPan[(int)$r['id']];
+            }
 
             if ($statusFilter !== '' && $statusFilter !== 'semua') {
                 if ($statusFilter === 'berjalan' && !$eff['is_running']) {
@@ -643,15 +733,44 @@ class PanitiaModel
         $row['eff_label']  = $eff['label'];
         $row['is_running'] = $eff['is_running'];
         $row['sisa_hari']  = $eff['sisa_hari'];
+        $row['min_kehadiran_persen'] = max(1, min(100, (int)($row['min_kehadiran_persen'] ?? 80)));
         $row['anggota']    = self::getAnggotaByPanitia($id);
-        $totIns = 0.0;
-        foreach ($row['anggota'] as $ag) {
+
+        $attSummary = self::getAttendanceSummaryByPanitia($id, $row['min_kehadiran_persen']);
+        $row['total_sesi'] = (int)$attSummary['total_sesi'];
+        $row['attendance_summary'] = $attSummary;
+
+        $totDasar = 0.0;
+        $totEff = 0.0;
+        $memenuhiCount = 0;
+        foreach ($row['anggota'] as &$ag) {
+            $baseIns = (float)$ag['insentif'];
+            $calc = self::calculateEffectiveInsentif($baseIns, $attSummary, (int)$ag['pegawai_id']);
+            $ag['insentif_dasar']       = $baseIns;
+            $ag['insentif_efektif']     = $calc['insentif_efektif'];
+            $ag['hadir_count']          = $calc['hadir'];
+            $ag['izin_count']           = $calc['izin'];
+            $ag['sakit_count']          = $calc['sakit'];
+            $ag['alpa_count']           = $calc['alpa'];
+            $ag['total_sesi']           = $calc['total_sesi'];
+            $ag['persen_hadir']         = $calc['persen_hadir'];
+            $ag['min_kehadiran_persen'] = $calc['min_kehadiran_persen'];
+            $ag['memenuhi_absensi']     = $calc['memenuhi_absensi'];
+            $ag['insentif_persen']      = $calc['insentif_persen'];
             if ((int)$ag['is_active'] === 1) {
-                $totIns += (float)$ag['insentif'];
+                $totDasar += $baseIns;
+                $totEff += $calc['insentif_efektif'];
+                if ($calc['memenuhi_absensi']) {
+                    $memenuhiCount++;
+                }
             }
         }
-        $row['total_anggota']  = count($row['anggota']);
-        $row['total_insentif'] = $totIns;
+        unset($ag);
+
+        $row['total_anggota']        = count($row['anggota']);
+        $row['total_insentif_dasar'] = $totDasar;
+        $row['total_insentif']       = $totEff;
+        $row['memenuhi_count']       = $memenuhiCount;
         return $row;
     }
 
@@ -744,6 +863,9 @@ class PanitiaModel
         $tglSelesai  = trim((string)($data['tanggal_selesai'] ?? ''));
         $status      = in_array($data['status'] ?? 'aktif', ['aktif', 'selesai', 'nonaktif'], true) ? $data['status'] : 'aktif';
         $syncGaji    = !empty($data['sync_penggajian']) ? 1 : 0;
+        $minHadir    = isset($data['min_kehadiran_persen']) && $data['min_kehadiran_persen'] !== ''
+            ? max(1, min(100, (int)$data['min_kehadiran_persen']))
+            : 80;
 
         if ($nama === '') {
             throw new InvalidArgumentException('Nama Kepanitiaan wajib diisi.');
@@ -771,6 +893,7 @@ class PanitiaModel
                 UPDATE `panitia_kegiatan`
                 SET `nama_panitia` = ?, `nomor_sk` = ?, `tanggal_sk` = ?, `unit` = ?,
                     `tanggal_mulai` = ?, `tanggal_selesai` = ?, `status` = ?, `sync_penggajian` = ?,
+                    `min_kehadiran_persen` = ?,
                     `menimbang` = ?, `mengingat` = ?, `memutuskan` = ?, `kota_sk` = ?,
                     `penandatangan_nama` = ?, `penandatangan_jabatan` = ?, `penandatangan_niy` = ?,
                     `keterangan` = ?, `updated_at` = NOW()
@@ -778,6 +901,7 @@ class PanitiaModel
             ", [
                 $nama, $nomorSk, $tanggalSk, $unit,
                 $tglMulai, $tglSelesai, $status, $syncGaji,
+                $minHadir,
                 $menimbang, $mengingat, $memutuskan, $kotaSk,
                 $ttdNama, $ttdJabatan, $ttdNiy, $keterangan, $id,
             ]);
@@ -797,6 +921,8 @@ class PanitiaModel
                 !empty($existing['persuratan_surat_id']) ? (int)$existing['persuratan_surat_id'] : null,
                 (string)($existing['persuratan_scope'] ?? '')
             );
+            // Sinkronkan perubahan panitia (nama, SK, tanggal, status) ke Riwayat Karir Pegawai
+            self::syncPanitiaToKarir($id);
             return $id;
         }
 
@@ -826,15 +952,15 @@ class PanitiaModel
         self::db()->query("
             INSERT INTO `panitia_kegiatan` (
                 `nama_panitia`, `nomor_sk`, `tanggal_sk`, `unit`,
-                `tanggal_mulai`, `tanggal_selesai`, `status`, `sync_penggajian`,
+                `tanggal_mulai`, `tanggal_selesai`, `status`, `sync_penggajian`, `min_kehadiran_persen`,
                 `menimbang`, `mengingat`, `memutuskan`, `kota_sk`,
                 `penandatangan_nama`, `penandatangan_jabatan`, `penandatangan_niy`,
                 `persuratan_surat_id`, `persuratan_scope`,
                 `keterangan`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ", [
             $nama, $nomorSk, $tanggalSk, $unit,
-            $tglMulai, $tglSelesai, $status, $syncGaji,
+            $tglMulai, $tglSelesai, $status, $syncGaji, $minHadir,
             $menimbang, $mengingat, $memutuskan, $kotaSk,
             $ttdNama, $ttdJabatan, $ttdNiy,
             $persuratanId, $skInfo['scope'],
@@ -922,6 +1048,7 @@ class PanitiaModel
             return false;
         }
         self::db()->query("UPDATE `panitia_kegiatan` SET `status` = ?, `updated_at` = NOW() WHERE `id` = ?", [$status, $id]);
+        self::syncPanitiaToKarir($id);
         return true;
     }
 
@@ -943,6 +1070,9 @@ class PanitiaModel
                 }
             }
         } catch (Throwable $e) {}
+        self::removePanitiaFromKarir($id);
+        self::db()->query("DELETE FROM `panitia_absensi_detail` WHERE `panitia_id` = ?", [$id]);
+        self::db()->query("DELETE FROM `panitia_absensi_sesi` WHERE `panitia_id` = ?", [$id]);
         self::db()->query("DELETE FROM `panitia_anggota` WHERE `panitia_id` = ?", [$id]);
         self::db()->query("DELETE FROM `panitia_kegiatan` WHERE `id` = ?", [$id]);
         return true;
@@ -1133,7 +1263,9 @@ class PanitiaModel
             $ag['nama_tampil'] = trim((string)$ag['nama_pegawai'] . ($g !== '' && stripos((string)$ag['nama_pegawai'], $g) === false ? ', ' . $g : ''));
             $groups[$gKey]['members'][] = $ag;
             if ((int)($ag['is_active'] ?? 1) === 1) {
-                $groups[$gKey]['total_insentif'] += (float)($ag['insentif'] ?? 0);
+                $effIns = array_key_exists('insentif_efektif', $ag) ? (float)$ag['insentif_efektif'] : (float)($ag['insentif'] ?? 0);
+                $groups[$gKey]['total_insentif'] += $effIns;
+                $groups[$gKey]['total_insentif_dasar'] = ($groups[$gKey]['total_insentif_dasar'] ?? 0.0) + (float)($ag['insentif'] ?? 0);
             }
         }
         return array_values($groups);
@@ -1210,6 +1342,7 @@ class PanitiaModel
                     ", [$panitiaId, $pegawaiIds[$k], $jabatan, $seksi, $peranDivisi, $uraianTugas, $insentif, $urutan, $isActive, $catatan]);
                 }
             }
+            self::syncPanitiaToKarir($panitiaId);
             return count($pegawaiIds);
         }
 
@@ -1230,6 +1363,7 @@ class PanitiaModel
             ", [$panitiaId, $pid, $jabatan, $seksi, $peranDivisi, $uraianTugas, $insentif, $urutan, $isActive, $catatan]);
             $savedCount++;
         }
+        self::syncPanitiaToKarir($panitiaId);
         return $savedCount;
     }
 
@@ -1239,6 +1373,7 @@ class PanitiaModel
         if ($id <= 0) {
             return false;
         }
+        self::removeAnggotaFromKarir($id);
         self::db()->query("DELETE FROM `panitia_anggota` WHERE `id` = ?", [$id]);
         return true;
     }
@@ -1292,6 +1427,7 @@ class PanitiaModel
                        pk.unit,
                        pk.tanggal_mulai,
                        pk.tanggal_selesai,
+                       pk.min_kehadiran_persen,
                        p.nama AS nama_pegawai,
                        p.gelar,
                        p.niy
@@ -1312,15 +1448,452 @@ class PanitiaModel
             return [];
         }
 
+        $panIds = array_values(array_unique(array_map(static fn($r) => (int)$r['panitia_id'], $rows)));
+        $attSummaries = !empty($panIds) ? self::getAttendanceSummariesForPanitias($panIds) : [];
+
         $map = [];
         foreach ($rows as $r) {
             $pid = (int)$r['pegawai_id'];
+            $panId = (int)$r['panitia_id'];
             $g = trim((string)($r['gelar'] ?? ''));
             $r['nama_tampil'] = trim((string)$r['nama_pegawai'] . ($g !== '' && stripos((string)$r['nama_pegawai'], $g) === false ? ', ' . $g : ''));
-            $r['insentif'] = (float)$r['insentif'];
+            $baseIns = (float)$r['insentif'];
+            $calc = self::calculateEffectiveInsentif($baseIns, $attSummaries[$panId] ?? null, $pid);
+            $r['insentif_dasar']       = $baseIns;
+            $r['insentif']             = $calc['insentif_efektif'];
+            $r['hadir_count']          = $calc['hadir'];
+            $r['izin_count']           = $calc['izin'];
+            $r['sakit_count']          = $calc['sakit'];
+            $r['alpa_count']           = $calc['alpa'];
+            $r['total_sesi']           = $calc['total_sesi'];
+            $r['persen_hadir']         = $calc['persen_hadir'];
+            $r['min_kehadiran_persen'] = $calc['min_kehadiran_persen'];
+            $r['memenuhi_absensi']     = $calc['memenuhi_absensi'];
+            $r['insentif_persen']      = $calc['insentif_persen'];
             $map[$pid][] = $r;
         }
         return $map;
+    }
+
+    // =========================================================================
+    // SINKRONISASI KEPANITIAAN -> RIWAYAT KARIR PEGAWAI (pegawai_karir)
+    // =========================================================================
+
+    /**
+     * Sinkronkan semua data kepanitiaan yang ada ke tabel pegawai_karir (idempoten)
+     */
+    public static function syncAllPanitiaToKarir(): void
+    {
+        try {
+            $pdo = self::db()->getConnection();
+            if (!$pdo->query("SHOW TABLES LIKE 'pegawai_karir'")->fetchColumn()) {
+                return;
+            }
+            $rows = self::db()->findAll("SELECT id FROM `panitia_kegiatan` ORDER BY id ASC");
+            foreach ($rows as $r) {
+                self::syncPanitiaToKarir((int)$r['id']);
+            }
+        } catch (Throwable $e) {
+            error_log('PanitiaModel syncAllPanitiaToKarir error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Sinkronkan seluruh anggota dari satu kepanitiaan ke tabel pegawai_karir
+     */
+    public static function syncPanitiaToKarir(int $panitiaId): void
+    {
+        if ($panitiaId <= 0) {
+            return;
+        }
+        try {
+            $pdo = self::db()->getConnection();
+            if (!$pdo->query("SHOW TABLES LIKE 'pegawai_karir'")->fetchColumn()) {
+                return;
+            }
+            $cols = $pdo->query("SHOW COLUMNS FROM `pegawai_karir`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('panitia_anggota_id', $cols, true)) {
+                $pdo->exec("ALTER TABLE `pegawai_karir` ADD COLUMN `panitia_anggota_id` INT(11) NULL DEFAULT NULL AFTER `penugasan_id`, ADD KEY `idx_pk_panitia_anggota` (`panitia_anggota_id`)");
+            }
+
+            $pan = self::db()->find("SELECT * FROM `panitia_kegiatan` WHERE `id` = ? LIMIT 1", [$panitiaId]);
+            if (!$pan) {
+                return;
+            }
+            $anggotaRows = self::db()->findAll("SELECT * FROM `panitia_anggota` WHERE `panitia_id` = ?", [$panitiaId]);
+            $today = date('Y-m-d');
+            $namaPan = trim((string)($pan['nama_panitia'] ?? 'Kepanitiaan'));
+            $unitPan = trim((string)($pan['unit'] ?? 'Yayasan')) ?: 'Yayasan';
+            $noSk    = trim((string)($pan['nomor_sk'] ?? '')) ?: null;
+            $tglSk   = !empty($pan['tanggal_sk']) ? $pan['tanggal_sk'] : null;
+            $tmt     = !empty($pan['tanggal_mulai']) ? $pan['tanggal_mulai'] : $today;
+            $tst     = !empty($pan['tanggal_selesai']) ? $pan['tanggal_selesai'] : null;
+            $ttd     = trim((string)($pan['penandatangan_nama'] ?? '')) ?: null;
+
+            foreach ($anggotaRows as $ag) {
+                $agId   = (int)$ag['id'];
+                $pegId  = (int)$ag['pegawai_id'];
+                $jabPan = trim((string)($ag['jabatan_panitia'] ?? 'Anggota')) ?: 'Anggota';
+                $seksi  = trim((string)($ag['seksi'] ?? ''));
+
+                $jabLabel = $seksi !== ''
+                    ? "{$jabPan} ({$seksi}) — {$namaPan}"
+                    : "{$jabPan} — {$namaPan}";
+                if (function_exists('mb_substr')) {
+                    $jabLabel = mb_substr($jabLabel, 0, 190);
+                } else {
+                    $jabLabel = substr($jabLabel, 0, 190);
+                }
+
+                if ((int)($ag['is_active'] ?? 1) !== 1 || ($pan['status'] ?? '') === 'nonaktif') {
+                    $karirStatus = 'Nonaktif';
+                } elseif (($pan['status'] ?? '') === 'selesai' || ($tst !== null && $today > $tst)) {
+                    $karirStatus = 'Selesai';
+                } else {
+                    $karirStatus = 'Aktif';
+                }
+
+                $ketParts = ["Otomatis dari Kelola Panitia: {$namaPan}"];
+                if ($seksi !== '') {
+                    $ketParts[] = "Divisi: {$seksi}";
+                }
+                $ketParts[] = "Jabatan: {$jabPan}";
+                $keterangan = implode(' • ', $ketParts);
+
+                $existing = self::db()->find("SELECT id FROM `pegawai_karir` WHERE `panitia_anggota_id` = ? LIMIT 1", [$agId]);
+                $payload = [
+                    'pegawai_id'         => $pegId,
+                    'panitia_anggota_id' => $agId,
+                    'tipe_karir'         => 'Kepanitiaan',
+                    'unit_tugas'         => $unitPan,
+                    'jabatan'            => $jabLabel,
+                    'no_sk'              => $noSk,
+                    'tanggal_sk'         => $tglSk,
+                    'tmt_mulai'          => $tmt,
+                    'tst_selesai'        => $tst,
+                    'penandatangan_sk'   => $ttd,
+                    'status'             => $karirStatus,
+                    'keterangan'         => $keterangan,
+                    'is_otomatis'        => 1,
+                ];
+                if ($existing) {
+                    self::db()->update('pegawai_karir', $payload, 'id = ?', [(int)$existing['id']]);
+                } else {
+                    self::db()->insert('pegawai_karir', $payload);
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('PanitiaModel syncPanitiaToKarir error: ' . $e->getMessage());
+        }
+    }
+
+    public static function removeAnggotaFromKarir(int $anggotaId): void
+    {
+        if ($anggotaId <= 0) {
+            return;
+        }
+        try {
+            self::db()->query("DELETE FROM `pegawai_karir` WHERE `panitia_anggota_id` = ?", [$anggotaId]);
+        } catch (Throwable $e) {}
+    }
+
+    public static function removePanitiaFromKarir(int $panitiaId): void
+    {
+        if ($panitiaId <= 0) {
+            return;
+        }
+        try {
+            self::db()->query("
+                DELETE FROM `pegawai_karir`
+                WHERE `panitia_anggota_id` IN (
+                    SELECT id FROM `panitia_anggota` WHERE `panitia_id` = ?
+                )
+            ", [$panitiaId]);
+        } catch (Throwable $e) {}
+    }
+
+    // =========================================================================
+    // ABSENSI PANITIA & PERHITUNGAN INSENTIF BERBASIS KEHADIRAN
+    // =========================================================================
+
+    /**
+     * Hitung insentif efektif seorang anggota panitia berdasarkan rekap kehadirannya.
+     * - Jika belum ada sesi absensi (total_sesi = 0) -> 100% insentif penuh.
+     * - Jika % kehadiran >= min_kehadiran_persen -> MEMENUHI SYARAT -> 100% insentif penuh!
+     * - Jika % kehadiran < min_kehadiran_persen -> proporsional (% hadir x insentif dasar).
+     */
+    public static function calculateEffectiveInsentif(float $insentifDasar, ?array $attSummary, int $pegawaiId): array
+    {
+        $totalSesi = (int)($attSummary['total_sesi'] ?? 0);
+        $minPersen = max(1, min(100, (int)($attSummary['min_kehadiran_persen'] ?? 80)));
+
+        if ($totalSesi <= 0) {
+            return [
+                'total_sesi'           => 0,
+                'hadir'                => 0,
+                'izin'                 => 0,
+                'sakit'                => 0,
+                'alpa'                 => 0,
+                'persen_hadir'         => 100.0,
+                'min_kehadiran_persen' => $minPersen,
+                'memenuhi_absensi'     => true,
+                'insentif_persen'      => 100.0,
+                'insentif_efektif'     => round($insentifDasar, 2),
+            ];
+        }
+
+        $pStat = $attSummary['by_pegawai'][$pegawaiId] ?? ['hadir' => 0, 'izin' => 0, 'sakit' => 0, 'alpa' => 0];
+        $hadir = (int)($pStat['hadir'] ?? 0);
+        $izin  = (int)($pStat['izin'] ?? 0);
+        $sakit = (int)($pStat['sakit'] ?? 0);
+        $alpa  = (int)($pStat['alpa'] ?? 0);
+
+        $persenHadir = round(($hadir / $totalSesi) * 100, 1);
+        $memenuhi = ($persenHadir >= $minPersen);
+        $insPersen = $memenuhi ? 100.0 : $persenHadir;
+        $insEfektif = $memenuhi
+            ? round($insentifDasar, 2)
+            : round($insentifDasar * ($persenHadir / 100.0), 0);
+
+        return [
+            'total_sesi'           => $totalSesi,
+            'hadir'                => $hadir,
+            'izin'                 => $izin,
+            'sakit'                => $sakit,
+            'alpa'                 => $alpa,
+            'persen_hadir'         => $persenHadir,
+            'min_kehadiran_persen' => $minPersen,
+            'memenuhi_absensi'     => $memenuhi,
+            'insentif_persen'      => $insPersen,
+            'insentif_efektif'     => max(0.0, $insEfektif),
+        ];
+    }
+
+    /**
+     * Ambil ringkasan absensi secara batch untuk banyak kepanitiaan sekaligus (tanpa N+1 query)
+     */
+    public static function getAttendanceSummariesForPanitias(array $panitiaIds): array
+    {
+        self::init();
+        $ids = array_values(array_unique(array_filter(array_map('intval', $panitiaIds), static fn($v) => $v > 0)));
+        if (empty($ids)) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $out = [];
+
+        $panRows = self::db()->findAll("SELECT id, min_kehadiran_persen FROM `panitia_kegiatan` WHERE `id` IN ({$ph})", $ids);
+        foreach ($panRows as $pr) {
+            $out[(int)$pr['id']] = [
+                'total_sesi'           => 0,
+                'min_kehadiran_persen' => max(1, min(100, (int)($pr['min_kehadiran_persen'] ?? 80))),
+                'by_pegawai'           => [],
+            ];
+        }
+
+        $sesiCounts = self::db()->findAll("
+            SELECT panitia_id, COUNT(*) AS cnt
+            FROM `panitia_absensi_sesi`
+            WHERE `panitia_id` IN ({$ph})
+            GROUP BY panitia_id
+        ", $ids);
+        foreach ($sesiCounts as $sc) {
+            $pid = (int)$sc['panitia_id'];
+            if (isset($out[$pid])) {
+                $out[$pid]['total_sesi'] = (int)$sc['cnt'];
+            }
+        }
+
+        $detRows = self::db()->findAll("
+            SELECT d.panitia_id, d.pegawai_id,
+                   SUM(CASE WHEN d.status = 'Hadir' THEN 1 ELSE 0 END) AS hadir,
+                   SUM(CASE WHEN d.status = 'Izin'  THEN 1 ELSE 0 END) AS izin,
+                   SUM(CASE WHEN d.status = 'Sakit' THEN 1 ELSE 0 END) AS sakit,
+                   SUM(CASE WHEN d.status = 'Alpa'  THEN 1 ELSE 0 END) AS alpa
+            FROM `panitia_absensi_detail` d
+            INNER JOIN `panitia_absensi_sesi` s ON s.id = d.sesi_id
+            WHERE d.panitia_id IN ({$ph})
+            GROUP BY d.panitia_id, d.pegawai_id
+        ", $ids);
+        foreach ($detRows as $dr) {
+            $pId = (int)$dr['panitia_id'];
+            $pegId = (int)$dr['pegawai_id'];
+            if (isset($out[$pId])) {
+                $out[$pId]['by_pegawai'][$pegId] = [
+                    'hadir' => (int)$dr['hadir'],
+                    'izin'  => (int)$dr['izin'],
+                    'sakit' => (int)$dr['sakit'],
+                    'alpa'  => (int)$dr['alpa'],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    public static function getAttendanceSummaryByPanitia(int $panitiaId, ?int $minKehadiranOverride = null): array
+    {
+        $batch = self::getAttendanceSummariesForPanitias([$panitiaId]);
+        $res = $batch[$panitiaId] ?? [
+            'total_sesi'           => 0,
+            'min_kehadiran_persen' => $minKehadiranOverride ?? 80,
+            'by_pegawai'           => [],
+        ];
+        if ($minKehadiranOverride !== null) {
+            $res['min_kehadiran_persen'] = max(1, min(100, $minKehadiranOverride));
+        }
+        return $res;
+    }
+
+    public static function getAbsensiSesiList(int $panitiaId): array
+    {
+        self::init();
+        if ($panitiaId <= 0) {
+            return [];
+        }
+        return self::db()->findAll("
+            SELECT s.*,
+                   COALESCE(d.hadir_cnt, 0) AS hadir_cnt,
+                   COALESCE(d.izin_cnt, 0) AS izin_cnt,
+                   COALESCE(d.sakit_cnt, 0) AS sakit_cnt,
+                   COALESCE(d.alpa_cnt, 0) AS alpa_cnt,
+                   COALESCE(d.tercatat_cnt, 0) AS tercatat_cnt
+            FROM `panitia_absensi_sesi` s
+            LEFT JOIN (
+                SELECT sesi_id,
+                       COUNT(*) AS tercatat_cnt,
+                       SUM(CASE WHEN status = 'Hadir' THEN 1 ELSE 0 END) AS hadir_cnt,
+                       SUM(CASE WHEN status = 'Izin'  THEN 1 ELSE 0 END) AS izin_cnt,
+                       SUM(CASE WHEN status = 'Sakit' THEN 1 ELSE 0 END) AS sakit_cnt,
+                       SUM(CASE WHEN status = 'Alpa'  THEN 1 ELSE 0 END) AS alpa_cnt
+                FROM `panitia_absensi_detail`
+                GROUP BY sesi_id
+            ) d ON d.sesi_id = s.id
+            WHERE s.panitia_id = ?
+            ORDER BY s.tanggal DESC, s.id DESC
+        ", [$panitiaId]);
+    }
+
+    public static function getAbsensiSesiById(int $sesiId): ?array
+    {
+        self::init();
+        if ($sesiId <= 0) {
+            return null;
+        }
+        return self::db()->find("SELECT * FROM `panitia_absensi_sesi` WHERE `id` = ? LIMIT 1", [$sesiId]) ?: null;
+    }
+
+    public static function saveAbsensiSesi(array $data, ?int $userId = null): int
+    {
+        self::init();
+        $id           = (int)($data['id'] ?? 0);
+        $panitiaId    = (int)($data['panitia_id'] ?? 0);
+        $namaSesi     = trim((string)($data['nama_sesi'] ?? ''));
+        $tanggal      = trim((string)($data['tanggal'] ?? date('Y-m-d')));
+        $waktuMulai   = trim((string)($data['waktu_mulai'] ?? '')) ?: null;
+        $waktuSelesai = trim((string)($data['waktu_selesai'] ?? '')) ?: null;
+        $lokasi       = trim((string)($data['lokasi'] ?? '')) ?: null;
+        $keterangan   = trim((string)($data['keterangan'] ?? '')) ?: null;
+
+        if ($panitiaId <= 0) {
+            throw new InvalidArgumentException('Kepanitiaan tidak valid.');
+        }
+        if ($namaSesi === '') {
+            throw new InvalidArgumentException('Nama sesi / agenda absensi panitia wajib diisi.');
+        }
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) {
+            $tanggal = date('Y-m-d');
+        }
+
+        if ($id > 0) {
+            self::db()->query("
+                UPDATE `panitia_absensi_sesi`
+                SET `nama_sesi` = ?, `tanggal` = ?, `waktu_mulai` = ?, `waktu_selesai` = ?,
+                    `lokasi` = ?, `keterangan` = ?, `updated_at` = NOW()
+                WHERE `id` = ? AND `panitia_id` = ?
+            ", [$namaSesi, $tanggal, $waktuMulai, $waktuSelesai, $lokasi, $keterangan, $id, $panitiaId]);
+            return $id;
+        }
+
+        self::db()->query("
+            INSERT INTO `panitia_absensi_sesi` (
+                `panitia_id`, `nama_sesi`, `tanggal`, `waktu_mulai`, `waktu_selesai`, `lokasi`, `keterangan`, `created_by`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ", [$panitiaId, $namaSesi, $tanggal, $waktuMulai, $waktuSelesai, $lokasi, $keterangan, $userId]);
+        return (int)self::db()->lastInsertId();
+    }
+
+    public static function deleteAbsensiSesi(int $sesiId): bool
+    {
+        self::init();
+        if ($sesiId <= 0) {
+            return false;
+        }
+        self::db()->query("DELETE FROM `panitia_absensi_detail` WHERE `sesi_id` = ?", [$sesiId]);
+        self::db()->query("DELETE FROM `panitia_absensi_sesi` WHERE `id` = ?", [$sesiId]);
+        return true;
+    }
+
+    /**
+     * Ambil map absensi anggota pada 1 sesi: pegawai_id => ['status' => ..., 'catatan' => ...]
+     */
+    public static function getAbsensiDetailMapForSesi(int $sesiId): array
+    {
+        self::init();
+        if ($sesiId <= 0) {
+            return [];
+        }
+        $rows = self::db()->findAll("SELECT pegawai_id, status, catatan FROM `panitia_absensi_detail` WHERE `sesi_id` = ?", [$sesiId]);
+        $map = [];
+        foreach ($rows as $r) {
+            $map[(int)$r['pegawai_id']] = [
+                'status'  => (string)$r['status'],
+                'catatan' => (string)($r['catatan'] ?? ''),
+            ];
+        }
+        return $map;
+    }
+
+    /**
+     * Simpan absensi seluruh anggota pada satu sesi sekaligus
+     */
+    public static function saveAbsensiDetailBulk(int $sesiId, int $panitiaId, array $statusMap, array $catatanMap = [], ?int $userId = null): int
+    {
+        self::init();
+        if ($sesiId <= 0 || $panitiaId <= 0) {
+            throw new InvalidArgumentException('Sesi absensi tidak valid.');
+        }
+        $allowed = ['Hadir', 'Izin', 'Sakit', 'Alpa'];
+        $saved = 0;
+        foreach ($statusMap as $rawPegId => $rawStatus) {
+            $pegId = (int)$rawPegId;
+            if ($pegId <= 0) {
+                continue;
+            }
+            $st = in_array((string)$rawStatus, $allowed, true) ? (string)$rawStatus : 'Alpa';
+            $cat = trim((string)($catatanMap[$rawPegId] ?? ($catatanMap[$pegId] ?? ''))) ?: null;
+            self::db()->query("
+                INSERT INTO `panitia_absensi_detail` (`sesi_id`, `panitia_id`, `pegawai_id`, `status`, `catatan`, `updated_by`)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    `status` = VALUES(`status`),
+                    `catatan` = VALUES(`catatan`),
+                    `updated_by` = VALUES(`updated_by`),
+                    `updated_at` = NOW()
+            ", [$sesiId, $panitiaId, $pegId, $st, $cat, $userId]);
+            $saved++;
+        }
+        return $saved;
+    }
+
+    public static function updateMinKehadiranPersen(int $panitiaId, int $minPersen): bool
+    {
+        self::init();
+        if ($panitiaId <= 0) {
+            return false;
+        }
+        $val = max(1, min(100, $minPersen));
+        self::db()->query("UPDATE `panitia_kegiatan` SET `min_kehadiran_persen` = ?, `updated_at` = NOW() WHERE `id` = ?", [$val, $panitiaId]);
+        return true;
     }
 
     /**

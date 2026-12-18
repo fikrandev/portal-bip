@@ -2032,12 +2032,22 @@ class PenggajianModel
             $jabPan = trim((string)($pan['jabatan_panitia'] ?? 'Anggota'));
             $seksiPan = trim((string)($pan['seksi'] ?? ''));
             $jabDispPan = $jabPan . ($seksiPan !== '' ? " - {$seksiPan}" : '');
+            $absNote = '';
+            if ((int)($pan['total_sesi'] ?? 0) > 0) {
+                $hadirCnt = (int)($pan['hadir_count'] ?? 0);
+                $totSesi  = (int)($pan['total_sesi'] ?? 0);
+                $pHadir   = (float)($pan['persen_hadir'] ?? 0);
+                $insPct   = (float)($pan['insentif_persen'] ?? 100);
+                $absNote  = !empty($pan['memenuhi_absensi'])
+                    ? " • Absensi {$hadirCnt}/{$totSesi} ({$pHadir}% → Insentif 100%)"
+                    : " • Absensi {$hadirCnt}/{$totSesi} (Proporsional {$insPct}%)";
+            }
             $items[] = [
                 'jenis_gaji_id'   => 0,
                 'kode'            => 'INS_PANITIA',
                 'nama'            => 'Insentif Panitia: ' . ($pan['nama_panitia'] ?? 'Panitia') . ' (' . $jabDispPan . ')',
                 'jabatan'         => $jabDispPan,
-                'periode_jabatan' => "{$pMulai} - {$pSelesai}" . (!empty($pan['nomor_sk']) ? " • SK: {$pan['nomor_sk']}" : ''),
+                'periode_jabatan' => "{$pMulai} - {$pSelesai}" . (!empty($pan['nomor_sk']) ? " • SK: {$pan['nomor_sk']}" : '') . $absNote,
                 'panitia_id'      => (int)($pan['panitia_id'] ?? 0),
                 'nomor_sk'        => (string)($pan['nomor_sk'] ?? ''),
                 'is_panitia'      => true,

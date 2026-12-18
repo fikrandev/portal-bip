@@ -3131,6 +3131,13 @@ class PegawaiController
      */
     public static function karir(): void
     {
+        // Pastikan data kepanitiaan sudah tersinkron otomatis ke pegawai_karir
+        if (is_file(MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php')) {
+            require_once MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php';
+            if (class_exists('PanitiaModel')) {
+                PanitiaModel::init();
+            }
+        }
         $db = Database::getInstance();
         $pageTitle = 'Riwayat Karir Pegawai & Guru';
         $breadcrumbs = [
@@ -3176,6 +3183,8 @@ class PegawaiController
 
         if ($filterSumber === 'otomatis') {
             $where .= " AND pk.is_otomatis = 1";
+        } elseif ($filterSumber === 'kepanitiaan') {
+            $where .= " AND pk.tipe_karir = 'Kepanitiaan'";
         } elseif ($filterSumber === 'manual') {
             $where .= " AND (pk.is_otomatis = 0 OR pk.is_otomatis IS NULL)";
         }
@@ -3493,6 +3502,14 @@ class PegawaiController
             ['label' => 'Riwayat Karir', 'url' => url('kelola-pegawai/karir')],
             ['label' => $pegawai['nama']]
         ];
+
+        // Pastikan data kepanitiaan sudah tersinkron otomatis ke pegawai_karir
+        if (is_file(MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php')) {
+            require_once MODULES_PATH . '/kelola-panitia/models/PanitiaModel.php';
+            if (class_exists('PanitiaModel')) {
+                PanitiaModel::init();
+            }
+        }
 
         $karirList = $db->findAll("
             SELECT * FROM pegawai_karir 

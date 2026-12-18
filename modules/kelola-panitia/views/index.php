@@ -60,6 +60,10 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                     + Buat Kepanitiaan / SK Baru
                 </button>
             <?php endif; ?>
+            <a href="<?= url('kelola-panitia?tab=absensi' . ($selectedPanitia ? '&panitia_id=' . (int)$selectedPanitia['id'] : '')) ?>"
+               class="px-3.5 py-2.5 rounded-xl <?= $tab === 'absensi' ? 'bg-teal-600 text-white' : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200' ?> text-xs font-bold">
+                ✅ Absensi Panitia
+            </a>
             <a href="<?= url('kelola-panitia?tab=template') ?>"
                class="px-3.5 py-2.5 rounded-xl <?= $tab === 'template' ? 'bg-indigo-600 text-white' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200' ?> text-xs font-bold">
                 🧩 Template Tugas Divisi
@@ -141,6 +145,7 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                             </div>
                             <div class="flex items-center gap-2 pt-2 border-t border-emerald-100 text-xs">
                                 <a href="<?= url('kelola-panitia?tab=daftar&panitia_id=' . (int)$rp['id']) ?>" class="flex-1 text-center py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold">Kelola Anggota &amp; Insentif</a>
+                                <a href="<?= url('kelola-panitia?tab=absensi&panitia_id=' . (int)$rp['id']) ?>" class="px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold">✅ Absensi</a>
                                 <?php if ($canCetak): ?>
                                     <a href="<?= url('kelola-panitia/cetak-sk/' . (int)$rp['id']) ?>" target="_blank" data-no-pjax class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold">🖨️ Cetak SK</a>
                                 <?php endif; ?>
@@ -247,6 +252,8 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                             </div>
 
                             <div class="flex flex-wrap items-center gap-1.5 shrink-0 text-xs">
+                                <a href="<?= url('kelola-panitia?tab=absensi&panitia_id=' . (int)$selectedPanitia['id']) ?>"
+                                   class="px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold">✅ Absensi (<?= (int)($selectedPanitia['total_sesi'] ?? 0) ?> sesi)</a>
                                 <?php if ($canCetak): ?>
                                     <a href="<?= url('kelola-panitia/cetak-sk/' . (int)$selectedPanitia['id']) ?>" target="_blank" data-no-pjax
                                        class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold">🖨️ Cetak SK</a>
@@ -387,9 +394,22 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                                                     <?php endif; ?>
                                                 </td>
                                                 <td class="py-3 px-3 text-right whitespace-nowrap">
-                                                    <?php foreach ($grp['members'] as $ag): ?>
-                                                        <div class="font-mono font-bold text-slate-800 text-[11px]">
-                                                            Rp <?= number_format((float)$ag['insentif'], 0, ',', '.') ?>
+                                                    <?php foreach ($grp['members'] as $ag):
+                                                        $agBase = (float)($ag['insentif_dasar'] ?? $ag['insentif'] ?? 0);
+                                                        $agEff  = (float)($ag['insentif_efektif'] ?? $agBase);
+                                                        $agSesi = (int)($ag['total_sesi'] ?? 0);
+                                                    ?>
+                                                        <div class="mb-1">
+                                                            <div class="font-mono font-bold <?= ($agSesi > 0 && empty($ag['memenuhi_absensi'])) ? 'text-amber-700' : 'text-slate-800' ?> text-[11px]">
+                                                                Rp <?= number_format($agEff, 0, ',', '.') ?>
+                                                            </div>
+                                                            <?php if ($agSesi > 0): ?>
+                                                                <?php if (!empty($ag['memenuhi_absensi'])): ?>
+                                                                    <div class="text-[9.5px] font-bold text-emerald-700">✅ <?= (int)$ag['hadir_count'] ?>/<?= $agSesi ?> (100%)</div>
+                                                                <?php else: ?>
+                                                                    <div class="text-[9.5px] font-bold text-amber-700">⚠️ <?= (int)$ag['hadir_count'] ?>/<?= $agSesi ?> (<?= (float)$ag['insentif_persen'] ?>% dari Rp <?= number_format($agBase, 0, ',', '.') ?>)</div>
+                                                                <?php endif; ?>
+                                                            <?php endif; ?>
                                                         </div>
                                                     <?php endforeach; ?>
                                                     <?php if (count($grp['members']) > 1): ?>
@@ -416,6 +436,374 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                 <?php endif; ?>
             </div>
         </div>
+
+    <?php elseif ($tab === 'absensi'): ?>
+        <!-- ==================== TAB ABSENSI PANITIA & PERHITUNGAN INSENTIF 100% ==================== -->
+        <?php
+        $absensiSesiList = $absensiSesiList ?? [];
+        $selectedSesi = $selectedSesi ?? null;
+        $selectedSesiId = (int)($selectedSesiId ?? 0);
+        $absensiDetailMap = $absensiDetailMap ?? [];
+        $absensiUniqueMembers = $absensiUniqueMembers ?? [];
+        $minHadirPct = (int)($selectedPanitia['min_kehadiran_persen'] ?? 80);
+        $totSesiPan = (int)($selectedPanitia['total_sesi'] ?? count($absensiSesiList));
+        $memenuhiOrg = 0;
+        foreach ($absensiUniqueMembers as $um) {
+            if (!empty($um['memenuhi_absensi'])) $memenuhiOrg++;
+        }
+        ?>
+        <!-- Selector Kepanitiaan + Syarat Minimal Kehadiran -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+            <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                <form method="GET" action="<?= url('kelola-panitia') ?>" class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <input type="hidden" name="tab" value="absensi">
+                    <div class="sm:col-span-2">
+                        <label class="block font-extrabold text-slate-700 mb-1">📋 Pilih Kepanitiaan</label>
+                        <select name="panitia_id" onchange="this.form.submit()" class="w-full px-3.5 py-2.5 rounded-xl border border-teal-300 bg-teal-50/40 font-bold text-slate-900">
+                            <?php if (empty($panitiaList)): ?>
+                                <option value="">Belum ada kepanitiaan</option>
+                            <?php else: foreach ($panitiaList as $p): ?>
+                                <option value="<?= (int)$p['id'] ?>" <?= ($selectedPanitia && (int)$selectedPanitia['id'] === (int)$p['id']) ? 'selected' : '' ?>>
+                                    [<?= e($p['unit']) ?>] <?= e($p['nama_panitia']) ?> (<?= (int)($p['total_sesi'] ?? 0) ?> sesi)
+                                </option>
+                            <?php endforeach; endif; ?>
+                        </select>
+                    </div>
+                    <div class="flex items-end">
+                        <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold cursor-pointer">Tampilkan Absensi</button>
+                    </div>
+                </form>
+
+                <?php if ($selectedPanitia && ($canCreate || $canUpdate)): ?>
+                    <form method="POST" action="<?= url('kelola-panitia/absensi/min-kehadiran') ?>" class="flex items-end gap-2 p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs shrink-0">
+                        <?= CSRF::field() ?>
+                        <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
+                        <input type="hidden" name="sesi_id" value="<?= $selectedSesiId ?>">
+                        <div>
+                            <label class="block text-[10.5px] font-extrabold text-emerald-900 mb-1">🎯 Min. Kehadiran = Insentif 100%</label>
+                            <div class="flex items-center gap-1.5">
+                                <input type="number" name="min_kehadiran_persen" value="<?= $minHadirPct ?>" min="1" max="100"
+                                       class="w-20 px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-white font-mono font-black text-emerald-900 text-center">
+                                <span class="font-extrabold text-emerald-800">%</span>
+                            </div>
+                        </div>
+                        <button type="submit" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">Simpan Target</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+
+            <?php if (!$selectedPanitia): ?>
+                <div class="py-10 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+                    Belum ada kepanitiaan yang dapat diabsen. Silakan buat kepanitiaan terlebih dahulu.
+                </div>
+            <?php else: ?>
+                <!-- KPI Strip Absensi Panitia -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                        <div class="text-[10.5px] font-bold text-slate-500 uppercase">Total Sesi Absensi</div>
+                        <div class="text-xl font-black text-slate-900 mt-0.5"><?= $totSesiPan ?> Sesi</div>
+                        <div class="text-[10.5px] text-slate-500">Rapat / Briefing / Pelaksanaan</div>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200">
+                        <div class="text-[10.5px] font-bold text-teal-700 uppercase">Syarat Insentif 100%</div>
+                        <div class="text-xl font-black text-teal-800 mt-0.5">&ge; <?= $minHadirPct ?>% Hadir</div>
+                        <div class="text-[10.5px] text-teal-700">Di bawah <?= $minHadirPct ?>% dihitung proporsional</div>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+                        <div class="text-[10.5px] font-bold text-emerald-700 uppercase">Memenuhi Insentif 100%</div>
+                        <div class="text-xl font-black text-emerald-800 mt-0.5"><?= $memenuhiOrg ?> / <?= count($absensiUniqueMembers) ?> Org</div>
+                        <div class="text-[10.5px] text-emerald-700"><?= $totSesiPan === 0 ? 'Belum ada sesi (default 100%)' : 'Tersinkron otomatis ke Penggajian' ?></div>
+                    </div>
+                    <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
+                        <div class="text-[10.5px] font-bold text-amber-800 uppercase">Total Insentif Efektif</div>
+                        <div class="text-lg font-black font-mono text-amber-800 mt-0.5">Rp <?= number_format((float)$selectedPanitia['total_insentif'], 0, ',', '.') ?></div>
+                        <div class="text-[10.5px] text-slate-500">Dari dasar Rp <?= number_format((float)($selectedPanitia['total_insentif_dasar'] ?? $selectedPanitia['total_insentif']), 0, ',', '.') ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($selectedPanitia): ?>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- KIRI: Daftar Sesi Rapat / Kegiatan Panitia -->
+            <div class="lg:col-span-4 space-y-3">
+                <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-slate-900">🗓️ Sesi Absensi Panitia</h3>
+                            <p class="text-[11px] text-slate-500">Buat sesi rapat, persiapan, atau hari H.</p>
+                        </div>
+                        <?php if ($canCreate || $canUpdate): ?>
+                            <button type="button" onclick="openAbsensiSesiModal(null)"
+                                    class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold cursor-pointer shrink-0">
+                                + Sesi Baru
+                            </button>
+                        <?php endif; ?>
+                    </div>
+
+                    <?php if (empty($absensiSesiList)): ?>
+                        <div class="py-8 px-4 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 space-y-2">
+                            <div class="text-2xl">📝</div>
+                            <div class="font-bold text-slate-700">Belum ada Sesi Absensi</div>
+                            <p class="text-[11px]">Klik <strong>+ Sesi Baru</strong> untuk mulai mencatat kehadiran panitia (misal: Rapat Persiapan, Gladi Bersih, Pelaksanaan Hari H).</p>
+                        </div>
+                    <?php else: ?>
+                        <div class="space-y-2">
+                            <?php foreach ($absensiSesiList as $sItem):
+                                $isActSesi = ($selectedSesiId === (int)$sItem['id']);
+                                $sJson = htmlspecialchars(json_encode($sItem, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                            ?>
+                                <div class="p-3 rounded-2xl border transition-all <?= $isActSesi ? 'bg-teal-50/70 border-teal-400 ring-2 ring-teal-500/20' : 'bg-white border-slate-200 hover:border-teal-300' ?>">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <a href="<?= url('kelola-panitia?tab=absensi&panitia_id=' . (int)$selectedPanitia['id'] . '&sesi_id=' . (int)$sItem['id']) ?>" class="flex-1 min-w-0">
+                                            <div class="font-extrabold text-xs text-slate-900 truncate"><?= e($sItem['nama_sesi']) ?></div>
+                                            <div class="text-[10.5px] text-slate-500 mt-0.5">
+                                                📅 <?= e(PanitiaModel::formatTanggalIndo($sItem['tanggal'])) ?>
+                                                <?php if (!empty($sItem['waktu_mulai'])): ?>
+                                                    &bull; ⏰ <?= e($sItem['waktu_mulai']) ?><?= !empty($sItem['waktu_selesai']) ? '–' . e($sItem['waktu_selesai']) : '' ?>
+                                                <?php endif; ?>
+                                            </div>
+                                            <?php if (!empty($sItem['lokasi'])): ?>
+                                                <div class="text-[10px] text-slate-400 truncate">📍 <?= e($sItem['lokasi']) ?></div>
+                                            <?php endif; ?>
+                                        </a>
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <?php if ($canUpdate || $canCreate): ?>
+                                                <button type="button" onclick="openAbsensiSesiModal(<?= $sJson ?>)" class="px-2 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-bold cursor-pointer" title="Edit Sesi">✏️</button>
+                                            <?php endif; ?>
+                                            <?php if ($canDelete || $canUpdate): ?>
+                                                <form method="POST" action="<?= url('kelola-panitia/absensi/sesi/delete') ?>" onsubmit="return confirm('Hapus sesi absensi ini beserta seluruh catatan kehadirannya?')" class="inline">
+                                                    <?= CSRF::field() ?>
+                                                    <input type="hidden" name="id" value="<?= (int)$sItem['id'] ?>">
+                                                    <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
+                                                    <button type="submit" class="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 text-[10px] font-bold cursor-pointer" title="Hapus Sesi">🗑️</button>
+                                                </form>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-2 pt-2 border-t border-slate-100 text-[10px] font-bold">
+                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">H: <?= (int)$sItem['hadir_cnt'] ?></span>
+                                        <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">I: <?= (int)$sItem['izin_cnt'] ?></span>
+                                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">S: <?= (int)$sItem['sakit_cnt'] ?></span>
+                                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">A: <?= (int)$sItem['alpa_cnt'] ?></span>
+                                        <?php if ((int)$sItem['tercatat_cnt'] === 0): ?>
+                                            <span class="ml-auto text-slate-400 italic">Belum diisi</span>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- KANAN: Lembar Absensi Anggota untuk Sesi Terpilih -->
+            <div class="lg:col-span-8">
+                <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+                    <?php if (!$selectedSesi): ?>
+                        <div class="py-12 text-center space-y-2 text-xs text-slate-500">
+                            <div class="text-3xl">✅</div>
+                            <div class="text-sm font-extrabold text-slate-800">Pilih atau Buat Sesi Absensi</div>
+                            <p>Tambahkan sesi absensi panitia di sebelah kiri (misal: Rapat Koordinasi 1, Pelaksanaan Kegiatan, Evaluasi), lalu tandai kehadiran setiap anggota.</p>
+                        </div>
+                    <?php elseif (empty($absensiUniqueMembers)): ?>
+                        <div class="py-12 text-center space-y-2 text-xs text-slate-500">
+                            <div class="text-3xl">👥</div>
+                            <div class="text-sm font-extrabold text-slate-800">Belum Ada Anggota di Kepanitiaan Ini</div>
+                            <p>Silakan tambahkan anggota panitia terlebih dahulu pada tab <a href="<?= url('kelola-panitia?tab=daftar&panitia_id=' . (int)$selectedPanitia['id']) ?>" class="text-violet-700 font-bold underline">Daftar &amp; Anggota Panitia</a>.</p>
+                        </div>
+                    <?php else: ?>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                            <div>
+                                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-[10.5px] font-extrabold mb-1">
+                                    📅 <?= e(PanitiaModel::formatTanggalIndo($selectedSesi['tanggal'])) ?>
+                                    <?php if (!empty($selectedSesi['waktu_mulai'])): ?>
+                                        &bull; ⏰ <?= e($selectedSesi['waktu_mulai']) ?><?= !empty($selectedSesi['waktu_selesai']) ? '–' . e($selectedSesi['waktu_selesai']) : '' ?>
+                                    <?php endif; ?>
+                                </div>
+                                <h3 class="text-base font-black text-slate-900">📋 <?= e($selectedSesi['nama_sesi']) ?></h3>
+                                <?php if (!empty($selectedSesi['lokasi']) || !empty($selectedSesi['keterangan'])): ?>
+                                    <p class="text-[11px] text-slate-500">
+                                        <?= !empty($selectedSesi['lokasi']) ? '📍 ' . e($selectedSesi['lokasi']) : '' ?>
+                                        <?= (!empty($selectedSesi['lokasi']) && !empty($selectedSesi['keterangan'])) ? ' • ' : '' ?>
+                                        <?= e($selectedSesi['keterangan'] ?? '') ?>
+                                    </p>
+                                <?php endif; ?>
+                            </div>
+                            <?php if ($canCreate || $canUpdate): ?>
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs shrink-0">
+                                    <button type="button" onclick="setAllAbsenStatus('Hadir')" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold cursor-pointer">✓ Hadir Semua</button>
+                                    <button type="button" onclick="setAllAbsenStatus('Alpa')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer">Alpa Semua</button>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+
+                        <form method="POST" action="<?= url('kelola-panitia/absensi/simpan') ?>" class="space-y-4">
+                            <?= CSRF::field() ?>
+                            <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
+                            <input type="hidden" name="sesi_id" value="<?= $selectedSesiId ?>">
+
+                            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                        <tr class="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
+                                            <th class="py-2.5 px-3 w-10 text-center">No</th>
+                                            <th class="py-2.5 px-3">Nama Anggota &amp; Jabatan</th>
+                                            <th class="py-2.5 px-3 text-center">Status Kehadiran</th>
+                                            <th class="py-2.5 px-3">Catatan (Opsional)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <?php foreach ($absensiUniqueMembers as $mIdx => $um):
+                                            $pIdKey = (int)$um['pegawai_id'];
+                                            $curDet = $absensiDetailMap[$pIdKey] ?? null;
+                                            $curSt = $curDet ? $curDet['status'] : 'Hadir';
+                                            $curCat = $curDet ? $curDet['catatan'] : '';
+                                        ?>
+                                            <tr class="hover:bg-slate-50/70">
+                                                <td class="py-2.5 px-3 text-center font-bold text-slate-400"><?= $mIdx + 1 ?></td>
+                                                <td class="py-2.5 px-3">
+                                                    <div class="font-extrabold text-slate-900"><?= e($um['nama_tampil']) ?></div>
+                                                    <div class="text-[10.5px] text-slate-500"><?= e(implode(' • ', $um['jabatan_list'])) ?></div>
+                                                </td>
+                                                <td class="py-2.5 px-3">
+                                                    <div class="flex items-center justify-center gap-1 flex-wrap">
+                                                        <?php
+                                                        $absenBtnMap = [
+                                                            'Hadir' => 'peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-700',
+                                                            'Izin'  => 'peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-700',
+                                                            'Sakit' => 'peer-checked:bg-amber-600 peer-checked:text-white peer-checked:border-amber-700',
+                                                            'Alpa'  => 'peer-checked:bg-rose-600 peer-checked:text-white peer-checked:border-rose-700',
+                                                        ];
+                                                        foreach ($absenBtnMap as $stVal => $stCheckedCls): ?>
+                                                            <label class="cursor-pointer">
+                                                                <input type="radio" name="absen_status[<?= $pIdKey ?>]" value="<?= $stVal ?>"
+                                                                       class="sr-only peer pan-absen-radio" <?= $curSt === $stVal ? 'checked' : '' ?> <?= (!$canCreate && !$canUpdate) ? 'disabled' : '' ?>>
+                                                                <span class="inline-block px-2.5 py-1 rounded-lg border text-[11px] font-extrabold transition-all border-slate-200 bg-white text-slate-600 hover:bg-slate-50 peer-checked:shadow-xs <?= $stCheckedCls ?>">
+                                                                    <?= $stVal ?>
+                                                                </span>
+                                                            </label>
+                                                        <?php endforeach; ?>
+                                                    </div>
+                                                </td>
+                                                <td class="py-2.5 px-3">
+                                                    <input type="text" name="absen_catatan[<?= $pIdKey ?>]" value="<?= e($curCat) ?>"
+                                                           placeholder="Keterangan izin/sakit/telat..."
+                                                           <?= (!$canCreate && !$canUpdate) ? 'readonly' : '' ?>
+                                                           class="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px]">
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <?php if ($canCreate || $canUpdate): ?>
+                                <div class="flex items-center justify-between gap-3 pt-1">
+                                    <span class="text-[11px] text-slate-500">Status kehadiran langsung menghitung ulang <strong>% kehadiran &amp; Insentif Efektif</strong> untuk Penggajian.</span>
+                                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-md shadow-teal-500/20 cursor-pointer shrink-0">
+                                        💾 Simpan Absensi Sesi Ini
+                                    </button>
+                                </div>
+                            <?php endif; ?>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <!-- REKAP KEHADIRAN & SIMULASI INSENTIF EFEKTIF -->
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-extrabold text-slate-900">📊 Rekap Absensi Panitia &amp; Perhitungan Insentif (Memenuhi &ge; <?= $minHadirPct ?>% = Insentif 100%)</h3>
+                    <p class="text-xs text-slate-500">
+                        Anggota dengan kehadiran <strong>&ge; <?= $minHadirPct ?>%</strong> otomatis mendapatkan <strong>Insentif 100% penuh</strong> saat disinkronkan ke <strong>Penggajian</strong>. Di bawah <?= $minHadirPct ?>% dihitung proporsional sesuai persentase kehadiran.
+                    </p>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                    <a href="<?= url('kelola-panitia?tab=sinkron') ?>" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">💰 Sinkron ke Penggajian &rarr;</a>
+                    <?php if ($canCetak): ?>
+                        <a href="<?= url('kelola-panitia/export/' . (int)$selectedPanitia['id']) ?>" data-no-pjax class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold">📥 Export Excel</a>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
+                            <th class="py-2.5 px-3 w-10 text-center">No</th>
+                            <th class="py-2.5 px-3">Nama Anggota &amp; Jabatan</th>
+                            <th class="py-2.5 px-3 text-center">H / I / S / A</th>
+                            <th class="py-2.5 px-3 min-w-[160px]">Kehadiran (%)</th>
+                            <th class="py-2.5 px-3 text-center">Status Syarat Insentif</th>
+                            <th class="py-2.5 px-3 text-right">Insentif Dasar</th>
+                            <th class="py-2.5 px-3 text-right">Insentif Efektif (Gaji)</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        <?php if (empty($absensiUniqueMembers)): ?>
+                            <tr><td colspan="7" class="py-8 text-center text-slate-400">Belum ada anggota panitia.</td></tr>
+                        <?php else: foreach ($absensiUniqueMembers as $idx => $um):
+                            $pct = (float)$um['persen_hadir'];
+                            $ok = !empty($um['memenuhi_absensi']);
+                            $barCls = $ok ? 'bg-emerald-500' : ($pct >= 50 ? 'bg-amber-500' : 'bg-rose-500');
+                        ?>
+                            <tr class="hover:bg-slate-50/70">
+                                <td class="py-2.5 px-3 text-center font-bold text-slate-400"><?= $idx + 1 ?></td>
+                                <td class="py-2.5 px-3">
+                                    <div class="font-extrabold text-slate-900"><?= e($um['nama_tampil']) ?></div>
+                                    <div class="text-[10.5px] text-slate-500"><?= e(implode(' • ', $um['jabatan_list'])) ?></div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center whitespace-nowrap font-mono text-[11px]">
+                                    <span class="font-bold text-emerald-700"><?= (int)$um['hadir_count'] ?></span> /
+                                    <span class="text-sky-700"><?= (int)$um['izin_count'] ?></span> /
+                                    <span class="text-amber-700"><?= (int)$um['sakit_count'] ?></span> /
+                                    <span class="text-rose-700"><?= (int)$um['alpa_count'] ?></span>
+                                </td>
+                                <td class="py-2.5 px-3">
+                                    <div class="flex items-center justify-between text-[11px] font-extrabold mb-1">
+                                        <span class="<?= $ok ? 'text-emerald-700' : 'text-amber-700' ?>">
+                                            <?= $totSesiPan > 0 ? ((int)$um['hadir_count'] . '/' . $totSesiPan . ' sesi') : 'Belum ada sesi' ?>
+                                        </span>
+                                        <span class="font-mono"><?= number_format($pct, 1) ?>%</span>
+                                    </div>
+                                    <div class="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                        <div class="h-full rounded-full <?= $barCls ?>" style="width: <?= min(100, max(0, $pct)) ?>%"></div>
+                                    </div>
+                                </td>
+                                <td class="py-2.5 px-3 text-center">
+                                    <?php if ($totSesiPan === 0): ?>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10.5px] font-bold">Default 100%</span>
+                                    <?php elseif ($ok): ?>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10.5px] font-extrabold">✅ Memenuhi (100%)</span>
+                                    <?php else: ?>
+                                        <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10.5px] font-extrabold">⚠️ Proporsional (<?= number_format((float)$um['insentif_persen'], 1) ?>%)</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="py-2.5 px-3 text-right font-mono text-slate-600 whitespace-nowrap">
+                                    Rp <?= number_format((float)$um['insentif_dasar'], 0, ',', '.') ?>
+                                </td>
+                                <td class="py-2.5 px-3 text-right font-mono font-black <?= $ok ? 'text-emerald-700' : 'text-amber-700' ?> whitespace-nowrap">
+                                    Rp <?= number_format((float)$um['insentif_efektif'], 0, ',', '.') ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; endif; ?>
+                    </tbody>
+                    <?php if (!empty($absensiUniqueMembers)): ?>
+                        <tfoot>
+                            <tr class="bg-emerald-50/70 border-t-2 border-emerald-200 font-extrabold text-slate-900">
+                                <td colspan="5" class="py-2.5 px-3 text-right">Total Insentif Panitia:</td>
+                                <td class="py-2.5 px-3 text-right font-mono text-slate-700">Rp <?= number_format((float)($selectedPanitia['total_insentif_dasar'] ?? $selectedPanitia['total_insentif']), 0, ',', '.') ?></td>
+                                <td class="py-2.5 px-3 text-right font-mono text-emerald-800">Rp <?= number_format((float)$selectedPanitia['total_insentif'], 0, ',', '.') ?></td>
+                            </tr>
+                        </tfoot>
+                    <?php endif; ?>
+                </table>
+            </div>
+        </div>
+        <?php endif; ?>
 
     <?php elseif ($tab === 'template'): ?>
         <!-- ==================== TAB TEMPLATE TUGAS MASING-MASING DIVISI ==================== -->
@@ -651,9 +1039,21 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                                             <div>
                                                 <span class="font-bold text-slate-900"><?= e($it['nama_panitia']) ?></span>
                                                 <span class="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-bold ml-1"><?= e($it['jabatan_panitia']) ?></span>
+                                                <?php if ((int)($it['total_sesi'] ?? 0) > 0): ?>
+                                                    <?php if (!empty($it['memenuhi_absensi'])): ?>
+                                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold ml-1">✅ Absen <?= (int)$it['hadir_count'] ?>/<?= (int)$it['total_sesi'] ?> (100%)</span>
+                                                    <?php else: ?>
+                                                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold ml-1">⚠️ Absen <?= (int)$it['hadir_count'] ?>/<?= (int)$it['total_sesi'] ?> (<?= number_format((float)$it['insentif_persen'], 1) ?>%)</span>
+                                                    <?php endif; ?>
+                                                <?php endif; ?>
                                                 <div class="text-[10px] text-slate-500">SK: <?= e($it['nomor_sk'] ?: '-') ?> &bull; Aktif: <?= date('d/m/Y', strtotime($it['tanggal_mulai'])) ?> – <?= date('d/m/Y', strtotime($it['tanggal_selesai'])) ?></div>
                                             </div>
-                                            <span class="font-mono font-extrabold text-emerald-700">Rp <?= number_format((float)$it['insentif'], 0, ',', '.') ?></span>
+                                            <div class="text-right">
+                                                <span class="font-mono font-extrabold <?= ((int)($it['total_sesi'] ?? 0) > 0 && empty($it['memenuhi_absensi'])) ? 'text-amber-700' : 'text-emerald-700' ?>">Rp <?= number_format((float)$it['insentif'], 0, ',', '.') ?></span>
+                                                <?php if ((int)($it['total_sesi'] ?? 0) > 0 && empty($it['memenuhi_absensi'])): ?>
+                                                    <div class="text-[9.5px] font-mono text-slate-400 line-through">Rp <?= number_format((float)($it['insentif_dasar'] ?? $it['insentif']), 0, ',', '.') ?></div>
+                                                <?php endif; ?>
+                                            </div>
                                         </div>
                                     <?php endforeach; ?>
                                 </td>
@@ -741,7 +1141,7 @@ $divisiTemplatesJson = array_map(static fn($t) => [
             <!-- Masa Aktif & Sinkron Penggajian -->
             <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
                 <div class="text-[11px] font-extrabold text-emerald-900">📅 Masa Aktif Panitia &amp; Sinkronisasi Penggajian</div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                         <label class="block font-bold text-emerald-950 mb-1">Tanggal Mulai Aktif <span class="text-rose-500">*</span></label>
                         <input type="date" name="tanggal_mulai" id="mp_mulai" value="<?= date('Y-m-01') ?>" required
@@ -752,6 +1152,14 @@ $divisiTemplatesJson = array_map(static fn($t) => [
                         <input type="date" name="tanggal_selesai" id="mp_selesai" value="<?= date('Y-m-t') ?>" required
                                class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white font-bold">
                     </div>
+                    <div>
+                        <label class="block font-bold text-emerald-950 mb-1">Min. Absensi Insentif 100% (%)</label>
+                        <input type="number" name="min_kehadiran_persen" id="mp_min_hadir" value="80" min="1" max="100"
+                               class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white font-mono font-black text-emerald-900 text-center">
+                    </div>
+                </div>
+                <div class="text-[10.5px] text-emerald-800">
+                    🎯 Jika kehadiran anggota di <strong>Absensi Panitia &ge; target (%)</strong> di atas, insentif masuk <strong>100% penuh</strong>; di bawah target dihitung proporsional. Anggota juga <strong>otomatis masuk Riwayat Karir Pegawai</strong>.
                 </div>
                 <label class="flex items-start gap-2.5 cursor-pointer">
                     <input type="checkbox" name="sync_penggajian" id="mp_sync" value="1" checked class="mt-0.5 rounded text-emerald-600">
@@ -1011,6 +1419,66 @@ $divisiTemplatesJson = array_map(static fn($t) => [
 </div>
 <?php endif; ?>
 
+<!-- ==================== MODAL 4: TAMBAH / EDIT SESI ABSENSI PANITIA ==================== -->
+<?php if ($selectedPanitia && ($canCreate || $canUpdate)): ?>
+<div id="modalAbsensiSesi" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 bg-teal-50 border-b border-teal-100 flex items-center justify-between">
+            <div>
+                <h3 id="ms_title" class="text-sm font-extrabold text-slate-900">🗓️ Buat Sesi Absensi Panitia</h3>
+                <p class="text-[11px] text-slate-500">Panitia: <strong><?= e($selectedPanitia['nama_panitia']) ?></strong></p>
+            </div>
+            <button type="button" onclick="document.getElementById('modalAbsensiSesi').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold cursor-pointer">&times;</button>
+        </div>
+
+        <form method="POST" action="<?= url('kelola-panitia/absensi/sesi/store') ?>" class="p-6 space-y-3.5 text-xs">
+            <?= CSRF::field() ?>
+            <input type="hidden" name="id" id="ms_id" value="">
+            <input type="hidden" name="panitia_id" value="<?= (int)$selectedPanitia['id'] ?>">
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Nama Sesi / Agenda <span class="text-rose-500">*</span></label>
+                <input type="text" name="nama_sesi" id="ms_nama" required placeholder="Contoh: Rapat Persiapan 1 / Gladi Bersih / Pelaksanaan Hari H"
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-bold">
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Tanggal <span class="text-rose-500">*</span></label>
+                    <input type="date" name="tanggal" id="ms_tanggal" value="<?= date('Y-m-d') ?>" required
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Waktu Mulai</label>
+                    <input type="time" name="waktu_mulai" id="ms_mulai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Waktu Selesai</label>
+                    <input type="time" name="waktu_selesai" id="ms_selesai" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Lokasi / Tempat (Opsional)</label>
+                <input type="text" name="lokasi" id="ms_lokasi" placeholder="Contoh: Aula SIT Bina Insan Palu"
+                       class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Keterangan (Opsional)</label>
+                <input type="text" name="keterangan" id="ms_ket" placeholder="Catatan agenda atau poin penting sesi..."
+                       class="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onclick="document.getElementById('modalAbsensiSesi').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold cursor-pointer">💾 Simpan Sesi Absensi</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <script>
 const DEFAULT_PAN_NOMOR_SK = <?= json_encode($defaultNomorSk, JSON_UNESCAPED_SLASHES) ?>;
 const DEFAULT_PAN_UNIT     = <?= json_encode($defaultUnitForNew ?? 'Yayasan', JSON_UNESCAPED_UNICODE) ?>;
@@ -1093,6 +1561,8 @@ function openPanitiaModal(existing) {
     document.getElementById('mp_status').value = existing ? (existing.status || 'aktif') : 'aktif';
     document.getElementById('mp_mulai').value = existing ? (existing.tanggal_mulai || '') : new Date().toISOString().slice(0, 10);
     document.getElementById('mp_selesai').value = existing ? (existing.tanggal_selesai || '') : new Date().toISOString().slice(0, 10);
+    const minHadirEl = document.getElementById('mp_min_hadir');
+    if (minHadirEl) minHadirEl.value = existing ? String(existing.min_kehadiran_persen || 80) : '80';
     document.getElementById('mp_sync').checked = existing ? (Number(existing.sync_penggajian) === 1) : true;
     document.getElementById('mp_kota').value = existing ? (existing.kota_sk || 'Palu') : 'Palu';
     document.getElementById('mp_ttd_jab').value = existing ? (existing.penandatangan_jabatan || '') : (DEFAULT_PAN_SK_INFO.penandatangan_jabatan || 'Ketua Yayasan Bina Insan Palu');
@@ -1487,6 +1957,29 @@ function openTemplateModal(existing) {
     document.getElementById('mt_anggota').value = existing ? (existing.tugas_anggota || '') : '';
     document.getElementById('mt_active').checked = existing ? (Number(existing.is_active) === 1) : true;
     m.classList.remove('hidden');
+}
+
+/* ==================== MODAL 4: SESI ABSENSI PANITIA ==================== */
+function openAbsensiSesiModal(existing) {
+    const m = document.getElementById('modalAbsensiSesi');
+    if (!m) return;
+    document.getElementById('ms_title').textContent = existing ? '✏️ Edit Sesi Absensi Panitia' : '🗓️ Buat Sesi Absensi Panitia';
+    document.getElementById('ms_id').value = existing ? (existing.id || '') : '';
+    document.getElementById('ms_nama').value = existing ? (existing.nama_sesi || '') : '';
+    document.getElementById('ms_tanggal').value = existing ? (existing.tanggal || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
+    document.getElementById('ms_mulai').value = existing ? (existing.waktu_mulai || '') : '';
+    document.getElementById('ms_selesai').value = existing ? (existing.waktu_selesai || '') : '';
+    document.getElementById('ms_lokasi').value = existing ? (existing.lokasi || '') : '';
+    document.getElementById('ms_ket').value = existing ? (existing.keterangan || '') : '';
+    m.classList.remove('hidden');
+}
+
+function setAllAbsenStatus(statusVal) {
+    document.querySelectorAll('.pan-absen-radio').forEach(r => {
+        if (r.value === statusVal && !r.disabled) {
+            r.checked = true;
+        }
+    });
 }
 
 document.addEventListener('click', function(e) {

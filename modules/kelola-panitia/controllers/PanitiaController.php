@@ -31,7 +31,7 @@ class PanitiaController
         }
 
         $tab = trim((string)($_GET['tab'] ?? 'dashboard'));
-        if (!in_array($tab, ['dashboard', 'daftar', 'template', 'sk', 'sinkron'], true)) {
+        if (!in_array($tab, ['dashboard', 'daftar', 'absensi', 'template', 'sk', 'sinkron'], true)) {
             $tab = 'dashboard';
         }
 
@@ -60,6 +60,63 @@ class PanitiaController
         }
         $selectedPanitia = $selectedPanitiaId > 0 ? PanitiaModel::getPanitiaById($selectedPanitiaId) : null;
         $selectedGroupedAnggota = $selectedPanitia ? PanitiaModel::groupAnggotaForTable($selectedPanitia['anggota'] ?? []) : [];
+
+        // Data Absensi Panitia (Sesi Rapat/Kegiatan & Detail Kehadiran untuk panitia terpilih)
+        $absensiSesiList = $selectedPanitia ? PanitiaModel::getAbsensiSesiList((int)$selectedPanitia['id']) : [];
+        $selectedSesiId = !empty($_GET['sesi_id']) ? (int)$_GET['sesi_id'] : 0;
+        $selectedSesi = null;
+        if (!empty($absensiSesiList)) {
+            foreach ($absensiSesiList as $sRow) {
+                if ((int)$sRow['id'] === $selectedSesiId) {
+                    $selectedSesi = $sRow;
+                    break;
+                }
+            }
+            if (!$selectedSesi) {
+                $selectedSesi = $absensiSesiList[0];
+                $selectedSesiId = (int)$selectedSesi['id'];
+            }
+        }
+        $absensiDetailMap = $selectedSesi ? PanitiaModel::getAbsensiDetailMapForSesi($selectedSesiId) : [];
+        // Deduplikasi personil panitia per pegawai_id untuk lembar absensi
+        $absensiUniqueMembers = [];
+        if ($selectedPanitia && !empty($selectedPanitia['anggota'])) {
+            foreach ($selectedPanitia['anggota'] as $ag) {
+                $pidKey = (int)$ag['pegawai_id'];
+                $g = trim((string)($ag['gelar'] ?? ''));
+                $namaTampil = trim((string)$ag['nama_pegawai'] . ($g !== '' && stripos((string)$ag['nama_pegawai'], $g) === false ? ', ' . $g : ''));
+                $jabLbl = trim((string)($ag['jabatan_panitia'] ?? 'Anggota'));
+                if (!empty($ag['seksi'])) {
+                    $jabLbl .= ' (' . trim((string)$ag['seksi']) . ')';
+                }
+                if (!isset($absensiUniqueMembers[$pidKey])) {
+                    $absensiUniqueMembers[$pidKey] = [
+                        'pegawai_id'           => $pidKey,
+                        'nama_tampil'          => $namaTampil,
+                        'niy'                  => (string)($ag['niy'] ?? ''),
+                        'unit_pegawai'         => (string)($ag['unit_pegawai'] ?? ''),
+                        'jabatan_list'         => [$jabLbl],
+                        'is_active'            => (int)($ag['is_active'] ?? 1),
+                        'insentif_dasar'       => (float)($ag['insentif_dasar'] ?? $ag['insentif'] ?? 0),
+                        'insentif_efektif'     => (float)($ag['insentif_efektif'] ?? $ag['insentif'] ?? 0),
+                        'hadir_count'          => (int)($ag['hadir_count'] ?? 0),
+                        'izin_count'           => (int)($ag['izin_count'] ?? 0),
+                        'sakit_count'          => (int)($ag['sakit_count'] ?? 0),
+                        'alpa_count'           => (int)($ag['alpa_count'] ?? 0),
+                        'total_sesi'           => (int)($ag['total_sesi'] ?? 0),
+                        'persen_hadir'         => (float)($ag['persen_hadir'] ?? 100.0),
+                        'min_kehadiran_persen' => (int)($ag['min_kehadiran_persen'] ?? 80),
+                        'memenuhi_absensi'     => !empty($ag['memenuhi_absensi']),
+                        'insentif_persen'      => (float)($ag['insentif_persen'] ?? 100.0),
+                    ];
+                } else {
+                    $absensiUniqueMembers[$pidKey]['jabatan_list'][] = $jabLbl;
+                    $absensiUniqueMembers[$pidKey]['insentif_dasar'] += (float)($ag['insentif_dasar'] ?? $ag['insentif'] ?? 0);
+                    $absensiUniqueMembers[$pidKey]['insentif_efektif'] += (float)($ag['insentif_efektif'] ?? $ag['insentif'] ?? 0);
+                }
+            }
+            $absensiUniqueMembers = array_values($absensiUniqueMembers);
+        }
         $divisiTemplates = PanitiaModel::getDivisiTemplates(false);
         $activeDivisiTemplates = array_values(array_filter($divisiTemplates, static fn($t) => (int)($t['is_active'] ?? 1) === 1));
         $pegawaiOptions = PanitiaModel::getActivePegawaiOptions();
@@ -107,6 +164,7 @@ class PanitiaController
             ['label' => 'Kelola Panitia', 'url' => url('kelola-panitia')],
             ['label' => match ($tab) {
                 'daftar'   => 'Daftar & Anggota Panitia',
+                'absensi'  => 'Absensi Panitia',
                 'template' => 'Template Tugas Divisi',
                 'sk'       => 'SK Panitia',
                 'sinkron'  => 'Sinkronisasi Penggajian',
@@ -322,6 +380,118 @@ class PanitiaController
     }
 
     /**
+     * Tambah / Edit Sesi Absensi Panitia (Rapat, Briefing, Pelaksanaan, Evaluasi)
+     */
+    public static function storeAbsensiSesi(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_create'] && !$access['can_update']) {
+            Response::forbidden('Anda tidak memiliki izin mengelola sesi absensi panitia.');
+            return;
+        }
+        CSRF::validate();
+
+        $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mengelola absensi kepanitiaan dari unit lain.');
+            return;
+        }
+        try {
+            $isEdit = !empty($_POST['id']);
+            $sesiId = PanitiaModel::saveAbsensiSesi($_POST, Auth::id());
+            $msg = $isEdit
+                ? 'Sesi absensi panitia berhasil diperbarui.'
+                : 'Sesi absensi panitia berhasil dibuat. Silakan centang kehadiran anggota di bawah ini.';
+            Response::redirect(url('kelola-panitia?tab=absensi&panitia_id=' . $panitiaId . '&sesi_id=' . $sesiId), $msg, 'success');
+        } catch (Throwable $e) {
+            Response::redirect(url('kelola-panitia?tab=absensi&panitia_id=' . $panitiaId), 'Gagal menyimpan sesi absensi: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    /**
+     * Hapus Sesi Absensi Panitia
+     */
+    public static function deleteAbsensiSesi(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_delete'] && !$access['can_update']) {
+            Response::forbidden('Anda tidak memiliki izin menghapus sesi absensi panitia.');
+            return;
+        }
+        CSRF::validate();
+
+        $sesiId = (int)($_POST['id'] ?? 0);
+        $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if ($existingPan && !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin menghapus absensi kepanitiaan dari unit lain.');
+            return;
+        }
+        PanitiaModel::deleteAbsensiSesi($sesiId);
+        Response::redirect(url('kelola-panitia?tab=absensi&panitia_id=' . $panitiaId), 'Sesi absensi panitia berhasil dihapus dan persentase kehadiran diperbarui.', 'success');
+    }
+
+    /**
+     * Simpan Daftar Hadir Anggota Panitia untuk Sesi Terpilih
+     */
+    public static function storeAbsensiDetail(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_create'] && !$access['can_update']) {
+            Response::forbidden('Anda tidak memiliki izin mengisi absensi panitia.');
+            return;
+        }
+        CSRF::validate();
+
+        $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $sesiId = (int)($_POST['sesi_id'] ?? 0);
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mengisi absensi kepanitiaan dari unit lain.');
+            return;
+        }
+        $redirect = url('kelola-panitia?tab=absensi&panitia_id=' . $panitiaId . '&sesi_id=' . $sesiId);
+        try {
+            $statusMap = isset($_POST['absen_status']) && is_array($_POST['absen_status']) ? $_POST['absen_status'] : [];
+            $catatanMap = isset($_POST['absen_catatan']) && is_array($_POST['absen_catatan']) ? $_POST['absen_catatan'] : [];
+            $count = PanitiaModel::saveAbsensiDetailBulk($sesiId, $panitiaId, $statusMap, $catatanMap, Auth::id());
+            Response::redirect($redirect, "Absensi untuk {$count} anggota panitia berhasil disimpan. Insentif efektif otomatis disesuaikan dengan syarat kehadiran.", 'success');
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal menyimpan absensi panitia: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    /**
+     * Update cepat target minimal % kehadiran untuk insentif 100% langsung dari tab Absensi
+     */
+    public static function updateMinKehadiran(): void
+    {
+        PanitiaModel::init();
+        $access = self::resolveAccess();
+        if (!$access['can_update'] && !$access['can_create']) {
+            Response::forbidden('Anda tidak memiliki izin mengubah syarat minimal kehadiran.');
+            return;
+        }
+        CSRF::validate();
+
+        $panitiaId = (int)($_POST['panitia_id'] ?? 0);
+        $sesiId = (int)($_POST['sesi_id'] ?? 0);
+        $minPersen = max(1, min(100, (int)($_POST['min_kehadiran_persen'] ?? 80)));
+        $existingPan = PanitiaModel::getPanitiaById($panitiaId);
+        if (!$existingPan || !PanitiaModel::canAccessUnit((string)$existingPan['unit'])) {
+            Response::forbidden('Anda tidak memiliki izin mengubah kepanitiaan dari unit lain.');
+            return;
+        }
+        PanitiaModel::updateMinKehadiranPersen($panitiaId, $minPersen);
+        $qs = 'kelola-panitia?tab=absensi&panitia_id=' . $panitiaId . ($sesiId > 0 ? '&sesi_id=' . $sesiId : '');
+        Response::redirect(url($qs), "Syarat minimal kehadiran untuk Insentif 100% berhasil diubah menjadi {$minPersen}%.", 'success');
+    }
+
+    /**
      * Sinkronisasi langsung Insentif Panitia aktif ke Grup Penggajian berstatus draft
      */
     public static function syncPenggajian(): void
@@ -420,7 +590,7 @@ class PanitiaController
             return;
         }
 
-        $headers = ['No', 'Nama Pegawai', 'NIY', 'Unit Penugasan', 'Divisi / Seksi', 'Jabatan Panitia', 'Uraian Tugas', 'Insentif (Rp)', 'Status', 'Nomor SK', 'Masa Berlaku'];
+        $headers = ['No', 'Nama Pegawai', 'NIY', 'Unit Penugasan', 'Divisi / Seksi', 'Jabatan Panitia', 'Uraian Tugas', 'Kehadiran', 'Status Absensi', 'Insentif Dasar (Rp)', 'Insentif Efektif (Rp)', 'Status', 'Nomor SK', 'Masa Berlaku'];
         $rows = [];
         $masaBerlaku = PanitiaModel::formatTanggalIndo($panitia['tanggal_mulai']) . ' s.d. ' . PanitiaModel::formatTanggalIndo($panitia['tanggal_selesai']);
         foreach (($panitia['anggota'] ?? []) as $idx => $a) {
@@ -430,6 +600,13 @@ class PanitiaController
             if ($tugas === '' && !empty($a['seksi'])) {
                 $tugas = (string)(PanitiaModel::resolveTugasFromTemplate($a['seksi'], (string)$a['jabatan_panitia'], (string)($a['peran_divisi'] ?? '')) ?? '');
             }
+            $totSesi = (int)($a['total_sesi'] ?? 0);
+            $hadirStr = $totSesi > 0
+                ? ((int)($a['hadir_count'] ?? 0) . '/' . $totSesi . ' (' . (float)($a['persen_hadir'] ?? 0) . '%)')
+                : 'Belum ada sesi';
+            $absStatus = $totSesi > 0
+                ? (!empty($a['memenuhi_absensi']) ? 'Memenuhi (Insentif 100%)' : 'Belum Memenuhi (Proporsional ' . (float)($a['insentif_persen'] ?? 0) . '%)')
+                : 'Insentif 100%';
             $rows[] = [
                 $idx + 1,
                 $namaFull,
@@ -438,7 +615,10 @@ class PanitiaController
                 $a['seksi'] ?: '-',
                 $a['jabatan_panitia'] ?: 'Anggota',
                 $tugas ?: '-',
-                (float)$a['insentif'],
+                $hadirStr,
+                $absStatus,
+                (float)($a['insentif_dasar'] ?? $a['insentif']),
+                (float)($a['insentif_efektif'] ?? $a['insentif']),
                 (int)$a['is_active'] === 1 ? 'Aktif' : 'Nonaktif',
                 $panitia['nomor_sk'] ?: '-',
                 $masaBerlaku,
