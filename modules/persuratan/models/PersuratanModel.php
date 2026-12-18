@@ -726,68 +726,113 @@ class PersuratanModel
 
         $targetUnitKey = self::normalizeUnitKey($unitNama);
         $kodeUnitUp = strtoupper(trim((string)$kodeUnit));
+        $tahunInt = (int)$tahun;
+        $tahunAktif = self::getTahunAktif($scope);
 
-        // Ambil seluruh surat keluar pada scope & tahun terkait (termasuk rentang persuratan_tahun jika ada)
-        $tahunRange = self::db()->find("
-            SELECT tanggal_mulai, tanggal_selesai
+        // Ambil rentang tahun dari persuratan_tahun (baik tahun dari tanggal surat maupun tahun aktif)
+        $tahunRanges = self::db()->findAll("
+            SELECT tahun, tanggal_mulai, tanggal_selesai, is_active
             FROM `persuratan_tahun`
-            WHERE scope = ? AND tahun = ?
-            LIMIT 1
-        ", [$scope, (int)$tahun]);
+            WHERE scope = ? AND (tahun = ? OR is_active = 1)
+        ", [$scope, $tahunInt]);
 
-        if ($tahunRange && !empty($tahunRange['tanggal_mulai']) && !empty($tahunRange['tanggal_selesai'])) {
-            $existingRows = self::db()->findAll("
-                SELECT unit_nama, nomor_urut, nomor_surat, tanggal_surat
-                FROM `persuratan_surat`
-                WHERE scope = ? AND arah = 'keluar'
-                  AND (YEAR(tanggal_surat) = ? OR (tanggal_surat BETWEEN ? AND ?))
-                ORDER BY id DESC
-            ", [$scope, (int)$tahun, $tahunRange['tanggal_mulai'], $tahunRange['tanggal_selesai']]);
-        } else {
-            $existingRows = self::db()->findAll("
-                SELECT unit_nama, nomor_urut, nomor_surat, tanggal_surat
-                FROM `persuratan_surat`
-                WHERE scope = ? AND arah = 'keluar'
-                  AND YEAR(tanggal_surat) = ?
-                ORDER BY id DESC
-            ", [$scope, (int)$tahun]);
+        $rangeConds = ["YEAR(tanggal_surat) = ?", "nomor_surat LIKE ?"];
+        $rangeParams = [$tahunInt, '%/' . $tahun];
+        foreach ($tahunRanges as $tr) {
+            if ((int)($tr['tahun'] ?? 0) === $tahunInt && !empty($tr['tanggal_mulai']) && !empty($tr['tanggal_selesai'])) {
+                $rangeConds[] = "(tanggal_surat BETWEEN ? AND ?)";
+                $rangeParams[] = $tr['tanggal_mulai'];
+                $rangeParams[] = $tr['tanggal_selesai'];
+            }
         }
 
-        $maxNo = 0;
-        $lastNomorSurat = '';
-        $scopeMaxNo = 0;
-        $scopeLastNomor = '';
-        $scopeOtherUnit = '';
+        // Cocokkan scope ATAU kode_unit pada nomor_surat (antisipasi surat ber-kode SD-BIP yang tersimpan lintas scope)
+        if ($kodeUnitUp !== '') {
+            $scopeSql = "(scope = ? OR UPPER(nomor_surat) LIKE ?)";
+            $scopeParams = [$scope, '%' . $kodeUnitUp . '%'];
+        } else {
+            $scopeSql = "scope = ?";
+            $scopeParams = [$scope];
+        }
 
-        foreach ($existingRows as $er) {
-            $u = (int)($er['nomor_urut'] ?? 0);
-            $noStr = trim((string)($er['nomor_surat'] ?? ''));
-            $parsed = self::extractNomorUrutFromNomor($noStr);
-            $effNo = max($u, (int)($parsed ?? 0));
-            if ($effNo <= 0 && $noStr !== '') {
-                $effNo = 1;
+        $queryByRange = function (array $conds, array $rParams) use ($scopeSql, $scopeParams): array {
+            return self::db()->findAll("
+                SELECT scope, unit_nama, nomor_urut, nomor_surat, tanggal_surat
+                FROM `persuratan_surat`
+                WHERE {$scopeSql}
+                  AND arah = 'keluar'
+                  AND (" . implode(' OR ', $conds) . ")
+                ORDER BY id DESC
+            ", array_merge($scopeParams, $rParams));
+        };
+
+        $existingRows = $queryByRange($rangeConds, $rangeParams);
+
+        $evalRows = function (array $rows) use ($scope, $unitNama, $targetUnitKey, $kodeUnitUp): array {
+            $maxNo = 0;
+            $lastNomorSurat = '';
+            $scopeMaxNo = 0;
+            $scopeLastNomor = '';
+            $scopeOtherUnit = '';
+
+            foreach ($rows as $er) {
+                $u = (int)($er['nomor_urut'] ?? 0);
+                $noStr = trim((string)($er['nomor_surat'] ?? ''));
+                $parsed = self::extractNomorUrutFromNomor($noStr);
+                $effNo = max($u, (int)($parsed ?? 0));
+                if ($effNo <= 0 && $noStr !== '') {
+                    $effNo = 1;
+                }
+
+                $rowUnitNama = trim((string)($er['unit_nama'] ?? ''));
+                $rowUnitKey = self::normalizeUnitKey($rowUnitNama);
+                $noUp = strtoupper($noStr);
+                $matchesUnit = ($scope === 'yayasan')
+                    || (strtolower($rowUnitNama) === strtolower(trim($unitNama)))
+                    || ($rowUnitKey === $targetUnitKey)
+                    || ($kodeUnitUp !== '' && str_contains($noUp, $kodeUnitUp))
+                    || ($targetUnitKey !== '' && (bool)preg_match('/\/' . preg_quote($targetUnitKey, '/') . '(?:IT|[\-\/\s]|$)/i', $noStr));
+
+                if ($matchesUnit) {
+                    if ($effNo > $maxNo) {
+                        $maxNo = $effNo;
+                        $lastNomorSurat = $noStr;
+                    } elseif ($effNo === $maxNo && $lastNomorSurat === '' && $noStr !== '') {
+                        $lastNomorSurat = $noStr;
+                    }
+                } else {
+                    if ($effNo > $scopeMaxNo) {
+                        $scopeMaxNo = $effNo;
+                        $scopeLastNomor = $noStr;
+                        $scopeOtherUnit = $rowUnitNama;
+                    }
+                }
             }
+            return [$maxNo, $lastNomorSurat, $scopeMaxNo, $scopeLastNomor, $scopeOtherUnit];
+        };
 
-            $rowUnitNama = trim((string)($er['unit_nama'] ?? ''));
-            $rowUnitKey = self::normalizeUnitKey($rowUnitNama);
-            $matchesUnit = ($scope === 'yayasan')
-                || (strtolower($rowUnitNama) === strtolower(trim($unitNama)))
-                || ($rowUnitKey === $targetUnitKey)
-                || ($kodeUnitUp !== '' && str_contains(strtoupper($noStr), '/' . $kodeUnitUp . '/'));
+        [$maxNo, $lastNomorSurat, $scopeMaxNo, $scopeLastNomor, $scopeOtherUnit] = $evalRows($existingRows);
 
-            if ($matchesUnit) {
-                if ($effNo > $maxNo) {
-                    $maxNo = $effNo;
-                    $lastNomorSurat = $noStr;
-                } elseif ($effNo === $maxNo && $lastNomorSurat === '' && $noStr !== '') {
-                    $lastNomorSurat = $noStr;
+        // Jika di tahun tanggal belum ada surat keluar untuk unit ini, cek juga Tahun Aktif Persuratan (persuratan_tahun.is_active = 1)
+        if ($maxNo === 0 && $tahunAktif > 0 && $tahunAktif !== $tahunInt) {
+            $actConds = ["YEAR(tanggal_surat) = ?", "nomor_surat LIKE ?"];
+            $actParams = [$tahunAktif, '%/' . $tahunAktif];
+            foreach ($tahunRanges as $tr) {
+                if ((int)($tr['is_active'] ?? 0) === 1 && !empty($tr['tanggal_mulai']) && !empty($tr['tanggal_selesai'])) {
+                    $actConds[] = "(tanggal_surat BETWEEN ? AND ?)";
+                    $actParams[] = $tr['tanggal_mulai'];
+                    $actParams[] = $tr['tanggal_selesai'];
                 }
-            } else {
-                if ($effNo > $scopeMaxNo) {
-                    $scopeMaxNo = $effNo;
-                    $scopeLastNomor = $noStr;
-                    $scopeOtherUnit = $rowUnitNama;
-                }
+            }
+            $actRows = $queryByRange($actConds, $actParams);
+            [$aMax, $aLast, $aScMax, $aScLast, $aScUnit] = $evalRows($actRows);
+            if ($aMax > 0) {
+                $maxNo = $aMax;
+                $lastNomorSurat = $aLast;
+            } elseif ($scopeMaxNo === 0 && $aScMax > 0) {
+                $scopeMaxNo = $aScMax;
+                $scopeLastNomor = $aScLast;
+                $scopeOtherUnit = $aScUnit;
             }
         }
 
@@ -813,6 +858,7 @@ class PersuratanModel
             'other_unit_max'   => $scopeMaxNo,
             'other_unit_last'  => $scopeLastNomor,
             'other_unit_nama'  => $scopeOtherUnit,
+            'tahun_aktif'      => $tahunAktif,
         ];
     }
 

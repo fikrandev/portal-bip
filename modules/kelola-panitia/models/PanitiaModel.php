@@ -460,9 +460,9 @@ class PanitiaModel
                     $panRows = self::db()->findAll("
                         SELECT unit, nomor_sk
                         FROM `panitia_kegiatan`
-                        WHERE YEAR(COALESCE(tanggal_sk, tanggal_mulai)) = ?
+                        WHERE (YEAR(COALESCE(tanggal_sk, tanggal_mulai)) = ? OR nomor_sk LIKE ?)
                           AND nomor_sk IS NOT NULL AND TRIM(nomor_sk) != ''
-                    ", [$yearInt]);
+                    ", [$yearInt, '%/' . $yearInt]);
                     $maxPanNo = 0;
                     $maxPanStr = '';
                     $targetKey = PersuratanModel::normalizeUnitKey($unitNama);
