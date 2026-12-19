@@ -108,7 +108,8 @@ window.MobileAPI = (function() {
                 },
                 tilawah: { checked: false, text: '', duration_seconds: 0 },
                 dzikir: { istighfar: false, sholawat: false },
-                tadabbur: { checked: false, text: '' }
+                tadabbur: { checked: false, text: '' },
+                qiyamul_lail: { checked: false, checked_this_week: false, checked_date: null, notes: '' }
             };
         },
 
@@ -145,6 +146,17 @@ window.MobileAPI = (function() {
                 base.tadabbur = {
                     checked: Boolean(raw.tadabbur.checked),
                     text: String(raw.tadabbur.text || '')
+                };
+            }
+            if (raw.qiyamul_lail && typeof raw.qiyamul_lail === 'object') {
+                base.qiyamul_lail = {
+                    checked: Boolean(raw.qiyamul_lail.checked),
+                    checked_this_week: Boolean(raw.qiyamul_lail.checked_this_week || raw.qiyamul_lail.checked),
+                    checked_date: raw.qiyamul_lail.checked_date || null,
+                    notes: String(raw.qiyamul_lail.notes || ''),
+                    week_start: raw.qiyamul_lail.week_start || '',
+                    week_end: raw.qiyamul_lail.week_end || '',
+                    next_week_start: raw.qiyamul_lail.next_week_start || ''
                 };
             }
             return base;
@@ -249,6 +261,21 @@ window.MobileAPI = (function() {
             return this.syncToServer({
                 action: 'mark_dzikir',
                 gender: data.gender
+            });
+        },
+
+        markQiyamulLail(notes = '') {
+            const data = this.getToday();
+            data.qiyamul_lail = Object.assign({}, data.qiyamul_lail || {}, {
+                checked: true,
+                checked_this_week: true,
+                notes: String(notes || '')
+            });
+            this.save(data);
+            return this.syncToServer({
+                action: 'mark_qiyamul_lail',
+                gender: data.gender,
+                qiyamul_lail_notes: String(notes || '')
             });
         }
     };

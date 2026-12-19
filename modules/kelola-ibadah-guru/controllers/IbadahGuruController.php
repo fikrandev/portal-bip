@@ -95,6 +95,8 @@ class IbadahGuruController
             'dzikir_sholawat' => !empty($row['dzikir_sholawat']),
             'tadabbur_checked' => !empty($row['tadabbur_checked']),
             'tadabbur_notes' => (string)($row['tadabbur_notes'] ?? ''),
+            'qiyamul_lail_checked' => !empty($row['qiyamul_lail_checked']),
+            'qiyamul_lail_notes' => (string)($row['qiyamul_lail_notes'] ?? ''),
         ];
 
         $done = 0;

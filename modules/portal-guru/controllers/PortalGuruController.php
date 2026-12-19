@@ -263,12 +263,46 @@ class PortalGuruController
     }
 
     /**
-     * Ambil status Ibadah Harian guru HARI INI dari tabel mutabaah_ibadah_guru.
+     * Pastikan kolom Qiyamul Lail (ibadah pekanan) tersedia di tabel mutabaah_ibadah_guru
+     */
+    private static function ensureQiyamulLailSchema(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('mutabaah_qiyamul_lail', 'v1')) {
+            return;
+        }
+        try {
+            $pdo = Database::getInstance()->getConnection();
+            $cols = $pdo->query("SHOW COLUMNS FROM `mutabaah_ibadah_guru`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('qiyamul_lail_checked', $cols, true)) {
+                $pdo->exec("ALTER TABLE `mutabaah_ibadah_guru` ADD COLUMN `qiyamul_lail_checked` TINYINT(1) NOT NULL DEFAULT 0 AFTER `tadabbur_notes`");
+            }
+            if (!in_array('qiyamul_lail_notes', $cols, true)) {
+                $pdo->exec("ALTER TABLE `mutabaah_ibadah_guru` ADD COLUMN `qiyamul_lail_notes` VARCHAR(255) DEFAULT NULL AFTER `qiyamul_lail_checked`");
+            }
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('mutabaah_qiyamul_lail', 'v1');
+            }
+        } catch (Throwable $e) {
+            error_log('ensureQiyamulLailSchema error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Ambil status Ibadah Harian guru HARI INI + status Qiyamul Lail PEKAN INI dari tabel mutabaah_ibadah_guru.
      * Jika belum ada catatan untuk tanggal hari ini, semua default TIDAK tercentang.
      */
     public static function getTodayIbadahState(?int $guruId, string $gender = 'P'): array
     {
+        self::ensureQiyamulLailSchema();
         $todayDate = date('Y-m-d');
+        $weekStart = date('Y-m-d', strtotime('monday this week'));
+        $weekEnd   = date('Y-m-d', strtotime('sunday this week'));
+        $nextWeekStart = date('Y-m-d', strtotime('monday next week'));
         $normGender = (strtoupper(trim($gender)) === 'L') ? 'L' : 'P';
         $defaultLoc = ($normGender === 'P') ? 'rumah' : 'masjid';
 
@@ -295,6 +329,25 @@ class PortalGuruController
             'tadabbur' => [
                 'checked' => false,
                 'text' => '',
+            ],
+            'qiyamul_lail' => [
+                'checked' => false,
+                'checked_this_week' => false,
+                'checked_date' => null,
+                'notes' => '',
+                'week_start' => $weekStart,
+                'week_end' => $weekEnd,
+                'next_week_start' => $nextWeekStart,
+            ],
+            'percentages' => [
+                'sholat' => 0,
+                'tilawah' => 0,
+                'dzikir' => 0,
+                'tadabbur' => 0,
+                'qiyamul_lail' => 0,
+                'overall' => 0,
+                'completed_count' => 0,
+                'total_items' => 5,
             ],
         ];
 
@@ -336,10 +389,56 @@ class PortalGuruController
                     'checked' => !empty($row['tadabbur_checked']),
                     'text' => (string) ($row['tadabbur_notes'] ?? ''),
                 ];
+                $state['qiyamul_lail']['checked'] = !empty($row['qiyamul_lail_checked']);
+                $state['qiyamul_lail']['notes'] = (string) ($row['qiyamul_lail_notes'] ?? '');
+            }
+
+            // Cek apakah Qiyamul Lail SUDAH dicentang pada pekan ini (Senin s.d. Ahad)
+            $weekQlRow = $db->find(
+                "SELECT tanggal, qiyamul_lail_notes FROM mutabaah_ibadah_guru
+                 WHERE guru_id = ? AND tanggal BETWEEN ? AND ? AND qiyamul_lail_checked = 1
+                 ORDER BY tanggal DESC LIMIT 1",
+                [$guruId, $weekStart, $weekEnd]
+            );
+            if ($weekQlRow) {
+                $state['qiyamul_lail']['checked_this_week'] = true;
+                $state['qiyamul_lail']['checked_date'] = (string)$weekQlRow['tanggal'];
+                if ($state['qiyamul_lail']['notes'] === '' && !empty($weekQlRow['qiyamul_lail_notes'])) {
+                    $state['qiyamul_lail']['notes'] = (string)$weekQlRow['qiyamul_lail_notes'];
+                }
             }
         } catch (Throwable $e) {
             error_log('getTodayIbadahState error: ' . $e->getMessage());
         }
+
+        // Hitung persentase setiap komponen ibadah & persentase total (5 item termasuk Qiyamul Lail pekanan)
+        $sholatDone = 0;
+        foreach (['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'] as $w) {
+            if (!empty($state['sholat'][$w]['checked'])) $sholatDone++;
+        }
+        $sholatPct   = (int)round(($sholatDone / 5) * 100);
+        $tilawahPct  = !empty($state['tilawah']['checked']) ? 100 : 0;
+        $dzikirDone  = (!empty($state['dzikir']['istighfar']) ? 1 : 0) + (!empty($state['dzikir']['sholawat']) ? 1 : 0);
+        $dzikirPct   = (int)round(($dzikirDone / 2) * 100);
+        $tadabburPct = !empty($state['tadabbur']['checked']) ? 100 : 0;
+        $qlPct       = !empty($state['qiyamul_lail']['checked_this_week']) ? 100 : 0;
+
+        $completedCount = ($sholatDone === 5 ? 1 : 0)
+            + ($tilawahPct === 100 ? 1 : 0)
+            + ($dzikirDone === 2 ? 1 : 0)
+            + ($tadabburPct === 100 ? 1 : 0)
+            + ($qlPct === 100 ? 1 : 0);
+
+        $state['percentages'] = [
+            'sholat'          => $sholatPct,
+            'tilawah'         => $tilawahPct,
+            'dzikir'          => $dzikirPct,
+            'tadabbur'        => $tadabburPct,
+            'qiyamul_lail'    => $qlPct,
+            'overall'         => (int)round(($sholatPct + $tilawahPct + $dzikirPct + $tadabburPct + $qlPct) / 5),
+            'completed_count' => $completedCount,
+            'total_items'     => 5,
+        ];
 
         return $state;
     }
@@ -2660,6 +2759,183 @@ class PortalGuruController
     }
 
     /**
+     * Rekap Tilawah Al-Qur'an & Persentase Mutaba'ah Ibadah Bulanan (Portal Mobile)
+     */
+    public static function rekapTilawah(): void
+    {
+        self::ensureQiyamulLailSchema();
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        $guruId = (int)($teacher['pegawai_id'] ?: $teacher['user_id'] ?: 0);
+        $userId = (int)Auth::id();
+        $bulan  = trim((string)($_GET['bulan'] ?? date('Y-m')));
+        if (!preg_match('/^\d{4}-\d{2}$/', $bulan)) {
+            $bulan = date('Y-m');
+        }
+
+        $firstDayTs   = strtotime($bulan . '-01');
+        $daysInMonth  = (int)date('t', $firstDayTs);
+        $monthStart   = date('Y-m-01', $firstDayTs);
+        $monthEnd     = date('Y-m-t', $firstDayTs);
+        $prevBulan    = date('Y-m', strtotime('-1 month', $firstDayTs));
+        $nextBulan    = date('Y-m', strtotime('+1 month', $firstDayTs));
+        $todayDate    = date('Y-m-d');
+        $isCurrMonth  = ($bulan === date('Y-m'));
+        $isFutureMon  = ($monthStart > $todayDate);
+        $elapsedDays  = $isFutureMon ? 0 : ($isCurrMonth ? (int)date('j') : $daysInMonth);
+
+        $bulanNamaMap = [
+            1=>'Januari',2=>'Februari',3=>'Maret',4=>'April',5=>'Mei',6=>'Juni',
+            7=>'Juli',8=>'Agustus',9=>'September',10=>'Oktober',11=>'November',12=>'Desember'
+        ];
+        $bulanLabel = ($bulanNamaMap[(int)date('n', $firstDayTs)] ?? date('M', $firstDayTs)) . ' ' . date('Y', $firstDayTs);
+
+        $weekStart = date('Y-m-d', strtotime('monday this week'));
+        $weekEnd   = date('Y-m-d', strtotime('sunday this week'));
+
+        $monthRows = [];
+        $recent60  = [];
+        if ($guruId > 0) {
+            try {
+                $db = Database::getInstance();
+                $monthRows = $db->findAll(
+                    "SELECT * FROM mutabaah_ibadah_guru WHERE guru_id = ? AND tanggal BETWEEN ? AND ? ORDER BY tanggal DESC",
+                    [$guruId, $monthStart, $monthEnd]
+                );
+                $since60 = date('Y-m-d', strtotime('-60 days'));
+                $recent60 = $db->findAll(
+                    "SELECT tanggal, tilawah_checked, tilawah_duration_seconds FROM mutabaah_ibadah_guru WHERE guru_id = ? AND tanggal >= ? ORDER BY tanggal DESC",
+                    [$guruId, $since60]
+                );
+            } catch (Throwable $e) {}
+        }
+
+        $byDate = [];
+        $tilawahDays = 0;
+        $totalDurationSec = 0;
+        $sholatUnits = 0;
+        $dzikirUnits = 0;
+        $tadabburDays = 0;
+        $qlWeeksDone = [];
+        $tilawahLogs = [];
+
+        foreach ($monthRows as $r) {
+            $dt = (string)$r['tanggal'];
+            $byDate[$dt] = $r;
+            $sDone = (!empty($r['sholat_subuh']) ? 1 : 0) + (!empty($r['sholat_dzuhur']) ? 1 : 0)
+                   + (!empty($r['sholat_ashar']) ? 1 : 0) + (!empty($r['sholat_maghrib']) ? 1 : 0)
+                   + (!empty($r['sholat_isya']) ? 1 : 0);
+            $sholatUnits += $sDone;
+            $dzikirUnits += (!empty($r['dzikir_istighfar']) ? 1 : 0) + (!empty($r['dzikir_sholawat']) ? 1 : 0);
+            if (!empty($r['tadabbur_checked'])) $tadabburDays++;
+            if (!empty($r['qiyamul_lail_checked'])) {
+                $qlWeeksDone[date('o-W', strtotime($dt))] = true;
+            }
+            if (!empty($r['tilawah_checked'])) {
+                $tilawahDays++;
+                $dur = max(0, (int)($r['tilawah_duration_seconds'] ?? 0));
+                $totalDurationSec += $dur;
+                $tilawahLogs[] = [
+                    'tanggal'          => $dt,
+                    'surah'            => trim((string)($r['tilawah_surah'] ?? '')) ?: 'Tilawah Al-Qur\'an Harian',
+                    'duration_seconds' => $dur,
+                    'updated_at'       => $r['updated_at'] ?? null,
+                ];
+            }
+        }
+
+        $weeksInPeriod = [];
+        if (!$isFutureMon && $elapsedDays > 0) {
+            for ($d = 1; $d <= $elapsedDays; $d++) {
+                $dtStr = sprintf('%s-%02d', $bulan, $d);
+                $weeksInPeriod[date('o-W', strtotime($dtStr))] = true;
+            }
+        }
+        $totalWeeksCount = max(1, count($weeksInPeriod));
+        $qlWeeksCount    = count($qlWeeksDone);
+
+        $weekTilawahDays = 0;
+        $tilawahDateSet = [];
+        foreach ($recent60 as $rr) {
+            if (!empty($rr['tilawah_checked'])) {
+                $dStr = (string)$rr['tanggal'];
+                $tilawahDateSet[$dStr] = true;
+                if ($dStr >= $weekStart && $dStr <= $weekEnd) {
+                    $weekTilawahDays++;
+                }
+            }
+        }
+        $streak = 0;
+        $cursor = isset($tilawahDateSet[$todayDate]) ? $todayDate : date('Y-m-d', strtotime('-1 day'));
+        while (isset($tilawahDateSet[$cursor])) {
+            $streak++;
+            $cursor = date('Y-m-d', strtotime('-1 day', strtotime($cursor)));
+        }
+
+        $denomDays     = max(1, $elapsedDays);
+        $tilawahPct    = $elapsedDays > 0 ? round(($tilawahDays / $denomDays) * 100, 1) : 0.0;
+        $weekDayNum    = max(1, (int)date('N'));
+        $weekPct       = round(($weekTilawahDays / $weekDayNum) * 100, 1);
+        $sholatPctMon  = $elapsedDays > 0 ? round(($sholatUnits / ($denomDays * 5)) * 100, 1) : 0.0;
+        $dzikirPctMon  = $elapsedDays > 0 ? round(($dzikirUnits / ($denomDays * 2)) * 100, 1) : 0.0;
+        $tadabburPctMo = $elapsedDays > 0 ? round(($tadabburDays / $denomDays) * 100, 1) : 0.0;
+        $qlPctMon      = $elapsedDays > 0 ? min(100.0, round(($qlWeeksCount / $totalWeeksCount) * 100, 1)) : 0.0;
+        $overallIbadah = round(($sholatPctMon + $tilawahPct + $dzikirPctMon + $tadabburPctMo + $qlPctMon) / 5, 1);
+
+        $calendarDays = [];
+        $firstDow = (int)date('N', $firstDayTs);
+        for ($d = 1; $d <= $daysInMonth; $d++) {
+            $dtStr = sprintf('%s-%02d', $bulan, $d);
+            $r = $byDate[$dtStr] ?? null;
+            $calendarDays[] = [
+                'day'       => $d,
+                'tanggal'   => $dtStr,
+                'done'      => !empty($r['tilawah_checked']),
+                'ql_done'   => !empty($r['qiyamul_lail_checked']),
+                'surah'     => (string)($r['tilawah_surah'] ?? ''),
+                'is_today'  => ($dtStr === $todayDate),
+                'is_future' => ($dtStr > $todayDate),
+            ];
+        }
+
+        $bookmarks = self::getUserQuranBookmarks($guruId, $userId);
+
+        self::render('rekap_tilawah', [
+            'pageTitle'    => 'Rekap Tilawah',
+            'activeTab'    => 'beranda',
+            'teacher'      => $teacher,
+            'bulan'        => $bulan,
+            'bulanLabel'   => $bulanLabel,
+            'prevBulan'    => $prevBulan,
+            'nextBulan'    => $nextBulan,
+            'isCurrMonth'  => $isCurrMonth,
+            'elapsedDays'  => $elapsedDays,
+            'daysInMonth'  => $daysInMonth,
+            'firstDow'     => $firstDow,
+            'calendarDays' => $calendarDays,
+            'tilawahLogs'  => $tilawahLogs,
+            'userBookmark' => $bookmarks['tilawah'] ?? null,
+            'stats'        => [
+                'tilawah_days'       => $tilawahDays,
+                'tilawah_pct'        => $tilawahPct,
+                'week_tilawah_days'  => $weekTilawahDays,
+                'week_day_num'       => $weekDayNum,
+                'week_tilawah_pct'   => min(100.0, $weekPct),
+                'total_duration_sec' => $totalDurationSec,
+                'streak'             => $streak,
+                'sholat_pct'         => $sholatPctMon,
+                'dzikir_pct'         => $dzikirPctMon,
+                'tadabbur_pct'       => $tadabburPctMo,
+                'ql_weeks_done'      => $qlWeeksCount,
+                'ql_weeks_total'     => $totalWeeksCount,
+                'ql_pct'             => $qlPctMon,
+                'overall_ibadah_pct' => $overallIbadah,
+            ],
+        ]);
+    }
+
+    /**
      * Dzikir Pagi & Petang (Al-Ma'tsurat Sugro & Kubro) with Interactive Digital Tasbih
      */
     public static function dzikir(): void
@@ -3095,6 +3371,11 @@ class PortalGuruController
         } elseif ($action === 'mark_dzikir') {
             $current['dzikir']['istighfar'] = true;
             $current['dzikir']['sholawat'] = true;
+        } elseif ($action === 'mark_qiyamul_lail') {
+            $current['qiyamul_lail']['checked'] = true;
+            if (!empty($payload['qiyamul_lail_notes'])) {
+                $current['qiyamul_lail']['notes'] = mb_substr(trim((string) $payload['qiyamul_lail_notes']), 0, 255);
+            }
         } else {
             // Full update dari modal / kartu Beranda
             $sholatIn = is_array($payload['sholat'] ?? null) ? $payload['sholat'] : [];
@@ -3129,9 +3410,19 @@ class PortalGuruController
                 $current['tadabbur']['checked'] = !empty($payload['tadabbur']['checked']);
                 $current['tadabbur']['text'] = trim((string) ($payload['tadabbur']['text'] ?? ''));
             }
+
+            if (isset($payload['qiyamul_lail']) && is_array($payload['qiyamul_lail'])) {
+                if (array_key_exists('checked', $payload['qiyamul_lail'])) {
+                    $current['qiyamul_lail']['checked'] = !empty($payload['qiyamul_lail']['checked']);
+                }
+                if (array_key_exists('notes', $payload['qiyamul_lail'])) {
+                    $current['qiyamul_lail']['notes'] = mb_substr(trim((string) ($payload['qiyamul_lail']['notes'] ?? '')), 0, 255);
+                }
+            }
         }
 
         try {
+            self::ensureQiyamulLailSchema();
             $pdo = Database::getInstance()->getConnection();
             $stmt = $pdo->prepare("
                 INSERT INTO mutabaah_ibadah_guru (
@@ -3143,7 +3434,8 @@ class PortalGuruController
                     sholat_isya, sholat_isya_loc,
                     tilawah_checked, tilawah_surah, tilawah_duration_seconds,
                     dzikir_istighfar, dzikir_sholawat,
-                    tadabbur_checked, tadabbur_notes
+                    tadabbur_checked, tadabbur_notes,
+                    qiyamul_lail_checked, qiyamul_lail_notes
                 ) VALUES (
                     ?, ?, ?,
                     ?, ?,
@@ -3152,6 +3444,7 @@ class PortalGuruController
                     ?, ?,
                     ?, ?,
                     ?, ?, ?,
+                    ?, ?,
                     ?, ?,
                     ?, ?
                 ) ON DUPLICATE KEY UPDATE
@@ -3173,6 +3466,8 @@ class PortalGuruController
                     dzikir_sholawat = VALUES(dzikir_sholawat),
                     tadabbur_checked = VALUES(tadabbur_checked),
                     tadabbur_notes = VALUES(tadabbur_notes),
+                    qiyamul_lail_checked = VALUES(qiyamul_lail_checked),
+                    qiyamul_lail_notes = VALUES(qiyamul_lail_notes),
                     updated_at = CURRENT_TIMESTAMP
             ");
 
@@ -3197,6 +3492,8 @@ class PortalGuruController
                 !empty($current['dzikir']['sholawat']) ? 1 : 0,
                 !empty($current['tadabbur']['checked']) ? 1 : 0,
                 $current['tadabbur']['text'] !== '' ? $current['tadabbur']['text'] : null,
+                !empty($current['qiyamul_lail']['checked']) ? 1 : 0,
+                ($current['qiyamul_lail']['notes'] ?? '') !== '' ? $current['qiyamul_lail']['notes'] : null,
             ]);
 
             echo json_encode([

@@ -155,26 +155,46 @@ if ($hourNow < 11) {
         </div>
     </div>
 
-    <!-- 2. Ibadah Harian (Clean 4-Column Modular Cards) -->
+    <!-- 2. Ibadah Harian & Pekanan (Modular Cards + Persentase) -->
+    <?php
+        $initQlDoneWeek = !empty($todayIbadahState['qiyamul_lail']['checked_this_week']);
+        $initOverallPct = (int)($todayIbadahState['percentages']['overall'] ?? 0);
+        $initCompleted  = (int)($todayIbadahState['percentages']['completed_count'] ?? 0);
+    ?>
     <div class="space-y-2.5">
         <div class="flex items-center justify-between px-1 gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-sm">🌙</span>
                 <h3 class="text-sm font-bold text-slate-800 tracking-tight truncate">Ibadah Harian</h3>
             </div>
-            <div class="flex items-center gap-1 shrink-0">
-                <a href="<?= url('mobile/quran') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
-                    <span>📖</span> Qur'an
+            <div class="flex items-center gap-1.5 shrink-0">
+                <a href="<?= url('mobile/rekap-tilawah') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 flex items-center gap-1 transition-all press-bounce">
+                    <span>📊</span> Rekap Tilawah
                 </a>
-                <a href="<?= url('mobile/dzikir') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
-                    <span>📿</span> Dzikir
-                </a>
-                <a href="<?= url('mobile/tasbih') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
-                    <span>✨</span> Tasbih
-                </a>
-                <span id="ibadah-total-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-200">
-                    0/4 Selesai
+                <span id="ibadah-total-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold <?= $initOverallPct >= 100 ? 'bg-primary-600 text-white shadow-xs' : 'bg-primary-50 text-primary-700 border border-primary-200' ?>">
+                    <?= $initOverallPct ?>% (<?= $initCompleted ?>/5)
                 </span>
+            </div>
+        </div>
+
+        <!-- Quick Tools + Overall Ibadah Percentage Progress Bar -->
+        <div class="bg-white rounded-2xl px-3 py-2 shadow-2xs border border-slate-100 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1 flex-wrap">
+                    <a href="<?= url('mobile/quran') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
+                        <span>📖</span> Qur'an
+                    </a>
+                    <a href="<?= url('mobile/dzikir') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
+                        <span>📿</span> Dzikir
+                    </a>
+                    <a href="<?= url('mobile/tasbih') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
+                        <span>✨</span> Tasbih
+                    </a>
+                </div>
+                <span id="ibadah-overall-text" class="text-[10px] font-extrabold text-primary-700 shrink-0">Capaian <?= $initOverallPct ?>%</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                <div id="ibadah-overall-bar" class="h-full bg-gradient-to-r from-primary-500 to-emerald-500 rounded-full transition-all duration-300" style="width: <?= $initOverallPct ?>%;"></div>
             </div>
         </div>
 
@@ -182,61 +202,94 @@ if ($hourNow < 11) {
         <div class="grid grid-cols-4 gap-2">
             
             <!-- Card 1: Sholat 5 Waktu -->
-            <div onclick="openSholatModal()" id="card-ibadah-sholat" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1.5 transition-all relative">
+            <div onclick="openSholatModal()" id="card-ibadah-sholat" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1 transition-all relative">
                 <span id="badge-ibadah-sholat" class="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-[8px] font-bold">
                     ⋯
                 </span>
-                <div class="w-10 h-10 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
+                <div class="w-9 h-9 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
                     🕌
                 </div>
                 <div class="w-full">
-                    <h4 class="font-bold text-xs text-slate-800 leading-tight truncate">Sholat</h4>
-                    <p id="sub-ibadah-sholat" class="text-[10px] text-slate-500 mt-0.5 font-medium truncate">0/5</p>
+                    <h4 class="font-bold text-[11px] text-slate-800 leading-tight truncate">Sholat</h4>
+                    <p id="sub-ibadah-sholat" class="text-[9.5px] text-slate-500 mt-0.5 font-semibold truncate">0/5 • 0%</p>
+                </div>
+                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="bar-ibadah-sholat" class="h-full bg-primary-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
                 </div>
             </div>
 
             <!-- Card 2: Tilawah Al-Qur'an (Direct Click Toggle) -->
-            <div onclick="toggleDirectIbadah('tilawah')" id="card-ibadah-tilawah" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1.5 transition-all relative">
+            <div onclick="toggleDirectIbadah('tilawah')" id="card-ibadah-tilawah" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1 transition-all relative">
                 <span id="badge-ibadah-tilawah" onclick="event.stopPropagation(); openTilawahModal();" title="Buka Detail Tilawah" class="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 hover:bg-primary-100 hover:text-primary-700 flex items-center justify-center text-[8px] font-bold cursor-pointer">
                     ⋯
                 </span>
-                <div class="w-10 h-10 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
+                <div class="w-9 h-9 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
                     📖
                 </div>
                 <div class="w-full">
-                    <h4 class="font-bold text-xs text-slate-800 leading-tight truncate">Tilawah</h4>
-                    <p id="sub-ibadah-tilawah" class="text-[10px] text-slate-500 mt-0.5 font-medium truncate">Belum</p>
+                    <h4 class="font-bold text-[11px] text-slate-800 leading-tight truncate">Tilawah</h4>
+                    <p id="sub-ibadah-tilawah" class="text-[9.5px] text-slate-500 mt-0.5 font-semibold truncate">0%</p>
+                </div>
+                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="bar-ibadah-tilawah" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
                 </div>
             </div>
 
             <!-- Card 3: Istighfar & Sholawat (Direct Click Toggle) -->
-            <div onclick="toggleDirectIbadah('dzikir')" id="card-ibadah-dzikir" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1.5 transition-all relative">
+            <div onclick="toggleDirectIbadah('dzikir')" id="card-ibadah-dzikir" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1 transition-all relative">
                 <span id="badge-ibadah-dzikir" onclick="event.stopPropagation(); openDzikirModal();" title="Buka Detail Dzikir" class="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 hover:bg-primary-100 hover:text-primary-700 flex items-center justify-center text-[8px] font-bold cursor-pointer">
                     ⋯
                 </span>
-                <div class="w-10 h-10 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
+                <div class="w-9 h-9 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
                     📿
                 </div>
                 <div class="w-full">
-                    <h4 class="font-bold text-xs text-slate-800 leading-tight truncate">Dzikir</h4>
-                    <p id="sub-ibadah-dzikir" class="text-[10px] text-slate-500 mt-0.5 font-medium truncate">0/2</p>
+                    <h4 class="font-bold text-[11px] text-slate-800 leading-tight truncate">Dzikir</h4>
+                    <p id="sub-ibadah-dzikir" class="text-[9.5px] text-slate-500 mt-0.5 font-semibold truncate">0/2 • 0%</p>
+                </div>
+                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="bar-ibadah-dzikir" class="h-full bg-purple-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
                 </div>
             </div>
 
             <!-- Card 4: Tadabbur & Tadzkirah (Direct Click Toggle) -->
-            <div onclick="toggleDirectIbadah('tadabbur')" id="card-ibadah-tadabbur" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1.5 transition-all relative">
+            <div onclick="toggleDirectIbadah('tadabbur')" id="card-ibadah-tadabbur" class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100 hover:border-primary-200 cursor-pointer press-bounce flex flex-col items-center text-center space-y-1 transition-all relative">
                 <span id="badge-ibadah-tadabbur" onclick="event.stopPropagation(); openTadabburModal();" title="Tulis Catatan Tadabbur" class="absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 hover:bg-primary-100 hover:text-primary-700 flex items-center justify-center text-[8px] font-bold cursor-pointer">
                     ⋯
                 </span>
-                <div class="w-10 h-10 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
+                <div class="w-9 h-9 rounded-xl bg-primary-50 text-primary-700 border border-primary-100/80 flex items-center justify-center text-base shadow-2xs">
                     💡
                 </div>
                 <div class="w-full">
-                    <h4 class="font-bold text-xs text-slate-800 leading-tight truncate">Tadabbur</h4>
-                    <p id="sub-ibadah-tadabbur" class="text-[10px] text-slate-500 mt-0.5 font-medium truncate">Belum</p>
+                    <h4 class="font-bold text-[11px] text-slate-800 leading-tight truncate">Tadabbur</h4>
+                    <p id="sub-ibadah-tadabbur" class="text-[9.5px] text-slate-500 mt-0.5 font-semibold truncate">0%</p>
+                </div>
+                <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="bar-ibadah-tadabbur" class="h-full bg-amber-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
                 </div>
             </div>
 
+        </div>
+
+        <!-- Card 5: Qiyamul Lail (Ibadah Pekanan — otomatis sembunyi setelah dicentang pekan ini, muncul lagi pekan depan) -->
+        <div id="card-ibadah-qiyamul-lail" onclick="toggleDirectIbadah('qiyamul_lail')" class="<?= $initQlDoneWeek ? 'hidden ' : '' ?>bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 rounded-2xl p-3 shadow-sm border border-indigo-500/40 cursor-pointer press-bounce text-white transition-all">
+            <div class="flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-lg shrink-0">
+                        🌌
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <h4 class="font-extrabold text-xs text-white leading-tight truncate">Qiyamul Lail</h4>
+                            <span id="sub-ibadah-ql" class="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-white/20 text-indigo-50 shrink-0">Pekanan • 0%</span>
+                        </div>
+                        <p class="text-[10px] text-indigo-100/90 leading-snug mt-0.5 truncate">Target 1x pekan ini • Tap centang jika sudah dilaksanakan</p>
+                    </div>
+                </div>
+                <span class="px-2.5 py-1.5 rounded-xl bg-white text-indigo-700 text-[10px] font-extrabold shrink-0 shadow-xs">
+                    ✓ Centang
+                </span>
+            </div>
         </div>
     </div>
 
@@ -661,7 +714,8 @@ if ($hourNow < 11) {
         },
         tilawah: { checked: false, text: '', duration_seconds: 0 },
         dzikir: { istighfar: false, sholawat: false },
-        tadabbur: { checked: false, text: '' }
+        tadabbur: { checked: false, text: '' },
+        qiyamul_lail: { checked: false, checked_this_week: false, checked_date: null, notes: '' }
     };
 
     // ── 1. Sholat 5 Waktu Bottom Sheet Modal ─────────────────
@@ -1025,8 +1079,16 @@ if ($hourNow < 11) {
             AndroidUI.toast(msg, !isDone ? 'success' : 'info');
         } else if (type === 'tadabbur') {
             ibadahData.tadabbur.checked = !ibadahData.tadabbur.checked;
-            const msg = ibadahData.tadabbur.checked ? 'Tadabbur dicentang selesai ✓' : 'Tadabbur dibatalkan';
+            const msg = ibadahData.tadabbur.checked ? 'Tadabbur dicentang selesai ✓ (100%)' : 'Tadabbur dibatalkan (0%)';
             AndroidUI.toast(msg, ibadahData.tadabbur.checked ? 'success' : 'info');
+        } else if (type === 'qiyamul_lail') {
+            if (!ibadahData.qiyamul_lail) {
+                ibadahData.qiyamul_lail = { checked: false, checked_this_week: false, checked_date: null, notes: '' };
+            }
+            ibadahData.qiyamul_lail.checked = true;
+            ibadahData.qiyamul_lail.checked_this_week = true;
+            ibadahData.qiyamul_lail.checked_date = window.PORTAL_IBADAH_CTX?.date || new Date().toISOString().slice(0, 10);
+            AndroidUI.toast('MasyaAllah! Qiyamul Lail pekan ini selesai (100%) ✓ — muncul kembali pekan depan.', 'success');
         }
 
         if (navigator.vibrate) navigator.vibrate(25);
@@ -1083,106 +1145,144 @@ if ($hourNow < 11) {
         const cardSholat = document.getElementById('card-ibadah-sholat');
         const badgeSholat = document.getElementById('badge-ibadah-sholat');
         const subSholat = document.getElementById('sub-ibadah-sholat');
+        const barSholat = document.getElementById('bar-ibadah-sholat');
         if (!cardSholat || !badgeSholat || !subSholat) return;
 
-        // 1. Sholat Card
+        // 1. Sholat Card (0% - 100%, 20% per waktu)
         let sholatDone = 0;
         ['subuh', 'dzuhur', 'ashar', 'maghrib', 'isya'].forEach(s => {
-            if (ibadahData.sholat[s] && ibadahData.sholat[s].checked) sholatDone++;
+            if (ibadahData.sholat && ibadahData.sholat[s] && ibadahData.sholat[s].checked) sholatDone++;
         });
+        const sholatPct = Math.round((sholatDone / 5) * 100);
+        if (barSholat) barSholat.style.width = `${sholatPct}%`;
 
         if (sholatDone === 5) {
             badgeSholat.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-primary-500 text-white flex items-center justify-center text-[8px] font-bold shadow-xs';
             badgeSholat.innerHTML = '✓';
-            subSholat.textContent = `5/5 ✓`;
+            subSholat.textContent = `5/5 • 100%`;
             cardSholat.classList.add('border-primary-200', 'bg-primary-50/20');
         } else if (sholatDone > 0) {
             badgeSholat.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[8px] font-bold';
             badgeSholat.innerHTML = `${sholatDone}`;
-            subSholat.textContent = `${sholatDone}/5`;
+            subSholat.textContent = `${sholatDone}/5 • ${sholatPct}%`;
             cardSholat.classList.remove('border-primary-200', 'bg-primary-50/20');
         } else {
             badgeSholat.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-[8px] font-bold';
             badgeSholat.innerHTML = '⋯';
-            subSholat.textContent = `0/5`;
+            subSholat.textContent = `0/5 • 0%`;
             cardSholat.classList.remove('border-primary-200', 'bg-primary-50/20');
         }
 
-        // 2. Tilawah Card
+        // 2. Tilawah Card (0% / 100%)
         const cardTilawah = document.getElementById('card-ibadah-tilawah');
         const badgeTilawah = document.getElementById('badge-ibadah-tilawah');
         const subTilawah = document.getElementById('sub-ibadah-tilawah');
+        const barTilawah = document.getElementById('bar-ibadah-tilawah');
+        const tilawahDone = !!(ibadahData.tilawah && ibadahData.tilawah.checked);
+        const tilawahPct = tilawahDone ? 100 : 0;
+        if (barTilawah) barTilawah.style.width = `${tilawahPct}%`;
 
-        if (ibadahData.tilawah && ibadahData.tilawah.checked) {
-            badgeTilawah.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-primary-500 text-white flex items-center justify-center text-[8px] font-bold shadow-xs';
+        if (tilawahDone) {
+            badgeTilawah.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[8px] font-bold shadow-xs';
             badgeTilawah.innerHTML = '✓';
-            subTilawah.textContent = 'Selesai ✓';
-            cardTilawah.classList.add('border-primary-200', 'bg-primary-50/20');
+            subTilawah.textContent = '100% ✓';
+            cardTilawah.classList.add('border-emerald-200', 'bg-emerald-50/20');
         } else {
             badgeTilawah.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-[8px] font-bold';
             badgeTilawah.innerHTML = '⋯';
-            subTilawah.textContent = 'Belum';
-            cardTilawah.classList.remove('border-primary-200', 'bg-primary-50/20');
+            subTilawah.textContent = '0%';
+            cardTilawah.classList.remove('border-emerald-200', 'bg-emerald-50/20');
         }
 
-        // 3. Dzikir Card
+        // 3. Dzikir Card (0% / 50% / 100%)
         const cardDzikir = document.getElementById('card-ibadah-dzikir');
         const badgeDzikir = document.getElementById('badge-ibadah-dzikir');
         const subDzikir = document.getElementById('sub-ibadah-dzikir');
+        const barDzikir = document.getElementById('bar-ibadah-dzikir');
 
         let dzikirCount = 0;
         if (ibadahData.dzikir && ibadahData.dzikir.istighfar) dzikirCount++;
         if (ibadahData.dzikir && ibadahData.dzikir.sholawat) dzikirCount++;
+        const dzikirPct = Math.round((dzikirCount / 2) * 100);
+        if (barDzikir) barDzikir.style.width = `${dzikirPct}%`;
 
         if (dzikirCount === 2) {
             badgeDzikir.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-purple-500 text-white flex items-center justify-center text-[8px] font-bold shadow-xs';
             badgeDzikir.innerHTML = '✓';
-            subDzikir.textContent = '2/2 ✓';
+            subDzikir.textContent = '2/2 • 100%';
             cardDzikir.classList.add('border-purple-200', 'bg-purple-50/20');
         } else if (dzikirCount === 1) {
             badgeDzikir.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[8px] font-bold';
             badgeDzikir.innerHTML = '1';
-            subDzikir.textContent = '1/2';
+            subDzikir.textContent = '1/2 • 50%';
             cardDzikir.classList.remove('border-purple-200', 'bg-purple-50/20');
         } else {
             badgeDzikir.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-[8px] font-bold';
             badgeDzikir.innerHTML = '⋯';
-            subDzikir.textContent = '0/2';
+            subDzikir.textContent = '0/2 • 0%';
             cardDzikir.classList.remove('border-purple-200', 'bg-purple-50/20');
         }
 
-        // 4. Tadabbur Card
+        // 4. Tadabbur Card (0% / 100%)
         const cardTadabbur = document.getElementById('card-ibadah-tadabbur');
         const badgeTadabbur = document.getElementById('badge-ibadah-tadabbur');
         const subTadabbur = document.getElementById('sub-ibadah-tadabbur');
+        const barTadabbur = document.getElementById('bar-ibadah-tadabbur');
+        const tadabburDone = !!(ibadahData.tadabbur && ibadahData.tadabbur.checked);
+        const tadabburPct = tadabburDone ? 100 : 0;
+        if (barTadabbur) barTadabbur.style.width = `${tadabburPct}%`;
 
-        if (ibadahData.tadabbur && ibadahData.tadabbur.checked) {
+        if (tadabburDone) {
             badgeTadabbur.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[8px] font-bold shadow-xs';
             badgeTadabbur.innerHTML = '✓';
-            subTadabbur.textContent = 'Tercatat ✓';
+            subTadabbur.textContent = '100% ✓';
             cardTadabbur.classList.add('border-amber-200', 'bg-amber-50/20');
         } else {
             badgeTadabbur.className = 'absolute top-1.5 right-1.5 w-3.5 h-3.5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-[8px] font-bold';
             badgeTadabbur.innerHTML = '⋯';
-            subTadabbur.textContent = 'Belum';
+            subTadabbur.textContent = '0%';
             cardTadabbur.classList.remove('border-amber-200', 'bg-amber-50/20');
         }
 
-        // Total Completed Count
+        // 5. Qiyamul Lail Pekanan Card (Auto-Hide jika pekan ini sudah dicentang, muncul kembali pekan depan)
+        const cardQl = document.getElementById('card-ibadah-qiyamul-lail');
+        const qlDoneWeek = !!(ibadahData.qiyamul_lail && (ibadahData.qiyamul_lail.checked_this_week || ibadahData.qiyamul_lail.checked));
+        const qlPct = qlDoneWeek ? 100 : 0;
+        if (cardQl) {
+            if (qlDoneWeek) {
+                cardQl.classList.add('hidden');
+            } else {
+                cardQl.classList.remove('hidden');
+            }
+        }
+
+        // Total Completed Count & Overall Percentage (rata-rata 5 item ibadah)
         let totalCompleted = 0;
         if (sholatDone === 5) totalCompleted++;
-        if (ibadahData.tilawah && ibadahData.tilawah.checked) totalCompleted++;
+        if (tilawahDone) totalCompleted++;
         if (dzikirCount === 2) totalCompleted++;
-        if (ibadahData.tadabbur && ibadahData.tadabbur.checked) totalCompleted++;
+        if (tadabburDone) totalCompleted++;
+        if (qlDoneWeek) totalCompleted++;
+
+        const overallPct = Math.round((sholatPct + tilawahPct + dzikirPct + tadabburPct + qlPct) / 5);
 
         const totalBadge = document.getElementById('ibadah-total-badge');
         if (totalBadge) {
-            totalBadge.textContent = `${totalCompleted}/4 Selesai`;
-            if (totalCompleted === 4) {
+            totalBadge.textContent = `${overallPct}% (${totalCompleted}/5)`;
+            if (overallPct === 100) {
                 totalBadge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary-600 text-white shadow-xs';
             } else {
                 totalBadge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-200';
             }
+        }
+
+        const overallBar = document.getElementById('ibadah-overall-bar');
+        if (overallBar) {
+            overallBar.style.width = `${overallPct}%`;
+        }
+        const overallText = document.getElementById('ibadah-overall-text');
+        if (overallText) {
+            overallText.textContent = qlDoneWeek ? `Capaian ${overallPct}% • QL ✓` : `Capaian ${overallPct}%`;
         }
     }
 

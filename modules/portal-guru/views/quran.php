@@ -56,17 +56,21 @@
     </div>
 </div>
 
-<!-- Quick Link ke Input Setoran Hafalan Pegawai -->
-<div class="mx-4 mt-2.5">
-    <a href="<?= url('mobile/hafalan-quran') ?>" class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 press-bounce shadow-2xs">
-        <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0">📝</span>
-            <div class="min-w-0">
-                <div class="text-xs font-extrabold leading-tight">Input Setoran Hafalan Pegawai</div>
-                <div class="text-[10px] text-emerald-700 truncate">Catat Ziyadah/Muraja'ah &amp; pantau target hafalan Anda</div>
-            </div>
+<!-- Quick Links: Rekap Tilawah & Input Setoran Hafalan Pegawai -->
+<div class="mx-4 mt-2.5 grid grid-cols-2 gap-2">
+    <a href="<?= url('mobile/rekap-tilawah') ?>" class="flex items-center gap-2 px-3 py-2.5 rounded-2xl bg-primary-50 border border-primary-200 text-primary-900 press-bounce shadow-2xs">
+        <span class="w-8 h-8 rounded-xl bg-primary-600 text-white flex items-center justify-center text-sm shrink-0">📊</span>
+        <div class="min-w-0">
+            <div class="text-xs font-extrabold leading-tight truncate">Rekap Tilawah</div>
+            <div class="text-[10px] text-primary-700 truncate">Persen &amp; riwayat</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-bold shrink-0">Catat &rarr;</span>
+    </a>
+    <a href="<?= url('mobile/hafalan-quran') ?>" class="flex items-center gap-2 px-3 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 press-bounce shadow-2xs">
+        <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0">📝</span>
+        <div class="min-w-0">
+            <div class="text-xs font-extrabold leading-tight truncate">Setoran Hafalan</div>
+            <div class="text-[10px] text-emerald-700 truncate">Ziyadah/Muraja'ah</div>
+        </div>
     </a>
 </div>
 

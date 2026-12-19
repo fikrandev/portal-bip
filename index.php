@@ -1368,6 +1368,7 @@ $router->get('/mobile/buat-tugas', [PortalGuruController::class, 'buatTugas'], [
 $router->get('/mobile/pesan-kelas', [PortalGuruController::class, 'pesanKelas'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/bank-soal', [PortalGuruController::class, 'bankSoal'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/quran', [PortalGuruController::class, 'quran'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/rekap-tilawah', [PortalGuruController::class, 'rekapTilawah'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/hafalan-quran', [PortalGuruController::class, 'hafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/hafalan-quran/submit', [PortalGuruController::class, 'submitHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/hafalan-quran/delete', [PortalGuruController::class, 'deleteHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
