@@ -302,9 +302,10 @@ $router->post('/spmb/observasi/{token}/submit', [SpmbController::class, 'observa
 $router->get('/spmb/observasi/{token}/join-group', [SpmbController::class, 'observasiAwalPublicJoinGroup']);
 $router->post('/spmb/observasi/{token}/join-group', [SpmbController::class, 'observasiAwalPublicJoinGroup']);
 
-// -- Token-Protected Cron Webhook: Pengingat WA Jurnal Staff (09:00, 13:00, 17:00 WITA) & Pengingat Ibadah --
+// -- Token-Protected Cron Webhook: Pengingat WA Jurnal Staff (09:00, 13:00, 17:00 WITA), Pengingat Ibadah & Push Absen --
 $router->any('/cron/jurnal-staff-reminder', [JurnalStaffAdminController::class, 'cronReminder']);
 $router->any('/cron/ibadah-reminder', [IbadahGuruController::class, 'cronReminder']);
+$router->any('/cron/absen-reminder', [AbsenPegawaiController::class, 'cronReminder']);
 
 // -- Dashboard (requires auth) --
 $router->get('/', function() {
@@ -681,10 +682,12 @@ register_shutdown_function(static function (): void {
         $lockDir = defined('STORAGE_PATH') ? (STORAGE_PATH . DIRECTORY_SEPARATOR . 'logs') : sys_get_temp_dir();
         $jurnalLock = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'jurnal_staff_autocheck.json';
         $ibadahLock = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'ibadah_autocheck.json';
+        $absenLock  = rtrim($lockDir, '/\\') . DIRECTORY_SEPARATOR . 'absen_autocheck.json';
 
         $needJurnal = !is_file($jurnalLock) || (time() - (int)@filemtime($jurnalLock)) >= 15;
         $needIbadah = !is_file($ibadahLock) || (time() - (int)@filemtime($ibadahLock)) >= 25;
-        if (!$needJurnal && !$needIbadah) {
+        $needAbsen  = !is_file($absenLock)  || (time() - (int)@filemtime($absenLock))  >= 30;
+        if (!$needJurnal && !$needIbadah && !$needAbsen) {
             return;
         }
 
@@ -704,6 +707,13 @@ register_shutdown_function(static function (): void {
             try {
                 require_once MODULES_PATH . '/kelola-ibadah-guru/services/IbadahReminderService.php';
                 IbadahReminderService::autoDispatchIfNeeded();
+            } catch (Throwable $e) {}
+        }
+
+        if ($needAbsen) {
+            try {
+                require_once MODULES_PATH . '/kelola-absen-pegawai/services/AbsenReminderService.php';
+                AbsenReminderService::autoDispatchIfNeeded();
             } catch (Throwable $e) {}
         }
     } catch (Throwable $e) {}
@@ -783,6 +793,8 @@ $router->post('/kelola-absen-pegawai/libur/save', [AbsenPegawaiController::class
 $router->post('/kelola-absen-pegawai/libur/delete', [AbsenPegawaiController::class, 'deleteLibur'], [Middleware::permissionRequired('absen_pegawai.update')]);
 $router->post('/kelola-absen-pegawai/urutan-unit/save', [AbsenPegawaiController::class, 'saveUrutanUnit'], [Middleware::permissionRequired('absen_pegawai.update')]);
 $router->post('/kelola-absen-pegawai/perbaikan/review', [AbsenPegawaiController::class, 'reviewPerbaikanAbsen'], [Middleware::permissionRequired(['absen_pegawai.approve', 'absen_pegawai.update'])]);
+$router->post('/kelola-absen-pegawai/pengingat/save', [AbsenPegawaiController::class, 'savePengingatSettings'], [Middleware::permissionRequired('absen_pegawai.update')]);
+$router->post('/kelola-absen-pegawai/pengingat/run', [AbsenPegawaiController::class, 'runPengingatNow'], [Middleware::permissionRequired('absen_pegawai.update')]);
 // Modul Qur'an Siswa (Hub + 3 Jenjang: SD, PAUD, SMP & SMA)
 $router->get('/kelola-quran-siswa', [QuranSiswaController::class, 'index'], [[Middleware::class, 'authRequired']]);
 $router->get('/kelola-quran-siswa-sd', [QuranSiswaController::class, 'sdIndex'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);

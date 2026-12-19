@@ -104,6 +104,16 @@ class AbsenPegawaiController
             } catch (Throwable $e) {}
         }
 
+        $absenReminderSettings = [];
+        $absenReminderSummary  = [];
+        if (!$isPersonalScope) {
+            try {
+                require_once BASE_PATH . '/modules/kelola-absen-pegawai/services/AbsenReminderService.php';
+                $absenReminderSettings = AbsenReminderService::getSettings();
+                $absenReminderSummary  = AbsenReminderService::getTodaySummary(date('Y-m-d'));
+            } catch (Throwable $e) {}
+        }
+
         $pageTitle = 'Kelola Absen Pegawai';
         $breadcrumbs = [
             ['label' => 'Kelola Absen Pegawai', 'url' => url('kelola-absen-pegawai')],
@@ -913,5 +923,90 @@ class AbsenPegawaiController
             }
             Response::redirect($redirectUrl, 'Gagal memproses perbaikan absen: ' . $e->getMessage(), 'error');
         }
+    }
+
+    /**
+     * Token-Protected Cron Webhook: Push Notification Belum Absen Masuk & Belum Absen Pulang
+     * GET/POST /cron/absen-reminder?key=...
+     */
+    public static function cronReminder(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        require_once BASE_PATH . '/modules/kelola-absen-pegawai/services/AbsenReminderService.php';
+
+        $settings = AbsenReminderService::getSettings();
+        $expectedKey = trim((string)($settings['absen_reminder_cron_key'] ?? ''));
+        $providedKey = trim((string)($_GET['key'] ?? ($_POST['key'] ?? ($_SERVER['HTTP_X_CRON_KEY'] ?? ''))));
+
+        if ($expectedKey === '' || !hash_equals($expectedKey, $providedKey)) {
+            http_response_code(403);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Cron key tidak valid atau tidak disertakan.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $date     = trim((string)($_GET['date'] ?? ($_POST['date'] ?? '')));
+        $source   = trim((string)($_GET['source'] ?? ($_POST['source'] ?? 'cron')));
+        $category = trim((string)($_GET['category'] ?? ($_POST['category'] ?? '')));
+        $force    = !empty($_GET['force']) || !empty($_POST['force']);
+
+        $result = AbsenReminderService::runScheduledDispatch(
+            $date !== '' ? $date : null,
+            $source !== '' ? $source : 'cron',
+            $force,
+            in_array($category, ['masuk', 'pulang'], true) ? $category : null
+        );
+        echo json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /**
+     * Simpan pengaturan Push Notification Pengingat Absen Masuk & Pulang
+     */
+    public static function savePengingatSettings(): void
+    {
+        $backUrl = url('kelola-absen-pegawai?tab=pengaturan');
+        if (!CSRF::validate($_POST[CSRF_TOKEN_NAME] ?? ($_POST['csrf_token'] ?? ''))) {
+            Response::redirect($backUrl, 'Token keamanan tidak valid.', 'error');
+            return;
+        }
+        try {
+            require_once BASE_PATH . '/modules/kelola-absen-pegawai/services/AbsenReminderService.php';
+            AbsenReminderService::saveSettings($_POST);
+            Response::redirect($backUrl, 'Pengaturan Push Notification Pengingat Absen Masuk & Pulang berhasil disimpan.', 'success');
+        } catch (Throwable $e) {
+            Response::redirect($backUrl, 'Gagal menyimpan pengaturan pengingat absen: ' . $e->getMessage(), 'error');
+        }
+    }
+
+    /**
+     * Jalankan atau uji coba pengiriman Push Notification Pengingat Absen Masuk / Pulang (AJAX)
+     */
+    public static function runPengingatNow(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.']);
+            exit;
+        }
+        try {
+            require_once BASE_PATH . '/modules/kelola-absen-pegawai/services/AbsenReminderService.php';
+            $category = trim((string)($_POST['category'] ?? ''));
+            $force    = !empty($_POST['force']);
+            $res = AbsenReminderService::runScheduledDispatch(
+                date('Y-m-d'),
+                'manual',
+                $force,
+                in_array($category, ['masuk', 'pulang'], true) ? $category : null
+            );
+            echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal memproses pengingat absen: ' . $e->getMessage()]);
+        }
+        exit;
     }
 }

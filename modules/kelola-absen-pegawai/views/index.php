@@ -2066,6 +2066,198 @@ $targetDate = $targetDate ?? ($rekapData['tanggal'] ?? date('Y-m-d'));
                 </div>
             </div>
         </div>
+
+        <?php
+            $remCfg = $absenReminderSettings ?? [];
+            $remSum = $absenReminderSummary ?? [];
+            $remEnabled       = ($remCfg['absen_reminder_enabled'] ?? '1') === '1';
+            $remMasukEnabled  = ($remCfg['absen_reminder_masuk_enabled'] ?? '1') === '1';
+            $remPulangEnabled = ($remCfg['absen_reminder_pulang_enabled'] ?? '1') === '1';
+            $remMasukDelay    = (int)($remCfg['masuk_delay_minutes'] ?? 0);
+            $remPulangDelay   = (int)($remCfg['pulang_delay_minutes'] ?? 0);
+            $remRepeatMin     = (int)($remCfg['repeat_minutes'] ?? 30);
+            $remCronKey       = (string)($remCfg['absen_reminder_cron_key'] ?? '');
+            $remBaseUrl       = rtrim((string)($remCfg['effective_base_url'] ?? url('')), '/');
+            $remCronUrl       = $remBaseUrl . '/cron/absen-reminder?key=' . urlencode($remCronKey);
+        ?>
+        <!-- Push Notification Otomatis: Belum Absen Masuk & Belum Absen Pulang -->
+        <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div class="flex items-start gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center text-lg shrink-0">
+                        🔔
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Push Notification Pengingat Absen Masuk &amp; Pulang</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">
+                            Mengirim notifikasi real-time ke HP pegawai (Portal Mobile) secara otomatis jika belum Check-In melebihi jadwal masuknya, atau belum Check-Out saat/setelah jam pulangnya.
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                        📱 <?= (int)($remSum['active_devices'] ?? 0) ?> Perangkat Aktif
+                    </span>
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Hari Ini: <?= (int)($remSum['sent_masuk'] ?? 0) ?> Masuk • <?= (int)($remSum['sent_pulang'] ?? 0) ?> Pulang
+                    </span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Form Pengaturan -->
+                <form method="POST" action="<?= url('kelola-absen-pegawai/pengingat/save') ?>" class="lg:col-span-7 space-y-4">
+                    <?= CSRF::field() ?>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label class="p-3 rounded-xl border <?= $remEnabled ? 'bg-emerald-50/70 border-emerald-300' : 'bg-slate-50 border-slate-200' ?> flex items-start gap-2.5 cursor-pointer">
+                            <input type="hidden" name="absen_reminder_enabled" value="0">
+                            <input type="checkbox" name="absen_reminder_enabled" value="1" <?= $remEnabled ? 'checked' : '' ?> class="mt-0.5 rounded border-slate-300 text-emerald-600">
+                            <div>
+                                <span class="block text-xs font-extrabold text-slate-800">Aktifkan Otomatis</span>
+                                <span class="block text-[10.5px] text-slate-500">Saklar utama push absen</span>
+                            </div>
+                        </label>
+
+                        <label class="p-3 rounded-xl border <?= $remMasukEnabled ? 'bg-amber-50/70 border-amber-300' : 'bg-slate-50 border-slate-200' ?> flex items-start gap-2.5 cursor-pointer">
+                            <input type="hidden" name="absen_reminder_masuk_enabled" value="0">
+                            <input type="checkbox" name="absen_reminder_masuk_enabled" value="1" <?= $remMasukEnabled ? 'checked' : '' ?> class="mt-0.5 rounded border-slate-300 text-amber-600">
+                            <div>
+                                <span class="block text-xs font-extrabold text-slate-800">Belum Absen Masuk</span>
+                                <span class="block text-[10.5px] text-slate-500">Melebihi jam jadwal masuk</span>
+                            </div>
+                        </label>
+
+                        <label class="p-3 rounded-xl border <?= $remPulangEnabled ? 'bg-indigo-50/70 border-indigo-300' : 'bg-slate-50 border-slate-200' ?> flex items-start gap-2.5 cursor-pointer">
+                            <input type="hidden" name="absen_reminder_pulang_enabled" value="0">
+                            <input type="checkbox" name="absen_reminder_pulang_enabled" value="1" <?= $remPulangEnabled ? 'checked' : '' ?> class="mt-0.5 rounded border-slate-300 text-indigo-600">
+                            <div>
+                                <span class="block text-xs font-extrabold text-slate-800">Belum Absen Pulang</span>
+                                <span class="block text-[10.5px] text-slate-500">Sudah masuk, belum pulang</span>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Jeda Absen Masuk (Menit)</label>
+                            <input type="number" name="absen_reminder_masuk_delay" min="0" max="120" value="<?= $remMasukDelay ?>"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                            <p class="text-[10px] text-slate-400 mt-1">0 = langsung setelah melewati jam masuk</p>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Jeda Absen Pulang (Menit)</label>
+                            <input type="number" name="absen_reminder_pulang_delay" min="0" max="180" value="<?= $remPulangDelay ?>"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                            <p class="text-[10px] text-slate-400 mt-1">0 = langsung saat jam pulang tiba</p>
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-700 mb-1">Pengingat Ulang (Menit)</label>
+                            <input type="number" name="absen_reminder_repeat_minutes" min="0" max="180" value="<?= $remRepeatMin ?>"
+                                   class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50 focus:bg-white">
+                            <p class="text-[10px] text-slate-400 mt-1">0 = kirim 1x saja; 30 = ulangi 1x lagi</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                        <p class="text-[11px] text-slate-500">
+                            Otomatis melewati <strong>Minggu</strong>, <strong>Hari Libur</strong>, dan pegawai berstatus <strong>Izin/Sakit/Cuti/Dinas Luar</strong>.
+                        </p>
+                        <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs cursor-pointer">
+                            💾 Simpan Pengingat Push
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Uji Manual, Cron URL & Log Hari Ini -->
+                <div class="lg:col-span-5 space-y-3 bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80">
+                    <div>
+                        <h4 class="text-xs font-extrabold text-slate-800 mb-2">⚡ Jalankan Manual / Uji Pengiriman</h4>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="runAbsenPushReminder('', false, this)"
+                                    class="px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-[11px] font-bold cursor-pointer">
+                                Cek &amp; Kirim Sekarang
+                            </button>
+                            <button type="button" onclick="runAbsenPushReminder('masuk', true, this)"
+                                    class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer">
+                                Uji Belum Masuk
+                            </button>
+                            <button type="button" onclick="runAbsenPushReminder('pulang', true, this)"
+                                    class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold cursor-pointer">
+                                Uji Belum Pulang
+                            </button>
+                        </div>
+                        <div id="absen-push-run-status" class="hidden mt-2 p-2.5 rounded-xl text-[11px] font-semibold"></div>
+                    </div>
+
+                    <div class="pt-2 border-t border-slate-200/80">
+                        <label class="block text-[10.5px] font-bold text-slate-600 mb-1">URL Cron Webhook (Opsional — 1 Menit di aaPanel)</label>
+                        <div class="flex gap-1.5">
+                            <input type="text" readonly id="absen-cron-url-input" value="<?= e($remCronUrl) ?>"
+                                   class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[10.5px] font-mono text-slate-600">
+                            <button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('absen-cron-url-input').value); this.textContent='✓ Disalin'; setTimeout(()=>this.textContent='Salin',1500);"
+                                    class="px-2.5 py-1.5 rounded-lg bg-slate-800 text-white text-[10.5px] font-bold cursor-pointer shrink-0">
+                                Salin
+                            </button>
+                        </div>
+                    </div>
+
+                    <?php if (!empty($remSum['recent_logs'])): ?>
+                        <div class="pt-2 border-t border-slate-200/80">
+                            <div class="text-[10.5px] font-bold text-slate-600 mb-1.5">Riwayat Terkirim Hari Ini:</div>
+                            <div class="max-h-32 overflow-y-auto space-y-1 pr-1">
+                                <?php foreach ($remSum['recent_logs'] as $rl): ?>
+                                    <div class="flex items-center justify-between gap-2 text-[10.5px] bg-white px-2.5 py-1.5 rounded-lg border border-slate-100">
+                                        <span class="font-bold text-slate-700 truncate"><?= e($rl['penerima'] ?? '-') ?></span>
+                                        <span class="shrink-0 <?= ($rl['topic'] ?? '') === 'absen_belum_masuk' ? 'text-amber-700' : 'text-indigo-700' ?> font-semibold">
+                                            <?= ($rl['topic'] ?? '') === 'absen_belum_masuk' ? 'Masuk' : 'Pulang' ?> • <?= e(substr((string)($rl['created_at'] ?? ''), 11, 5)) ?>
+                                        </span>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <script>
+        async function runAbsenPushReminder(category, force, btn) {
+            const box = document.getElementById('absen-push-run-status');
+            const origText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Memproses...';
+            if (box) {
+                box.className = 'mt-2 p-2.5 rounded-xl text-[11px] font-semibold bg-slate-100 text-slate-600';
+                box.textContent = 'Sedang memeriksa jadwal absen pegawai & mengirim Push Notification...';
+            }
+            try {
+                const fd = new FormData();
+                fd.append('<?= e(CSRF_TOKEN_NAME) ?>', '<?= e(CSRF::token()) ?>');
+                if (category) fd.append('category', category);
+                if (force) fd.append('force', '1');
+                const res = await fetch('<?= url('kelola-absen-pegawai/pengingat/run') ?>', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: fd
+                });
+                const json = await res.json();
+                if (box) {
+                    const ok = !!json.success;
+                    box.className = 'mt-2 p-2.5 rounded-xl text-[11px] font-semibold ' + (ok ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200');
+                    box.textContent = json.message || json.reason || (ok ? 'Selesai.' : 'Gagal.');
+                }
+            } catch (e) {
+                if (box) {
+                    box.className = 'mt-2 p-2.5 rounded-xl text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200';
+                    box.textContent = 'Gagal menghubungi server: ' + e.message;
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = origText;
+            }
+        }
+        </script>
     </div>
 
     <!-- ═════════════════════════════════════════════════════════════════════
