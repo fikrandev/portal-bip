@@ -190,6 +190,9 @@ if ($hourNow < 11) {
                     <a href="<?= url('mobile/tasbih') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary-50 text-primary-700 border border-primary-100 hover:bg-primary-100 flex items-center gap-1 transition-all press-bounce">
                         <span>✨</span> Tasbih
                     </a>
+                    <a href="<?= url('mobile/rekap-bpi') ?>" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 flex items-center gap-1 transition-all press-bounce">
+                        <span>🤝</span> Rekap BPI
+                    </a>
                 </div>
                 <span id="ibadah-overall-text" class="text-[10px] font-extrabold text-primary-700 shrink-0">Capaian <?= $initOverallPct ?>%</span>
             </div>

@@ -2936,6 +2936,260 @@ class PortalGuruController
     }
 
     /**
+     * Rekap Kehadiran BPI (Bina Pribadi Islami / Kelompok UPA) di Portal Mobile
+     */
+    public static function rekapBpi(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?? 0);
+
+        // Pastikan tabel BPI tersedia (idempoten, cached via schema stamp)
+        $bpiModelPath = MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+        if (file_exists($bpiModelPath)) {
+            require_once $bpiModelPath;
+            try {
+                BpiGuruModel::init();
+            } catch (Throwable $e) {
+            }
+        }
+
+        // Preset periode & custom tanggal
+        $preset = trim((string)($_GET['periode'] ?? ''));
+        $rawStart = trim((string)($_GET['start_date'] ?? ''));
+        $rawEnd   = trim((string)($_GET['end_date'] ?? ''));
+
+        if ($preset === 'semua') {
+            $startDate = '';
+            $endDate   = '';
+        } elseif ($preset === 'tahun') {
+            $startDate = date('Y-01-01');
+            $endDate   = date('Y-12-31');
+        } elseif ($preset === '3bulan') {
+            $startDate = date('Y-m-01', strtotime('-2 months'));
+            $endDate   = date('Y-m-t');
+        } elseif ($preset === 'bulan') {
+            $startDate = date('Y-m-01');
+            $endDate   = date('Y-m-t');
+        } else {
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawStart) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawEnd)) {
+                $startDate = $rawStart;
+                $endDate   = $rawEnd;
+                $preset    = 'custom';
+            } else {
+                // Default: bulan berjalan
+                $startDate = date('Y-m-01');
+                $endDate   = date('Y-m-t');
+                $preset    = 'bulan';
+            }
+        }
+
+        if ($startDate !== '' && $endDate !== '' && strtotime($endDate) < strtotime($startDate)) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
+        $myKelompokList   = [];
+        $pembinaKelompok  = [];
+        $absensiLogs      = [];
+        $stats            = [
+            'total'       => 0,
+            'hadir'       => 0,
+            'izin'        => 0,
+            'sakit'       => 0,
+            'alpa'        => 0,
+            'persen'      => 0.0,
+        ];
+        $allTimeStats     = [
+            'total'       => 0,
+            'hadir'       => 0,
+            'persen'      => 0.0,
+        ];
+        $binaanRekap      = [];
+
+        if ($pegawaiId > 0) {
+            try {
+                $db = Database::getInstance();
+
+                // 1. Kelompok UPA tempat pegawai ini menjadi Anggota atau Pembina
+                $kelAnggota = $db->findAll("
+                    SELECT k.id, k.nama_kelompok, k.unit, k.jadwal_hari, k.jadwal_waktu, k.lokasi,
+                           k.pembina_pegawai_id, k.pembina_nama_manual,
+                           p.nama AS pembina_nama, p.gelar AS pembina_gelar,
+                           'Anggota' AS peran
+                    FROM bpi_kelompok_upa_anggota a
+                    INNER JOIN bpi_kelompok_upa k ON k.id = a.kelompok_id AND k.is_active = 1
+                    LEFT JOIN pegawai p ON p.id = k.pembina_pegawai_id
+                    WHERE a.pegawai_id = ?
+                    ORDER BY k.id ASC
+                ", [$pegawaiId]);
+
+                $kelPembina = $db->findAll("
+                    SELECT k.id, k.nama_kelompok, k.unit, k.jadwal_hari, k.jadwal_waktu, k.lokasi,
+                           k.pembina_pegawai_id, k.pembina_nama_manual,
+                           p.nama AS pembina_nama, p.gelar AS pembina_gelar,
+                           'Pembina UPA' AS peran
+                    FROM bpi_kelompok_upa k
+                    LEFT JOIN pegawai p ON p.id = k.pembina_pegawai_id
+                    WHERE k.is_active = 1 AND k.pembina_pegawai_id = ?
+                    ORDER BY k.id ASC
+                ", [$pegawaiId]);
+
+                $seenKel = [];
+                foreach (array_merge($kelPembina, $kelAnggota) as $k) {
+                    $kid = (int)$k['id'];
+                    if (isset($seenKel[$kid])) {
+                        continue;
+                    }
+                    $seenKel[$kid] = true;
+                    $pembinaDisplay = trim((string)($k['pembina_nama'] ?? ''));
+                    $gelar = trim((string)($k['pembina_gelar'] ?? ''));
+                    if ($pembinaDisplay !== '' && $gelar !== '' && stripos($pembinaDisplay, $gelar) === false) {
+                        $pembinaDisplay .= ', ' . $gelar;
+                    }
+                    if ($pembinaDisplay === '') {
+                        $pembinaDisplay = trim((string)($k['pembina_nama_manual'] ?? '')) ?: 'Belum ditentukan';
+                    }
+                    $k['pembina_display'] = $pembinaDisplay;
+                    $myKelompokList[] = $k;
+                    if ($k['peran'] === 'Pembina UPA') {
+                        $pembinaKelompok[] = $k;
+                    }
+                }
+
+                // 2. Riwayat & Rekap Absensi BPI Pribadi pada periode terpilih
+                $whereSql = "a.pegawai_id = ?";
+                $params   = [$pegawaiId];
+                if ($startDate !== '' && $endDate !== '') {
+                    $whereSql .= " AND a.tanggal BETWEEN ? AND ?";
+                    $params[] = $startDate;
+                    $params[] = $endDate;
+                }
+
+                $absensiLogs = $db->findAll("
+                    SELECT a.id, a.tanggal, a.status, a.catatan,
+                           pt.materi, pt.pemateri, pt.lokasi AS pertemuan_lokasi,
+                           k.nama_kelompok, k.unit AS kelompok_unit
+                    FROM bpi_absensi a
+                    INNER JOIN bpi_pertemuan pt ON pt.id = a.pertemuan_id
+                    LEFT JOIN bpi_kelompok_upa k ON k.id = a.kelompok_id
+                    WHERE {$whereSql}
+                    ORDER BY a.tanggal DESC, a.id DESC
+                ", $params);
+
+                foreach ($absensiLogs as $row) {
+                    $stats['total']++;
+                    $stVal = strtolower(trim((string)($row['status'] ?? '')));
+                    if ($stVal === 'hadir') {
+                        $stats['hadir']++;
+                    } elseif ($stVal === 'izin') {
+                        $stats['izin']++;
+                    } elseif ($stVal === 'sakit') {
+                        $stats['sakit']++;
+                    } elseif ($stVal === 'alpa') {
+                        $stats['alpa']++;
+                    }
+                }
+                if ($stats['total'] > 0) {
+                    $stats['persen'] = round(($stats['hadir'] / $stats['total']) * 100, 1);
+                }
+
+                // 3. Ringkasan Kumulatif Tahun Berjalan
+                $yrStart = date('Y-01-01');
+                $yrEnd   = date('Y-12-31');
+                $yrRow = $db->find("
+                    SELECT COUNT(*) AS total,
+                           SUM(CASE WHEN status = 'Hadir' THEN 1 ELSE 0 END) AS hadir
+                    FROM bpi_absensi
+                    WHERE pegawai_id = ? AND tanggal BETWEEN ? AND ?
+                ", [$pegawaiId, $yrStart, $yrEnd]);
+                if ($yrRow) {
+                    $allTimeStats['total']  = (int)($yrRow['total'] ?? 0);
+                    $allTimeStats['hadir']  = (int)($yrRow['hadir'] ?? 0);
+                    $allTimeStats['persen'] = $allTimeStats['total'] > 0
+                        ? round(($allTimeStats['hadir'] / $allTimeStats['total']) * 100, 1)
+                        : 0.0;
+                }
+
+                // 4. Jika Pembina UPA: tampilkan rekap kehadiran anggota kelompok binaannya
+                if (!empty($pembinaKelompok)) {
+                    foreach ($pembinaKelompok as $pk) {
+                        $kid = (int)$pk['id'];
+                        $mWhere = "a.kelompok_id = ?";
+                        $mParams = [$kid];
+                        if ($startDate !== '' && $endDate !== '') {
+                            $mWhere .= " AND a.tanggal BETWEEN ? AND ?";
+                            $mParams[] = $startDate;
+                            $mParams[] = $endDate;
+                        }
+                        $anggotaRows = $db->findAll("
+                            SELECT ag.pegawai_id, p.nama, p.gelar,
+                                   COALESCE(ab.total, 0) AS total,
+                                   COALESCE(ab.hadir, 0) AS hadir,
+                                   COALESCE(ab.izin, 0) AS izin,
+                                   COALESCE(ab.sakit, 0) AS sakit,
+                                   COALESCE(ab.alpa, 0) AS alpa
+                            FROM bpi_kelompok_upa_anggota ag
+                            INNER JOIN pegawai p ON p.id = ag.pegawai_id AND p.is_active = 1
+                            LEFT JOIN (
+                                SELECT a.pegawai_id,
+                                       COUNT(*) AS total,
+                                       SUM(CASE WHEN a.status = 'Hadir' THEN 1 ELSE 0 END) AS hadir,
+                                       SUM(CASE WHEN a.status = 'Izin' THEN 1 ELSE 0 END) AS izin,
+                                       SUM(CASE WHEN a.status = 'Sakit' THEN 1 ELSE 0 END) AS sakit,
+                                       SUM(CASE WHEN a.status = 'Alpa' THEN 1 ELSE 0 END) AS alpa
+                                FROM bpi_absensi a
+                                WHERE {$mWhere}
+                                GROUP BY a.pegawai_id
+                            ) ab ON ab.pegawai_id = ag.pegawai_id
+                            WHERE ag.kelompok_id = ?
+                            ORDER BY p.nama ASC
+                        ", array_merge($mParams, [$kid]));
+
+                        $totMeet = 0;
+                        $totHadir = 0;
+                        foreach ($anggotaRows as &$ar) {
+                            $n = trim((string)$ar['nama']);
+                            $g = trim((string)($ar['gelar'] ?? ''));
+                            $ar['nama_tampil'] = ($g !== '' && stripos($n, $g) === false) ? ($n . ', ' . $g) : $n;
+                            $ar['total']  = (int)$ar['total'];
+                            $ar['hadir']  = (int)$ar['hadir'];
+                            $ar['izin']   = (int)$ar['izin'];
+                            $ar['sakit']  = (int)$ar['sakit'];
+                            $ar['alpa']   = (int)$ar['alpa'];
+                            $ar['persen'] = $ar['total'] > 0 ? round(($ar['hadir'] / $ar['total']) * 100, 1) : 0.0;
+                            $totMeet += $ar['total'];
+                            $totHadir += $ar['hadir'];
+                        }
+                        unset($ar);
+
+                        $binaanRekap[] = [
+                            'kelompok'      => $pk,
+                            'anggota'       => $anggotaRows,
+                            'avg_persen'    => $totMeet > 0 ? round(($totHadir / $totMeet) * 100, 1) : 0.0,
+                        ];
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('PortalGuruController::rekapBpi error: ' . $e->getMessage());
+            }
+        }
+
+        self::render('rekap_bpi', [
+            'pageTitle'       => 'Rekap Kehadiran BPI',
+            'activeTab'       => 'beranda',
+            'teacher'         => $teacher,
+            'preset'          => $preset,
+            'startDate'       => $startDate,
+            'endDate'         => $endDate,
+            'myKelompokList'  => $myKelompokList,
+            'absensiLogs'     => $absensiLogs,
+            'stats'           => $stats,
+            'allTimeStats'    => $allTimeStats,
+            'binaanRekap'     => $binaanRekap,
+        ]);
+    }
+
+    /**
      * Dzikir Pagi & Petang (Al-Ma'tsurat Sugro & Kubro) with Interactive Digital Tasbih
      */
     public static function dzikir(): void

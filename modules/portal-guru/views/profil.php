@@ -190,6 +190,32 @@
             <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
         </a>
 
+        <a href="<?= url('mobile/rekap-bpi') ?>" class="flex items-center justify-between p-3.5 hover:bg-teal-50/60 rounded-2xl transition-all press-bounce">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
+                    <i data-lucide="users" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h4 class="font-bold text-xs text-slate-800">Rekap Kehadiran BPI (Kelompok UPA)</h4>
+                    <p class="text-[10px] text-slate-400">Persentase kehadiran, info kelompok UPA &amp; riwayat BPI</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+        </a>
+
+        <a href="<?= url('mobile/rekap-tilawah') ?>" class="flex items-center justify-between p-3.5 hover:bg-emerald-50/60 rounded-2xl transition-all press-bounce">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                    <i data-lucide="book-open" class="w-4 h-4"></i>
+                </div>
+                <div>
+                    <h4 class="font-bold text-xs text-slate-800">Rekap Tilawah &amp; Ibadah Bulanan</h4>
+                    <p class="text-[10px] text-slate-400">Persentase tilawah, kalender harian &amp; capaian ibadah</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
+        </a>
+
         <?php if (!empty($profile['is_support']) || !empty($isSupport)): ?>
         <a href="<?= url('mobile/jurnal?tab=riwayat') ?>" class="flex items-center justify-between p-3.5 hover:bg-slate-50 rounded-2xl transition-all press-bounce">
             <div class="flex items-center gap-3">

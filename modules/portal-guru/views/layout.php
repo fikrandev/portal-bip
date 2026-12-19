@@ -443,6 +443,11 @@
                             <span class="text-xs font-bold text-slate-800 text-center leading-tight">Rekap Tilawah</span>
                         </a>
 
+                        <a href="<?= url('mobile/rekap-bpi') ?>" class="flex flex-col items-center gap-1.5 p-2.5 bg-teal-50/70 hover:bg-teal-50 rounded-2xl border border-teal-200 press-bounce">
+                            <div class="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm shadow-teal-500/20 text-base font-bold">🤝</div>
+                            <span class="text-xs font-bold text-slate-800 text-center leading-tight">Rekap BPI</span>
+                        </a>
+
                         <a href="<?= url('mobile/dzikir') ?>" class="flex flex-col items-center gap-1.5 p-2.5 bg-primary-50/60 hover:bg-primary-50 rounded-2xl border border-primary-100 press-bounce">
                             <div class="w-10 h-10 rounded-xl bg-primary-600 text-white flex items-center justify-center shadow-sm shadow-primary-500/20 text-base font-bold">📿</div>
                             <span class="text-xs font-bold text-slate-800 text-center leading-tight">Dzikir</span>
@@ -516,6 +521,11 @@
                         <a href="<?= url('mobile/rekap-tilawah') ?>" class="flex flex-col items-center gap-1.5 p-2.5 bg-emerald-50/70 hover:bg-emerald-50 rounded-2xl border border-emerald-200 press-bounce">
                             <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shadow-emerald-500/20 text-base font-bold">📊</div>
                             <span class="text-xs font-bold text-slate-800 text-center leading-tight">Rekap Tilawah</span>
+                        </a>
+
+                        <a href="<?= url('mobile/rekap-bpi') ?>" class="flex flex-col items-center gap-1.5 p-2.5 bg-teal-50/70 hover:bg-teal-50 rounded-2xl border border-teal-200 press-bounce">
+                            <div class="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-sm shadow-teal-500/20 text-base font-bold">🤝</div>
+                            <span class="text-xs font-bold text-slate-800 text-center leading-tight">Rekap BPI</span>
                         </a>
 
                         <a href="<?= url('mobile/quran') ?>" class="flex flex-col items-center gap-1.5 p-2.5 bg-primary-50/60 hover:bg-primary-50 rounded-2xl border border-primary-100 press-bounce">
