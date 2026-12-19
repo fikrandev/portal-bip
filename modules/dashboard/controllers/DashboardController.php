@@ -110,6 +110,18 @@ class DashboardController
             }
         }
 
+        // Pastikan modul Kelola BPI Guru (Group Kepegawaian) otomatis terdaftar, tabel siap & permission RBAC aktif
+        if (empty($_SESSION['_kelola_bpi_guru_bootstrapped_v1'])) {
+            $bpiModelFile = MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+            if (is_file($bpiModelFile)) {
+                require_once $bpiModelFile;
+                BpiGuruModel::init();
+                RBAC::clearCache();
+                unset($_SESSION['_dash_stats_cache']);
+                $_SESSION['_kelola_bpi_guru_bootstrapped_v1'] = 1;
+            }
+        }
+
         // Get accessible modules (skip "Dashboard" itself from cards)
         $allModules = RBAC::getAccessibleModules();
         $modules = array_filter($allModules, fn($m) => $m['slug'] !== 'dashboard');

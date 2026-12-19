@@ -259,6 +259,8 @@ spl_autoload_register(static function (string $class): void {
         'PanitiaModel'              => '/modules/kelola-panitia/models/PanitiaModel.php',
         'ProkerController'          => '/modules/kelola-proker/controllers/ProkerController.php',
         'ProkerModel'               => '/modules/kelola-proker/models/ProkerModel.php',
+        'BpiGuruController'         => '/modules/kelola-bpi-guru/controllers/BpiGuruController.php',
+        'BpiGuruModel'              => '/modules/kelola-bpi-guru/models/BpiGuruModel.php',
         'PenggajianController'      => '/modules/penggajian/controllers/PenggajianController.php',
         'PenggajianModel'           => '/modules/penggajian/models/PenggajianModel.php',
         'PembayaranSiswaController' => '/modules/pembayaran-siswa/controllers/PembayaranSiswaController.php',
@@ -825,6 +827,15 @@ $router->post('/kelola-quran-pegawai/setoran/delete', [QuranPegawaiController::c
 $router->get('/kelola-quran-pegawai/riwayat/export', [QuranPegawaiController::class, 'exportRiwayat'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/export', [QuranPegawaiController::class, 'exportLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
 $router->get('/kelola-quran-pegawai/laporan/cetak', [QuranPegawaiController::class, 'cetakLaporan'], [Middleware::permissionRequired(['quran_pegawai.view'])]);
+
+// -- Modul Kelola BPI Guru (Group Kepegawaian — Dashboard, Data Absen + Persentase, Kelompok UPA Drag & Drop) --
+$router->get('/kelola-bpi-guru', [BpiGuruController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-bpi-guru/upa/store', [BpiGuruController::class, 'storeUpa'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-bpi-guru/upa/delete', [BpiGuruController::class, 'deleteUpa'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-bpi-guru/upa/assign', [BpiGuruController::class, 'assignUpa'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-bpi-guru/absen/store', [BpiGuruController::class, 'storeAbsen'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-bpi-guru/absen/delete', [BpiGuruController::class, 'deletePertemuan'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-bpi-guru/export', [BpiGuruController::class, 'exportExcel'], [[Middleware::class, 'authRequired']]);
 $router->post('/kelola-quran-pegawai/grup/store', [QuranPegawaiController::class, 'saveGrup'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 $router->post('/kelola-quran-pegawai/grup/delete', [QuranPegawaiController::class, 'deleteGrup'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 $router->post('/kelola-quran-pegawai/grup/assign', [QuranPegawaiController::class, 'assignGrupMember'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
