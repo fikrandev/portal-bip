@@ -19,12 +19,12 @@ const AndroidUI = (function() {
             container.id = 'android-ui-container';
             container.className = 'fixed inset-0 z-[9999] pointer-events-none overflow-hidden';
             container.innerHTML = `
-                <!-- Backdrop Scrim -->
-                <div id="android-ui-scrim" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm opacity-0 pointer-events-none transition-opacity duration-300" style="transition: opacity 0.3s ease;"></div>
+                <!-- Backdrop Scrim (tanpa backdrop-blur berat agar 60fps di HP kelas menengah) -->
+                <div id="android-ui-scrim" class="fixed inset-0 bg-slate-950/50 opacity-0 pointer-events-none transition-opacity duration-200" style="transition: opacity 0.2s ease;"></div>
                 
                 <!-- Bottom Sheet Mount Point -->
-                <div id="android-ui-sheet-wrapper" class="fixed inset-x-0 bottom-0 max-w-md mx-auto pointer-events-none z-50" style="transition: bottom 0.25s ease-out;">
-                    <div id="android-ui-sheet" style="transform: translateY(105%); transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);" class="bg-white rounded-t-[32px] p-5 shadow-2xl pointer-events-auto border-t border-slate-200/80 safe-bottom">
+                <div id="android-ui-sheet-wrapper" class="fixed inset-x-0 bottom-0 max-w-md mx-auto pointer-events-none z-50" style="transition: bottom 0.2s ease-out;">
+                    <div id="android-ui-sheet" style="transform: translateY(105%); transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);" class="bg-white rounded-t-[32px] p-5 shadow-2xl pointer-events-auto border-t border-slate-200/80 safe-bottom">
                         <!-- Drag Handle -->
                         <div class="w-12 h-1.5 bg-slate-300 hover:bg-slate-400 rounded-full mx-auto mb-3.5 cursor-grab active:cursor-grabbing"></div>
                         <!-- Top Animation / Icon Display -->
@@ -38,10 +38,10 @@ const AndroidUI = (function() {
                     </div>
                 </div>
 
-                <!-- Center Screen Data Loading Mount Point -->
-                <div id="android-ui-center-loading" onclick="AndroidUI.hideCenterLoading()" title="Klik untuk menutup" class="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center z-50 opacity-0 pointer-events-none transition-opacity duration-200 cursor-pointer">
-                    <div class="bg-white/95 backdrop-blur-xl p-5 rounded-3xl shadow-2xl flex flex-col items-center gap-3 border border-slate-100 max-w-[220px] text-center transform scale-95 transition-transform duration-200 cursor-default" id="center-loading-box" onclick="event.stopPropagation();">
-                        <svg class="material-spinner w-10 h-10" viewBox="25 25 50 50">
+                <!-- Center Screen Data Loading Mount Point (visibility:hidden saat tidak aktif -> 0% GPU idle) -->
+                <div id="android-ui-center-loading" onclick="AndroidUI.hideCenterLoading()" title="Klik untuk menutup" style="visibility:hidden;" class="fixed inset-0 bg-slate-950/35 flex items-center justify-center z-50 opacity-0 pointer-events-none transition-opacity duration-150 cursor-pointer">
+                    <div class="bg-white p-5 rounded-3xl shadow-2xl flex flex-col items-center gap-3 border border-slate-100 max-w-[220px] text-center transform scale-95 transition-transform duration-150 cursor-default" id="center-loading-box" onclick="event.stopPropagation();">
+                        <svg id="center-loading-spinner" class="material-spinner w-10 h-10" style="animation:none;" viewBox="25 25 50 50">
                             <circle class="material-spinner-circle" cx="50" cy="50" r="20" fill="none" stroke-width="4" stroke-miterlimit="10"/>
                         </svg>
                         <p id="center-loading-text" class="text-xs font-bold text-slate-700">Memuat data...</p>
@@ -440,6 +440,9 @@ const AndroidUI = (function() {
             const box = document.getElementById('center-loading-box');
 
             if (mount) {
+                const spin = document.getElementById('center-loading-spinner');
+                if (spin) spin.style.animation = '';
+                mount.style.visibility = 'visible';
                 if (text) text.textContent = message;
                 mount.classList.remove('opacity-0', 'pointer-events-none');
                 mount.classList.add('opacity-100', 'pointer-events-auto');
@@ -476,6 +479,13 @@ const AndroidUI = (function() {
                     box.classList.remove('scale-100');
                     box.classList.add('scale-95');
                 }
+                const spin = document.getElementById('center-loading-spinner');
+                setTimeout(() => {
+                    if (mount.classList.contains('opacity-0')) {
+                        mount.style.visibility = 'hidden';
+                        if (spin) spin.style.animation = 'none';
+                    }
+                }, 160);
             }
         },
 

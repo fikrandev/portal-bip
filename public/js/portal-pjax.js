@@ -215,32 +215,42 @@
         }
     }
 
-    // ── Slim Top Progress Bar ───────────────────────────────────────────────────
+    // ── Slim Top Progress Bar (GPU-only transform: scaleX, zero layout reflows) ─
     function startProgressBar() {
-        var $bar = $('#portal-pjax-bar');
-        if (!$bar.length) return;
+        var bar = document.getElementById('portal-pjax-bar');
+        if (!bar) return;
         clearInterval(progressTimer);
-        $bar.stop(true, true).removeClass('is-loading').css({ width: '0%', opacity: 1 }).addClass('is-loading');
-        var width = 18;
-        $bar.css('width', width + '%');
+        bar.style.transition = 'none';
+        bar.style.transform = 'scaleX(0)';
+        bar.style.opacity = '1';
+        bar.classList.add('is-loading');
+        var ratio = 0.22;
+        window.requestAnimationFrame(function() {
+            bar.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
+            bar.style.transform = 'scaleX(' + ratio + ')';
+        });
         progressTimer = origSetInterval(function() {
-            width += (88 - width) * 0.18;
-            if (width >= 88) width = 88;
-            $bar.css('width', width.toFixed(1) + '%');
-        }, 120);
+            ratio += (0.88 - ratio) * 0.16;
+            if (ratio >= 0.88) ratio = 0.88;
+            bar.style.transform = 'scaleX(' + ratio.toFixed(3) + ')';
+        }, 180);
     }
 
     function finishProgressBar() {
         clearInterval(progressTimer);
-        var $bar = $('#portal-pjax-bar');
-        if (!$bar.length) return;
-        $bar.css('width', '100%');
+        var bar = document.getElementById('portal-pjax-bar');
+        if (!bar) return;
+        bar.style.transform = 'scaleX(1)';
         setTimeout(function() {
-            $bar.removeClass('is-loading').css({ opacity: 0 });
+            bar.classList.remove('is-loading');
+            bar.style.opacity = '0';
             setTimeout(function() {
-                if (!$bar.hasClass('is-loading')) $bar.css('width', '0%');
+                if (!bar.classList.contains('is-loading')) {
+                    bar.style.transition = 'none';
+                    bar.style.transform = 'scaleX(0)';
+                }
             }, 200);
-        }, 120);
+        }, 110);
     }
 
     // ── Top-Level let/const -> var Normalizer (Brace & String Safe) ─────────────
@@ -598,8 +608,9 @@
         var title = isFilter ? 'Memuat Data...' : (options.loadingTitle || 'Memuat Halaman...');
         var sub   = isFilter ? 'Sedang memfilter data yang dipilih...' : (options.loadingSub || 'Menghubungkan ke server & mengambil data...');
 
-        // Tunda 120ms agar respon super cepat tidak kedip; jika benar-benar tarik data/UI dari server, tampil mulus
-        var delay = typeof options.delayMs === 'number' ? options.delayMs : 120;
+        // Tunda 550ms agar navigasi cepat cukup tampilkan slim progress bar atas (bebas modal kedip & lag);
+        // hanya munculkan modal loading bila jaringan lambat / laporan berat (>550ms)
+        var delay = typeof options.delayMs === 'number' ? options.delayMs : 550;
         if (delay <= 0) {
             window.LoadingModal.show(title, sub, 15000);
         } else {
@@ -667,25 +678,39 @@
             $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': parsed.csrfToken } });
         }
 
-        // 2. Preserve sidebar scroll if staying within the same module sidebar
+        // 2. Preserve sidebar scroll & hindari replace DOM sidebar jika HTML identik (cegah re-compile Tailwind & flicker)
         var prevSidebarTitle = $.trim($('#sidebar h1').first().text() || '');
         var prevSidebarScroll = $('#sidebar .overflow-y-auto').scrollTop() || 0;
+        var nextSidebarHtml = parsed.sidebarHtml || '';
+        var sidebarSlotEl = document.getElementById('portal-sidebar-slot');
 
-        // 3. Swap sidebar slot & shell wrapper margins
-        $('#portal-sidebar-slot').html(parsed.sidebarHtml || '');
+        // 3. Swap sidebar slot hanya saat berubah, lalu perbarui wrapper class
+        if (sidebarSlotEl && sidebarSlotEl._lastHtml !== nextSidebarHtml) {
+            sidebarSlotEl.innerHTML = nextSidebarHtml;
+            sidebarSlotEl._lastHtml = nextSidebarHtml;
+        }
         if (parsed.wrapperClass) {
-            $('#portal-shell-wrapper').attr('class', parsed.wrapperClass);
+            var shellEl = document.getElementById('portal-shell-wrapper');
+            if (shellEl && shellEl.className !== parsed.wrapperClass) {
+                shellEl.className = parsed.wrapperClass;
+            }
         }
         if (prevSidebarTitle && prevSidebarTitle === parsed.sidebarTitle) {
             $('#sidebar .overflow-y-auto').scrollTop(prevSidebarScroll);
         }
 
-        // 4. Update topbar title/breadcrumbs & Portal Guru button
+        // 4. Update topbar title/breadcrumbs & Portal Guru button hanya jika berubah
         if (parsed.topbarLeftHtml !== null) {
-            $('#portal-topbar-left').html(parsed.topbarLeftHtml);
+            var topbarLeftEl = document.getElementById('portal-topbar-left');
+            if (topbarLeftEl && topbarLeftEl.innerHTML !== parsed.topbarLeftHtml) {
+                topbarLeftEl.innerHTML = parsed.topbarLeftHtml;
+            }
         }
         if (parsed.guruSlotHtml !== null) {
-            $('#portal-topbar-guru-slot').html(parsed.guruSlotHtml);
+            var guruSlotEl = document.getElementById('portal-topbar-guru-slot');
+            if (guruSlotEl && guruSlotEl.innerHTML !== parsed.guruSlotHtml) {
+                guruSlotEl.innerHTML = parsed.guruSlotHtml;
+            }
         }
 
         // 5. Clear desktop search when moving across distinct paths
@@ -744,8 +769,17 @@
 
                 // Jalankan inisialisasi UI sekunder di frame berikutnya agar render awal mulus 60fps
                 window.requestAnimationFrame(function() {
+                    var mainNode = document.getElementById('main-content');
+                    if (mainNode) {
+                        // Terapkan native lazy loading + async decoding untuk seluruh gambar baru
+                        var imgs = mainNode.querySelectorAll('img:not([loading])');
+                        for (var ii = 0; ii < imgs.length; ii++) {
+                            imgs[ii].setAttribute('loading', 'lazy');
+                            imgs[ii].setAttribute('decoding', 'async');
+                        }
+                    }
                     if (window.SearchableSelect && typeof window.SearchableSelect.init === 'function') {
-                        window.SearchableSelect.init(document.getElementById('main-content'));
+                        window.SearchableSelect.init(mainNode);
                     }
                     if (window.lucide && typeof window.lucide.createIcons === 'function') {
                         window.lucide.createIcons();
@@ -1111,13 +1145,13 @@
         });
     }
 
-    // ── Prefetch on Hover / Touchstart (Resource-Saving Guard) ──────────────────
+    // ── Prefetch on Click-Intent Only (Mencegah banjir request PHP/session-lock saat kursor lewat) ─
     function canPrefetch() {
         if (document.hidden) return false;
         var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
         if (conn) {
             if (conn.saveData) return false;
-            if (/2g/.test(String(conn.effectiveType || '').toLowerCase())) return false;
+            if (/2g|slow-2g/.test(String(conn.effectiveType || '').toLowerCase())) return false;
         }
         return true;
     }
@@ -1125,23 +1159,15 @@
     function schedulePrefetch(href) {
         if (!canPrefetch()) return;
         var norm = normalizeUrl(href);
-        if (activeNavXhr) return;
+        if (activeNavXhr || inFlightRequests.size > 0) return;
         var cached = prefetchCache.get(norm);
         if (cached && (Date.now() - cached.timestamp) < PREFETCH_TTL_MS) return;
-        if (inFlightRequests.has(norm)) return;
 
-        clearTimeout(hoverTimer);
-        hoverTimer = setTimeout(function() {
-            if (activeNavXhr) return;
-            if (activePrefetchXhr && activePrefetchXhr.abort) {
-                try { activePrefetchXhr.abort(); } catch (e) {}
-            }
-            var p = fetchPageViaJQuery(href);
-            activePrefetchXhr = p._jqXHR || null;
-            p.always(function() {
-                if (activePrefetchXhr === p._jqXHR) activePrefetchXhr = null;
-            });
-        }, 65);
+        var p = fetchPageViaJQuery(href);
+        activePrefetchXhr = p._jqXHR || null;
+        p.always(function() {
+            if (activePrefetchXhr === p._jqXHR) activePrefetchXhr = null;
+        });
     }
 
     // ── Hook Programmatic form.submit() ─────────────────────────────────────────
@@ -1171,14 +1197,11 @@
             navigate(this.href);
         });
 
-        // Hover & touchstart prefetching
-        $(document).on('mouseenter.portalPjax touchstart.portalPjax', 'a[href]', function() {
+        // Prefetch HANYA saat tombol mouse benar-benar ditekan (mousedown kiri = 100% niat klik, 0 request terbuang saat hover!)
+        $(document).on('mousedown.portalPjax', 'a[href]', function(e) {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             if (!isEligibleLink(this)) return;
             schedulePrefetch(this.href);
-        });
-
-        $(document).on('mouseleave.portalPjax', 'a[href]', function() {
-            clearTimeout(hoverTimer);
         });
 
         // Intercept form submissions (GET filters & eligible POST actions)

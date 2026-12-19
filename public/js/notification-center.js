@@ -49,7 +49,10 @@
             if (audioCtx.state === 'suspended') {
                 audioCtx.resume().catch(function () {});
             }
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+            feedInFlight = false;
+        }
     }
 
     ['pointerdown', 'touchstart', 'keydown'].forEach(function (evName) {
@@ -88,7 +91,10 @@
                 osc.start(now + n.start);
                 osc.stop(now + n.start + n.dur + 0.02);
             });
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+            feedInFlight = false;
+        }
     }
 
     // ── State & Storage Helpers ─────────────────────────────────────────
@@ -133,7 +139,10 @@
                 keys.slice(0, keys.length - 120).forEach(function (k) { delete map[k]; });
             }
             localStorage.setItem(getSeenPushKey(), JSON.stringify(map));
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+            feedInFlight = false;
+        }
     }
 
     function urlBase64ToUint8Array(base64String) {
@@ -903,9 +912,14 @@
         });
     }
 
-    // ── Polling Feed Engine ─────────────────────────────────────────────
+    // ── Polling Feed Engine (Hemat bandwidth & CPU untuk banyak pengguna bersamaan) ──
     let firstFetchDone = false;
-    async function fetchFeed() {
+    let feedInFlight = false;
+    let lastFeedAt = 0;
+    async function fetchFeed(force) {
+        if (!force && document.hidden) return;
+        if (feedInFlight) return;
+        feedInFlight = true;
         const fetchEpoch = state.mutationEpoch;
         try {
             const res = await fetch(apiUrl(`api/notifikasi/feed?platform=${encodeURIComponent(PLATFORM)}&_=${Date.now()}`), {
@@ -915,6 +929,7 @@
             if (!res.ok) return;
             const data = await res.json();
             if (!data || !data.success) return;
+            lastFeedAt = Date.now();
             // Abaikan hasil polling lama jika user baru saja klik Tandai Dibaca saat polling sedang berlangsung
             if (fetchEpoch !== state.mutationEpoch) return;
 
@@ -960,7 +975,10 @@
             } else if (!state.pushSubscribed) {
                 maybeShowPushOptInBanner();
             }
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+            feedInFlight = false;
+        }
     }
 
     window.BipNotifCenter = {
@@ -989,12 +1007,22 @@
             });
         }
         bindTopbarBell();
-        fetchFeed();
-        setInterval(fetchFeed, 20000);
-        setInterval(function () { checkPopupsSchedule(false); }, 15000);
+        // Tunda fetch notifikasi pertama 1.5 detik agar render halaman & aset utama tidak berebut bandwidth
+        setTimeout(function () { fetchFeed(false); }, 1500);
+        // Polling adaptif 45 detik (60 detik jika Web Push sudah aktif) & otomatis pause saat tab tidak aktif
+        setInterval(function () {
+            if (document.hidden) return;
+            const minGap = state.pushSubscribed ? 58000 : 42000;
+            if (Date.now() - lastFeedAt >= minGap) {
+                fetchFeed(false);
+            }
+        }, 15000);
+        setInterval(function () {
+            if (!document.hidden) checkPopupsSchedule(false);
+        }, 30000);
         document.addEventListener('visibilitychange', function () {
-            if (document.visibilityState === 'visible') {
-                fetchFeed();
+            if (document.visibilityState === 'visible' && (Date.now() - lastFeedAt) > 20000) {
+                fetchFeed(true);
             }
         });
         if (window.jQuery) {

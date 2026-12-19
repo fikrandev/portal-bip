@@ -19,15 +19,15 @@
             </svg>
         </button>
 
-        <!-- Clean Lightweight Spinner (No heavy animate-ping blur) -->
+        <!-- Clean Lightweight Spinner (Paused when hidden -> 0% idle GPU usage) -->
         <div class="relative w-14 h-14 mx-auto mb-3.5 flex items-center justify-center">
-            <div class="w-14 h-14 rounded-full border-4 border-slate-100 border-t-primary-600 border-r-indigo-500 animate-spin" style="will-change:transform;"></div>
+            <div class="loading-modal-spinner w-14 h-14 rounded-full border-4 border-slate-100 border-t-primary-600 border-r-indigo-500 animate-spin"></div>
             
             <!-- Center Brand Icon -->
             <div class="absolute inset-0 flex items-center justify-center">
                 <div class="w-7 h-7 rounded-full bg-white flex items-center justify-center text-primary-600 overflow-hidden">
                     <?php if (defined('SYS_APP_FAVICON') && SYS_APP_FAVICON): ?>
-                        <img src="<?= url(ltrim(SYS_APP_FAVICON, '/')) ?>" alt="Loading" class="w-5 h-5 object-contain">
+                        <img src="<?= url(ltrim(SYS_APP_FAVICON, '/')) ?>" alt="Loading" loading="lazy" decoding="async" class="w-5 h-5 object-contain">
                     <?php else: ?>
                         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -64,15 +64,17 @@
     z-index: 100000000 !important;
 }
 #global-loading-modal {
-    will-change: opacity;
-    contain: layout style;
+    visibility: hidden;
+    contain: layout style paint;
 }
 #global-loading-modal.is-active {
+    visibility: visible;
     opacity: 1 !important;
     pointer-events: auto !important;
 }
-#global-loading-modal .loading-modal-card {
-    will-change: transform;
+#global-loading-modal:not(.is-active) .loading-modal-spinner,
+#global-loading-modal:not(.is-active) .loading-shimmer-bar {
+    animation: none !important;
 }
 #global-loading-modal.is-active .loading-modal-card {
     transform: scale(1) !important;

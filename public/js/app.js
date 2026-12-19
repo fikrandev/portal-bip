@@ -12,7 +12,7 @@
         if (!overlay) {
             overlay = document.createElement('div');
             overlay.id = 'sidebar-overlay';
-            overlay.className = 'fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity duration-300 cursor-pointer';
+            overlay.className = 'fixed inset-0 bg-slate-950/50 z-40 hidden lg:hidden transition-opacity duration-200 cursor-pointer';
             overlay.setAttribute('aria-hidden', 'true');
             overlay.onclick = function() {
                 window.toggleSidebar(false);
@@ -177,10 +177,17 @@
         }
     });
 
-    // ── Smooth Page Load ───────────────────────────
+    // ── Smooth Page Load & Automatic Native Image Lazy Loading ──
     document.addEventListener('DOMContentLoaded', function() {
-        document.body.classList.add('transition-page');
         handleDeviceResolution();
+        var mainEl = document.getElementById('main-content');
+        if (mainEl) {
+            var imgs = mainEl.querySelectorAll('img:not([loading])');
+            for (var i = 0; i < imgs.length; i++) {
+                imgs[i].setAttribute('loading', 'lazy');
+                imgs[i].setAttribute('decoding', 'async');
+            }
+        }
     });
 
     // ── Global Search ──────────────────────────────
@@ -234,10 +241,18 @@
         });
     }
 
+    var searchTimer = null;
+    function scheduleSearch(val) {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(function() {
+            handleSearch(val);
+        }, 110);
+    }
+
     if (window.jQuery) {
         $(document).on('input.portalSearch', '#global-search', function() {
             var val = $(this).val();
-            handleSearch(val);
+            scheduleSearch(val);
             var $mobileSearch = $('#module-search-mobile');
             if ($mobileSearch.length && $mobileSearch.val() !== val) {
                 $mobileSearch.val(val);
@@ -246,7 +261,7 @@
 
         $(document).on('input.portalSearch', '#module-search-mobile', function() {
             var val = $(this).val();
-            handleSearch(val);
+            scheduleSearch(val);
             var $globalSearch = $('#global-search');
             if ($globalSearch.length && $globalSearch.val() !== val) {
                 $globalSearch.val(val);
@@ -256,7 +271,7 @@
         var globalSearch = document.getElementById('global-search');
         if (globalSearch) {
             globalSearch.addEventListener('input', function(e) {
-                handleSearch(e.target.value);
+                scheduleSearch(e.target.value);
                 var mobileSearch = document.getElementById('module-search-mobile');
                 if (mobileSearch && mobileSearch.value !== e.target.value) {
                     mobileSearch.value = e.target.value;
@@ -267,7 +282,7 @@
         var mobileSearch = document.getElementById('module-search-mobile');
         if (mobileSearch) {
             mobileSearch.addEventListener('input', function(e) {
-                handleSearch(e.target.value);
+                scheduleSearch(e.target.value);
                 if (globalSearch && globalSearch.value !== e.target.value) {
                     globalSearch.value = e.target.value;
                 }

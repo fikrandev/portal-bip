@@ -36,7 +36,7 @@ if ($isPortalPjax):
     <div id="portal-sidebar-slot">
     <?php if (!$hideSidebar): ?>
         <div id="sidebar-overlay"
-             class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity duration-300 cursor-pointer"
+             class="fixed inset-0 bg-slate-950/50 z-40 hidden lg:hidden transition-opacity duration-200 cursor-pointer"
              onclick="toggleSidebar()"
              aria-hidden="true"></div>
         <?php
@@ -84,7 +84,7 @@ endif;
         if (!$hideSidebar): ?>
             <!-- Global Mobile Sidebar Overlay -->
             <div id="sidebar-overlay" 
-                 class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-40 hidden lg:hidden transition-opacity duration-300 cursor-pointer"
+                 class="fixed inset-0 bg-slate-950/50 z-40 hidden lg:hidden transition-opacity duration-200 cursor-pointer"
                  onclick="toggleSidebar()"
                  aria-hidden="true"></div>
             <?php

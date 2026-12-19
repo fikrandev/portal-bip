@@ -1,52 +1,74 @@
 /**
  * Lightweight Lazy Loading & Image Shimmer Helper
- * Automatically handles IntersectionObserver lazy loading with skeleton animation.
+ * Uses native lazy loading + async decoding and a single shared IntersectionObserver.
  */
 
-document.addEventListener('DOMContentLoaded', () => {
-    initLazyImages();
-});
+(function() {
+    'use strict';
 
-function initLazyImages() {
-    const lazyImages = document.querySelectorAll('img[data-src], img.lazy-img');
+    let sharedObserver = null;
 
-    if ('IntersectionObserver' in window) {
-        const imageObserver = new IntersectionObserver((entries, observer) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    const img = entry.target;
-                    const src = img.getAttribute('data-src') || img.src;
-
-                    if (img.getAttribute('data-src')) {
-                        img.src = src;
-                        img.removeAttribute('data-src');
-                    }
-
-                    img.onload = () => {
-                        img.classList.remove('opacity-0', 'scale-95', 'blur-sm');
-                        img.classList.add('opacity-100', 'scale-100', 'blur-0');
-                        // Remove parent shimmer placeholder if exists
-                        const shimmer = img.parentElement?.querySelector('.img-skeleton-shimmer');
-                        if (shimmer) shimmer.remove();
-                    };
-
-                    imageObserver.unobserve(img);
-                }
-            });
-        }, {
-            rootMargin: '100px 0px',
-            threshold: 0.01
-        });
-
-        lazyImages.forEach(img => imageObserver.observe(img));
-    } else {
-        // Fallback for older browsers
-        lazyImages.forEach(img => {
-            if (img.getAttribute('data-src')) {
-                img.src = img.getAttribute('data-src');
-            }
-        });
+    function revealImage(img) {
+        img.classList.remove('opacity-0', 'scale-95', 'blur-sm');
+        img.classList.add('opacity-100', 'scale-100', 'blur-0');
+        const shimmer = img.parentElement && img.parentElement.querySelector('.img-skeleton-shimmer');
+        if (shimmer) shimmer.remove();
     }
-}
 
-window.initLazyImages = initLazyImages;
+    function loadSingleImage(img) {
+        const dataSrc = img.getAttribute('data-src');
+        if (dataSrc) {
+            img.src = dataSrc;
+            img.removeAttribute('data-src');
+        }
+        if (img.complete && img.naturalWidth > 0) {
+            revealImage(img);
+        } else {
+            img.addEventListener('load', () => revealImage(img), { once: true });
+            img.addEventListener('error', () => revealImage(img), { once: true });
+        }
+    }
+
+    function initLazyImages() {
+        // Auto-apply native lazy loading & async decoding to all standard images
+        const allImgs = document.querySelectorAll('img:not([loading])');
+        for (let i = 0; i < allImgs.length; i++) {
+            allImgs[i].setAttribute('loading', 'lazy');
+            allImgs[i].setAttribute('decoding', 'async');
+        }
+
+        const lazyImages = document.querySelectorAll('img[data-src], img.lazy-img:not([data-lazy-done])');
+        if (!lazyImages.length) return;
+
+        if ('IntersectionObserver' in window) {
+            if (!sharedObserver) {
+                sharedObserver = new IntersectionObserver((entries) => {
+                    for (let i = 0; i < entries.length; i++) {
+                        if (entries[i].isIntersecting) {
+                            const img = entries[i].target;
+                            img.setAttribute('data-lazy-done', '1');
+                            loadSingleImage(img);
+                            sharedObserver.unobserve(img);
+                        }
+                    }
+                }, {
+                    rootMargin: '150px 0px',
+                    threshold: 0.01
+                });
+            }
+
+            lazyImages.forEach(img => {
+                if (img.getAttribute('data-lazy-done')) return;
+                sharedObserver.observe(img);
+            });
+        } else {
+            lazyImages.forEach(img => {
+                img.setAttribute('data-lazy-done', '1');
+                loadSingleImage(img);
+            });
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', initLazyImages);
+    window.initLazyImages = initLazyImages;
+})();

@@ -41,12 +41,17 @@
     <link rel="icon" type="image/png" sizes="512x512" href="<?= $pwaIcon512 ?>">
     <link rel="shortcut icon" href="<?= $favIconRaw ?>">
     
-    <!-- Google Fonts & CDN Preconnect -->
+    <?php
+        $reqUriMob = (string)($_SERVER['REQUEST_URI'] ?? '');
+        $needsArabicFont = preg_match('#/mobile/(quran|dzikir|hafalan|ibadah)#i', $reqUriMob);
+        $needsLeafletMap = preg_match('#/mobile/absen\b#i', $reqUriMob);
+    ?>
+    <!-- Google Fonts & CDN Preconnect (muat font Arab & Leaflet hanya di halaman yang butuh) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-    <link rel="preconnect" href="https://unpkg.com" crossorigin>
     <link rel="preconnect" href="https://code.jquery.com" crossorigin>
+    <?php if ($needsArabicFont): ?>
     <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         @font-face {
@@ -60,6 +65,13 @@
         .font-arabic { font-family: 'Amiri', 'Traditional Arabic', 'Scheherazade New', serif; }
         .font-quran { font-family: 'Uthmani', 'Amiri', 'Traditional Arabic', serif; }
     </style>
+    <?php else: ?>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        .font-arabic { font-family: 'Traditional Arabic', 'Amiri', serif; }
+        .font-quran { font-family: 'Traditional Arabic', 'Amiri', serif; }
+    </style>
+    <?php endif; ?>
     
     <!-- CSRF Token -->
     <?= class_exists('CSRF') ? CSRF::meta() : '' ?>
@@ -105,12 +117,14 @@
     <!-- Smooth Animations CSS -->
     <link rel="stylesheet" href="<?= asset('css/mobile/app-animations.css') ?>?v=<?= file_exists(BASE_PATH . '/public/css/mobile/app-animations.css') ? filemtime(BASE_PATH . '/public/css/mobile/app-animations.css') : '3' ?>">
 
-    <!-- Leaflet Map CSS & Deferred JS -->
+    <?php if ($needsLeafletMap): ?>
+    <!-- Leaflet Map CSS & Deferred JS (hanya dimuat di halaman Absen; SPA lazy-load otomatis jika navigasi ke /mobile/absen) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+    <?php endif; ?>
     
-    <!-- Pinned Fast Lucide Icons (Zero 302 Redirect Latency) -->
-    <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+    <!-- Pinned Fast Lucide Icons (Deferred -> tidak memblokir render awal layar) -->
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
 
     <script>
         window.APP_BASE_URL = '<?= rtrim(BASE_URL, "/") ?>';
@@ -381,7 +395,7 @@
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
     <script src="<?= asset('js/mobile/android-ui.js') ?>?v=<?= file_exists(BASE_PATH . '/public/js/mobile/android-ui.js') ? filemtime(BASE_PATH . '/public/js/mobile/android-ui.js') : 3 ?>"></script>
     <script src="<?= asset('js/mobile/mobile-api.js') ?>?v=<?= file_exists(BASE_PATH . '/public/js/mobile/mobile-api.js') ? filemtime(BASE_PATH . '/public/js/mobile/mobile-api.js') : 3 ?>"></script>
-    <script src="<?= asset('js/mobile/lazy-load.js') ?>?v=2"></script>
+    <script src="<?= asset('js/mobile/lazy-load.js') ?>?v=<?= file_exists(BASE_PATH . '/public/js/mobile/lazy-load.js') ? filemtime(BASE_PATH . '/public/js/mobile/lazy-load.js') : 3 ?>"></script>
     <script src="<?= asset('js/pwa.js') ?>?v=3"></script>
     <script src="<?= asset('js/searchable-select.js') ?>?v=<?= file_exists(BASE_PATH . '/public/js/searchable-select.js') ? filemtime(BASE_PATH . '/public/js/searchable-select.js') : 1 ?>"></script>
     <script src="<?= asset('js/mobile/mobile-app.js') ?>?v=<?= file_exists(BASE_PATH . '/public/js/mobile/mobile-app.js') ? filemtime(BASE_PATH . '/public/js/mobile/mobile-app.js') : 3 ?>"></script>

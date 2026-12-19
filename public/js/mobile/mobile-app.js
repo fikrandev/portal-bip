@@ -248,12 +248,36 @@ function updateGPSDisplay(coords, precomputedDistance = null) {
   initOrUpdateMap(coords, isWithinRadius);
 }
 
+function ensureLeafletLoaded(onReady) {
+  if (typeof L !== 'undefined') {
+    onReady();
+    return;
+  }
+  if (!document.getElementById('leaflet-css-dyn')) {
+    const lnk = document.createElement('link');
+    lnk.id = 'leaflet-css-dyn';
+    lnk.rel = 'stylesheet';
+    lnk.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(lnk);
+  }
+  if (!document.getElementById('leaflet-js-dyn')) {
+    const sc = document.createElement('script');
+    sc.id = 'leaflet-js-dyn';
+    sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    sc.async = true;
+    sc.onload = onReady;
+    document.head.appendChild(sc);
+  } else {
+    setTimeout(() => ensureLeafletLoaded(onReady), 120);
+  }
+}
+
 function initOrUpdateMap(coords, isWithinRadius) {
   const mapContainer = document.getElementById('leaflet-map');
   if (!mapContainer) return;
 
   if (typeof L === 'undefined') {
-    setTimeout(() => initOrUpdateMap(coords, isWithinRadius), 120);
+    ensureLeafletLoaded(() => initOrUpdateMap(coords, isWithinRadius));
     return;
   }
 
@@ -1163,26 +1187,20 @@ window.MobileRouter = (function() {
       updateBottomNavTab(parsedData.activeTab);
     }
 
-    // 2. Inject Content & Trigger Smooth Opacity Enter Animation (cleanup immediately so fixed modals stay viewport-centered)
+    // 2. Inject Content & Trigger Smooth Opacity Enter Animation (tanpa forced synchronous reflow)
     if (mainEl._spaEnterTimer) {
       clearTimeout(mainEl._spaEnterTimer);
       mainEl._spaEnterTimer = null;
     }
     mainEl.classList.remove('spa-page-leave', 'spa-page-enter');
     mainEl.innerHTML = parsedData.html;
-    void mainEl.offsetWidth; // Force quick reflow for animation restart
-    mainEl.classList.add('spa-page-enter');
-    mainEl.addEventListener('animationend', function() {
-      mainEl.classList.remove('spa-page-enter');
-      if (mainEl._spaEnterTimer) {
-        clearTimeout(mainEl._spaEnterTimer);
+    window.requestAnimationFrame(() => {
+      mainEl.classList.add('spa-page-enter');
+      mainEl._spaEnterTimer = setTimeout(() => {
+        mainEl.classList.remove('spa-page-enter');
         mainEl._spaEnterTimer = null;
-      }
-    }, { once: true });
-    mainEl._spaEnterTimer = setTimeout(() => {
-      mainEl.classList.remove('spa-page-enter');
-      mainEl._spaEnterTimer = null;
-    }, 240);
+      }, 180);
+    });
 
     if (scrollToTop) {
       mainEl.scrollTop = 0;
@@ -1192,27 +1210,40 @@ window.MobileRouter = (function() {
     // 3. Execute Inline View Scripts & Re-hydrate UI Icons/Widgets
     executeViewScripts(mainEl);
 
-    if (window.lucide) {
-      window.lucide.createIcons();
-    }
-    if (window.SearchableSelect && typeof window.SearchableSelect.init === 'function') {
-      window.SearchableSelect.init(mainEl);
-    }
-    if (window.initLazyImages) {
-      window.initLazyImages();
-    }
+    window.requestAnimationFrame(() => {
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+      if (window.SearchableSelect && typeof window.SearchableSelect.init === 'function') {
+        window.SearchableSelect.init(mainEl);
+      }
+      if (window.initLazyImages) {
+        window.initLazyImages();
+      }
+    });
     syncBerandaAttendanceUI();
     renderAttendancePageUI();
+    const isAttendanceScreen = !!(document.getElementById('absen-action-container') || document.getElementById('beranda-checkin-status'));
     if (document.getElementById('absen-action-container') && document.getElementById('leaflet-map') && !window._absenGeoStartedOnSwap) {
       if (typeof window.initGeolocation === 'function') {
         window.initGeolocation();
       }
     }
     window._absenGeoStartedOnSwap = false;
-    if (typeof window.fetchServerAttendanceState === 'function') {
+    if (isAttendanceScreen && typeof window.fetchServerAttendanceState === 'function') {
       window.fetchServerAttendanceState();
     }
     if (typeof window.initQuranPage === 'function' && document.getElementById('surah-list-container')) {
+      if (!document.getElementById('bpi-quran-fonts-dyn')) {
+        const qLink = document.createElement('link');
+        qLink.id = 'bpi-quran-fonts-dyn';
+        qLink.rel = 'stylesheet';
+        qLink.href = 'https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&display=swap';
+        document.head.appendChild(qLink);
+        const qStyle = document.createElement('style');
+        qStyle.textContent = "@font-face{font-family:'Uthmani';src:url('https://cdn.qurancdn.com/assets/fonts/quran/hafs/uthmanic/KFGQPC_Uthmanic_Script_HAFS_Regular.woff2') format('woff2');font-display:swap;}.font-quran{font-family:'Uthmani','Amiri','Traditional Arabic',serif;}";
+        document.head.appendChild(qStyle);
+      }
       try { window.initQuranPage(); } catch(e) {}
     }
     if (window.AndroidUI && typeof window.AndroidUI.hideCenterLoading === 'function') {
@@ -1280,7 +1311,7 @@ window.MobileRouter = (function() {
       return Promise.resolve();
     }
 
-    // Case 2: Fetch from Network (Tampilkan progress bar & delayed loading jika > 300ms)
+    // Case 2: Fetch from Network (Tampilkan slim progress bar & delayed center loading hanya jika > 650ms agar bebas kedip)
     isNavigating = true;
     startProgressBar();
 
@@ -1288,9 +1319,9 @@ window.MobileRouter = (function() {
     if (window.AndroidUI && typeof window.AndroidUI.showCenterLoading === 'function') {
       loadingTimer = setTimeout(() => {
         if (isNavigating && activeNavigationUrl === norm) {
-          window.AndroidUI.showCenterLoading('Memuat data...', 5000);
+          window.AndroidUI.showCenterLoading('Memuat data...', 8000);
         }
-      }, 300);
+      }, 650);
     }
 
     return fetchAndCache(targetUrl)
@@ -1355,8 +1386,9 @@ window.MobileRouter = (function() {
       navigate(anchor.href);
     });
 
-    // 2. Instant Prefetch on touchstart / pointerdown / mouseenter (80-150ms head start!)
-    const handlePrefetchIntent = (e) => {
+    // 2. Prefetch ringan hanya saat jari menyentuh link (touchstart) — tanpa hover spam & tanpa background prewarm yang membebani server saat banyak pengguna
+    const handleTouchPrefetch = (e) => {
+      if (isNavigating || inFlight.size > 0) return;
       const anchor = e.target.closest('a[href]');
       if (!anchor) return;
       const href = anchor.getAttribute('href');
@@ -1364,8 +1396,7 @@ window.MobileRouter = (function() {
         prefetch(anchor.href);
       }
     };
-    document.addEventListener('touchstart', handlePrefetchIntent, { passive: true });
-    document.addEventListener('mouseenter', handlePrefetchIntent, { passive: true, capture: true });
+    document.addEventListener('touchstart', handleTouchPrefetch, { passive: true });
 
     // 3. Handle Hardware Back / Forward Button (popstate)
     window.addEventListener('popstate', () => {
@@ -1373,27 +1404,6 @@ window.MobileRouter = (function() {
         navigate(window.location.href, { pushState: false, scrollToTop: false });
       }
     });
-
-    // 4. Staggered lazy pre-warming of primary routes only (avoids saturating connections & session locks)
-    const prewarmCoreTabs = () => {
-      if (isNavigating) return;
-      const base = window.APP_BASE_URL || '';
-      const coreRoutes = [
-        `${base}/mobile`,
-        `${base}/mobile/jurnal`
-      ];
-      coreRoutes.forEach((route, idx) => {
-        setTimeout(() => {
-          if (!isNavigating) prefetch(route);
-        }, idx * 600);
-      });
-    };
-
-    if ('requestIdleCallback' in window) {
-      requestIdleCallback(() => setTimeout(prewarmCoreTabs, 1200), { timeout: 2500 });
-    } else {
-      setTimeout(prewarmCoreTabs, 2000);
-    }
   }
 
   return {
@@ -1417,7 +1427,7 @@ window.MobileRouter = (function() {
 document.addEventListener('DOMContentLoaded', () => {
   syncBerandaAttendanceUI();
   renderAttendancePageUI();
-  if (typeof window.fetchServerAttendanceState === 'function') {
+  if ((document.getElementById('absen-action-container') || document.getElementById('beranda-checkin-status')) && typeof window.fetchServerAttendanceState === 'function') {
     window.fetchServerAttendanceState();
   }
 

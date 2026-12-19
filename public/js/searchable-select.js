@@ -210,12 +210,16 @@
         // Insert wrapper next to original select
         select.parentNode.insertBefore(wrapper, select.nextSibling);
 
-        // Populate options
+        // Populate options (uses DocumentFragment + lazy images + smart 120-item slice for 60fps)
         function renderOptions(filterText) {
             optionsList.innerHTML = '';
+            var frag = document.createDocumentFragment();
             var filter = (filterText || '').toLowerCase().trim();
             var activeUnit = (select.getAttribute('data-active-unit') || '').toUpperCase().trim();
             var visibleCount = 0;
+            var renderedCount = 0;
+            var hiddenByCap = 0;
+            var MAX_RENDER = filter ? 200 : 120;
             var matchedRegularCount = 0;
             var lastGroupLabel = null;
 
@@ -252,6 +256,13 @@
                     matchedRegularCount++;
                 }
 
+                // Cap DOM nodes when list is huge (always render selected/alwaysShow items)
+                if (!isSelected && !alwaysShow && renderedCount >= MAX_RENDER) {
+                    hiddenByCap++;
+                    return;
+                }
+                renderedCount++;
+
                 // Render optgroup header when transitioning groups
                 var parentEl = opt.parentElement;
                 if (parentEl && parentEl.tagName === 'OPTGROUP') {
@@ -260,7 +271,7 @@
                         var groupHeader = document.createElement('div');
                         groupHeader.className = 'searchable-optgroup-label px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 select-none';
                         groupHeader.textContent = groupLabel;
-                        optionsList.appendChild(groupHeader);
+                        frag.appendChild(groupHeader);
                         lastGroupLabel = groupLabel;
                     }
                 } else {
@@ -284,11 +295,13 @@
                     itemLeft.appendChild(chkBox);
                 }
 
-                // Avatar / Thumbnail
+                // Avatar / Thumbnail (lazy loaded + async decoded)
                 if (image) {
                     var img = document.createElement('img');
                     img.src = image;
                     img.alt = text;
+                    img.loading = 'lazy';
+                    img.decoding = 'async';
                     img.className = 'w-6 h-6 rounded-full object-cover border border-slate-200 shrink-0';
                     itemLeft.appendChild(img);
                 } else if (val && !badge && !unit && !isMultiple) {
@@ -361,15 +374,24 @@
                     }
                 });
 
-                optionsList.appendChild(item);
+                frag.appendChild(item);
             });
+
+            if (hiddenByCap > 0) {
+                var capNotice = document.createElement('div');
+                capNotice.className = 'px-3 py-2 text-[10.5px] text-slate-400 text-center border-t border-slate-100 mt-1';
+                capNotice.textContent = '+ ' + hiddenByCap + ' data lainnya — ketik di kotak pencarian di atas untuk menemukan cepat';
+                frag.appendChild(capNotice);
+            }
 
             if (filter && matchedRegularCount === 0 && visibleCount > 0) {
                 var noMatchNotice = document.createElement('div');
                 noMatchNotice.className = 'px-3 py-2 text-[11px] text-slate-400 text-center border-b border-slate-100 mb-1';
                 noMatchNotice.textContent = 'Tidak ditemukan di daftar — pilih opsi di bawah';
-                optionsList.insertBefore(noMatchNotice, optionsList.firstChild);
+                frag.insertBefore(noMatchNotice, frag.firstChild);
             }
+
+            optionsList.appendChild(frag);
 
             if (visibleCount === 0) {
                 emptyState.classList.remove('hidden');
@@ -564,6 +586,7 @@
             e.stopPropagation();
         });
 
+        var searchDebounceTimer = null;
         searchInput.addEventListener('input', function() {
             var val = searchInput.value;
             if (val.length > 0) {
@@ -571,7 +594,10 @@
             } else {
                 clearSearchBtn.classList.add('hidden');
             }
-            renderOptions(val);
+            clearTimeout(searchDebounceTimer);
+            searchDebounceTimer = setTimeout(function() {
+                renderOptions(val);
+            }, 75);
         });
 
         clearSearchBtn.addEventListener('click', function(e) {
@@ -619,9 +645,8 @@
             updateTrigger();
         });
 
-        // Initial render
+        // Initial render: hanya render trigger; daftar opsi di-lazy-render saat dropdown dibuka (hemat ratusan DOM node saat load)
         updateTrigger();
-        renderOptions('');
     }
 
     // Expose global initializer & methods
