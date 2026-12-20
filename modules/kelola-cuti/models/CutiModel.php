@@ -1561,6 +1561,23 @@ class CutiModel
             throw new Exception("Jumlah hari melebihi batas maksimal {$jenis['nama_jenis']} ({$jenis['kuota_hari']} hari).");
         }
 
+        // Cegah pengajuan ganda (double submit) untuk pegawai, jenis, & tanggal yang sama saat masih Pending
+        $dupRow = self::db()->find("
+            SELECT id, nomor_pengajuan
+            FROM `cuti_pengajuan`
+            WHERE `pegawai_id` = ?
+              AND `jenis_cuti_id` = ?
+              AND `tanggal_mulai` = ?
+              AND `tanggal_selesai` = ?
+              AND `status` = 'Pending'
+            ORDER BY `id` DESC
+            LIMIT 1
+        ", [$pegawaiId, $jenisCutiId, $tglMulai, $tglSelesai]);
+        if ($dupRow) {
+            $dupNo = (string)($dupRow['nomor_pengajuan'] ?? ('CT-' . $dupRow['id']));
+            throw new Exception("Pengajuan cuti untuk tanggal tersebut sudah tercatat dan masih menunggu persetujuan (No: {$dupNo}).");
+        }
+
         $nomor = self::generateNomorPengajuan();
 
         try {
@@ -1647,7 +1664,8 @@ class CutiModel
 
         // Bangkitkan tahapan approval berdasarkan alur hierarki custom aktif + kirim notifikasi ke approver tahap 1
         $langsungApprove = !empty($data['langsung_approve']);
-        self::generatePengajuanSteps($newId, $pegawaiId, 'Pending', [], !$langsungApprove);
+        $deferNotif = !empty($data['defer_notifications']);
+        self::generatePengajuanSteps($newId, $pegawaiId, 'Pending', [], !$langsungApprove && !$deferNotif);
 
         // Jika admin memilih "Langsung Setujui (Auto-Approve)"
         if ($langsungApprove) {
@@ -1655,6 +1673,33 @@ class CutiModel
         }
 
         return $newId;
+    }
+
+    /**
+     * Kirim notifikasi tahap awal (For Info / Pending pertama) secara terpisah —
+     * digunakan setelah fastcgi_finish_request() agar tombol simpan tidak lama loading.
+     */
+    public static function notifyInitialStepsAfterSave(int $pengajuanId): void
+    {
+        try {
+            $steps = self::getPengajuanSteps($pengajuanId);
+            if (empty($steps)) {
+                return;
+            }
+            $firstPendingSent = false;
+            foreach ($steps as $st) {
+                $tipe = (string)($st['tipe_step'] ?? '');
+                $status = (string)($st['status'] ?? '');
+                if ($tipe === 'Mengetahui' && $status === 'Disetujui') {
+                    self::notifyApproversForStep($pengajuanId, $st);
+                } elseif (!$firstPendingSent && $status === 'Pending') {
+                    self::notifyApproversForStep($pengajuanId, $st);
+                    $firstPendingSent = true;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('CutiModel notifyInitialStepsAfterSave error: ' . $e->getMessage());
+        }
     }
 
     /**

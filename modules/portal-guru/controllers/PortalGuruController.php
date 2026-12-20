@@ -4817,14 +4817,35 @@ class PortalGuruController
      */
     public static function submitCuti(): void
     {
+        ob_start();
         $teacher = self::getLoggedInTeacher();
         self::releaseSessionLock();
         header('Content-Type: application/json; charset=utf-8');
 
+        $sendJson = static function (array $payload, bool $finishOnly = false): void {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=utf-8');
+                header('Content-Length: ' . strlen((string)$json));
+            }
+            echo $json;
+            if ($finishOnly) {
+                if (function_exists('fastcgi_finish_request')) {
+                    @fastcgi_finish_request();
+                } else {
+                    @flush();
+                }
+                return;
+            }
+            exit;
+        };
+
         $pegawaiId = (int) ($teacher['pegawai_id'] ?: $teacher['id']);
         if ($pegawaiId <= 0) {
-            echo json_encode(['success' => false, 'message' => 'Identitas pegawai tidak ditemukan.']);
-            exit;
+            $sendJson(['success' => false, 'message' => 'Identitas pegawai tidak ditemukan.']);
         }
 
         require_once BASE_PATH . '/modules/kelola-cuti/models/CutiModel.php';
@@ -4848,8 +4869,7 @@ class PortalGuruController
         $kontakDarurat = trim($_POST['kontak_darurat'] ?? '');
 
         if ($jenisCutiId <= 0 || empty($tanggalMulai) || empty($alasan)) {
-            echo json_encode(['success' => false, 'message' => 'Jenis cuti, tanggal cuti, dan alasan permohonan wajib diisi lengkap.']);
-            exit;
+            $sendJson(['success' => false, 'message' => 'Jenis cuti, tanggal cuti, dan alasan permohonan wajib diisi lengkap.']);
         }
 
         // Pengelolaan Foto Bukti (Maksimal 2 Foto, Auto Convert <= 500KB)
@@ -4953,7 +4973,8 @@ class PortalGuruController
                 'alamat_selama_cuti' => $alamatSelamaCuti,
                 'kontak_darurat' => $kontakDarurat,
                 'file_lampiran' => $lampiran1,
-                'file_lampiran_2' => $lampiran2
+                'file_lampiran_2' => $lampiran2,
+                'defer_notifications' => true,
             ];
 
             $userId = (int) ($teacher['user_id'] ?? 0);
@@ -5023,16 +5044,19 @@ class PortalGuruController
                 'catatan' => null,
             ];
 
-            echo json_encode([
+            $sendJson([
                 'success' => true,
                 'message' => 'Permohonan cuti berhasil diajukan!',
                 'nomor_pengajuan' => $nomorPengajuan,
                 'record' => $formattedRecord
-            ]);
+            ], true);
+
+            // Kirim push notifikasi approver di background agar user mobile langsung menerima respons instan
+            @ignore_user_abort(true);
+            CutiModel::notifyInitialStepsAfterSave($newId);
             exit;
         } catch (Throwable $e) {
-            echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-            exit;
+            $sendJson(['success' => false, 'message' => $e->getMessage()]);
         }
     }
 

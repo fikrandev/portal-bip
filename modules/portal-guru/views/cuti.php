@@ -1315,6 +1315,11 @@
             }
         }
 
+        if (window._cutiSubmitting) {
+            return;
+        }
+        window._cutiSubmitting = true;
+
         if (btnSubmit) {
             btnSubmit.disabled = true;
             btnSubmit.classList.add('opacity-75', 'cursor-not-allowed');
@@ -1323,16 +1328,32 @@
             btnText.innerHTML = '<span class="inline-block animate-spin mr-1.5">⏳</span>Menyimpan...';
         }
 
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const reqTimer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+
         try {
             const res = await fetch('<?= url("mobile/cuti/submit") ?>', {
                 method: 'POST',
                 body: formData,
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest'
-                }
+                },
+                signal: ctrl ? ctrl.signal : undefined
             });
 
-            const json = await res.json();
+            const rawText = await res.text();
+            let json = null;
+            try {
+                json = JSON.parse(rawText);
+            } catch (parseErr) {
+                const startIdx = rawText.indexOf('{');
+                const endIdx = rawText.lastIndexOf('}');
+                if (startIdx !== -1 && endIdx > startIdx) {
+                    json = JSON.parse(rawText.slice(startIdx, endIdx + 1));
+                } else {
+                    throw parseErr;
+                }
+            }
 
             if (json && json.success) {
                 closeModalPermohonanCuti();
@@ -1378,8 +1399,13 @@
             }
         } catch (err) {
             console.error('Submit cuti error:', err);
-            showCutiToast('Terjadi kesalahan jaringan saat mengirim permohonan cuti.', 'error');
+            const errMsg = (err && err.name === 'AbortError')
+                ? 'Koneksi lambat (timeout). Cek daftar riwayat cuti sebelum mengirim ulang.'
+                : 'Terjadi kesalahan saat mengirim permohonan cuti. Cek riwayat cuti Anda.';
+            showCutiToast(errMsg, 'error');
         } finally {
+            if (reqTimer) clearTimeout(reqTimer);
+            window._cutiSubmitting = false;
             if (btnSubmit) {
                 btnSubmit.disabled = false;
                 btnSubmit.classList.remove('opacity-75', 'cursor-not-allowed');

@@ -1709,11 +1709,13 @@ class PusatNotifikasiModel
             $rawLink = '/' . ltrim($rawLink, '/');
         }
         $linkLabel = trim((string)($data['link_label'] ?? 'Buka Dokumen')) ?: 'Buka Dokumen';
-        $prioritas = in_array($data['prioritas'] ?? 'info', ['info', 'success', 'warning', 'urgent'], true)
-            ? $data['prioritas']
+        $rawPrioritas = (string)($data['prioritas'] ?? 'info');
+        $prioritas = in_array($rawPrioritas, ['info', 'success', 'warning', 'urgent'], true)
+            ? $rawPrioritas
             : 'info';
-        $targetPlatform = in_array($data['target_platform'] ?? 'both', ['both', 'web', 'mobile'], true)
-            ? $data['target_platform']
+        $rawPlatform = (string)($data['target_platform'] ?? 'both');
+        $targetPlatform = in_array($rawPlatform, ['both', 'web', 'mobile'], true)
+            ? $rawPlatform
             : 'both';
         $topic = trim((string)($data['topic'] ?? 'personal_notif'));
 
