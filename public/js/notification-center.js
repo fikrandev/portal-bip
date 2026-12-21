@@ -260,11 +260,59 @@
         return outputArray;
     }
 
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? (meta.getAttribute('content') || '') : '';
+    }
+
+    function isVapidKeyMatching(sub, expectedBase64Key) {
+        try {
+            if (!sub || !expectedBase64Key) return true;
+            const appKey = sub.options && sub.options.applicationServerKey;
+            if (!appKey) return true;
+            const currentBytes = new Uint8Array(appKey);
+            const expectedBytes = urlBase64ToUint8Array(expectedBase64Key);
+            if (currentBytes.length !== expectedBytes.length) return false;
+            for (let i = 0; i < currentBytes.length; i++) {
+                if (currentBytes[i] !== expectedBytes[i]) return false;
+            }
+            return true;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    async function ensureSwRegistration() {
+        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js') : apiUrl('sw-web.js');
+        const swScope = PLATFORM === 'mobile'
+            ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
+            : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
+
+        let reg = await navigator.serviceWorker.getRegistration(swScope);
+        if (!reg) {
+            reg = await navigator.serviceWorker.register(swFile, { scope: swScope, updateViaCache: 'none' });
+        } else {
+            reg.update().catch(function () {});
+        }
+        if (reg.waiting) {
+            reg.waiting.postMessage({ action: 'SKIP_WAITING' });
+        }
+        return await waitForSwActive(reg);
+    }
+
     async function postJson(path, body) {
+        const headers = {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        };
+        const csrf = getCsrfToken();
+        if (csrf) {
+            headers['X-CSRF-TOKEN'] = csrf;
+        }
         const res = await fetch(apiUrl(path), {
             method: 'POST',
             credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
+            headers: headers,
             body: JSON.stringify(body || {}),
         });
         return res.json();
@@ -330,23 +378,12 @@
                 return false;
             }
 
-            const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js') : apiUrl('sw-web.js');
-            const swScope = PLATFORM === 'mobile'
-                ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
-                : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
-
-            let reg = await navigator.serviceWorker.getRegistration(swScope);
-            if (!reg) {
-                reg = await navigator.serviceWorker.register(swFile, { scope: swScope, updateViaCache: 'none' });
-            } else {
-                reg.update().catch(function () {});
-            }
-            if (reg.waiting) {
-                reg.waiting.postMessage({ action: 'SKIP_WAITING' });
-            }
-
-            const readyReg = await waitForSwActive(reg);
+            const readyReg = await ensureSwRegistration();
             let sub = await readyReg.pushManager.getSubscription();
+            if (sub && !isVapidKeyMatching(sub, state.vapidPublicKey)) {
+                try { await sub.unsubscribe(); } catch (e) {}
+                sub = null;
+            }
             if (!sub) {
                 sub = await readyReg.pushManager.subscribe({
                     userVisibleOnly: true,
@@ -360,9 +397,9 @@
                 state.pushSubscribed = true;
                 try {
                     if (state.userId && subJson && subJson.endpoint) {
-                        localStorage.setItem(
-                            `bip_push_synced_ep_${PLATFORM}_${state.userId}`,
-                            JSON.stringify({ ep: subJson.endpoint, ts: Date.now() })
+                        sessionStorage.setItem(
+                            `bip_push_synced_sess_${PLATFORM}_${state.userId}`,
+                            subJson.endpoint
                         );
                     }
                 } catch (e) {}
@@ -929,10 +966,13 @@
 
     function maybeShowPushOptInBanner() {
         if (!state.userId || state.pushSubscribed) return;
-        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
-        if (Notification.permission !== 'default') return;
         if (document.getElementById('bip-push-optin-banner')) return;
 
+        const isIosMobile = PLATFORM === 'mobile' && /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        const isStandalone = Boolean(
+            ('standalone' in window.navigator && window.navigator.standalone) ||
+            (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+        );
         const dismissKey = `bip_push_optin_dismiss_${state.userId}`;
         try {
             const lastDismiss = Number(localStorage.getItem(dismissKey) || 0);
@@ -940,6 +980,33 @@
                 return;
             }
         } catch (e) {}
+
+        if (isIosMobile && !isStandalone) {
+            const iosBanner = document.createElement('div');
+            iosBanner.id = 'bip-push-optin-banner';
+            iosBanner.className = 'fixed bottom-20 left-3 right-3 z-[9990] max-w-md mx-auto bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700 p-3.5 flex items-center justify-between gap-3';
+            iosBanner.innerHTML = `
+                <div class="min-w-0 flex-1">
+                    <div class="text-xs font-extrabold text-white">Pasang ke Layar Utama iPhone</div>
+                    <p class="text-[11px] text-slate-300 mt-0.5 leading-snug">Pasang ke Layar Utama iPhone: ketuk Share &rarr; Tambah ke Layar Utama agar notifikasi bisa berbunyi saat aplikasi ditutup.</p>
+                </div>
+                <button type="button" id="bip-optin-dismiss" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-slate-300 cursor-pointer shrink-0">
+                    Mengerti
+                </button>
+            `;
+            document.body.appendChild(iosBanner);
+            const dismissIosBtn = iosBanner.querySelector('#bip-optin-dismiss');
+            if (dismissIosBtn) {
+                dismissIosBtn.addEventListener('click', function () {
+                    try { localStorage.setItem(dismissKey, String(Date.now())); } catch (e) {}
+                    iosBanner.remove();
+                });
+            }
+            return;
+        }
+
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+        if (Notification.permission !== 'default') return;
 
         const banner = document.createElement('div');
         banner.id = 'bip-push-optin-banner';
@@ -1094,20 +1161,20 @@
     async function syncLocalDevicePushStatus() {
         try {
             if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                maybeShowPushOptInBanner();
                 return;
             }
-            const swScope = PLATFORM === 'mobile'
-                ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
-                : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
 
-            const reg = await navigator.serviceWorker.getRegistration(swScope);
-            if (reg) {
-                reg.update().catch(function () {});
+            const reg = await ensureSwRegistration();
+            let localSub = (reg && reg.pushManager) ? await reg.pushManager.getSubscription() : null;
+
+            if (localSub && state.vapidPublicKey && !isVapidKeyMatching(localSub, state.vapidPublicKey)) {
+                try { await localSub.unsubscribe(); } catch (e) {}
+                localSub = null;
             }
-            const localSub = (reg && reg.pushManager) ? await reg.pushManager.getSubscription() : null;
 
             if (!localSub) {
-                // Perangkat ini belum terdaftar Web Push (meski akun pernah daftar di laptop/HP lain)
+                // Perangkat ini belum terdaftar Web Push (atau VAPID key berubah)
                 state.pushSubscribed = false;
                 renderTopbarDropdown();
                 if (Notification.permission === 'granted' && state.vapidPublicKey) {
@@ -1118,14 +1185,13 @@
                 return;
             }
 
-            // Perangkat ini sudah punya local subscription -> pastikan endpoint-nya tersinkron di DB server (tiap 12 jam)
+            // Perangkat ini sudah punya local subscription -> pastikan tersinkron tiap sesi browser/PWA ke user login saat ini
             const subJson = localSub.toJSON();
-            const syncKey = `bip_push_synced_ep_${PLATFORM}_${state.userId}`;
+            const syncKey = `bip_push_synced_sess_${PLATFORM}_${state.userId}`;
             let needSync = !state.pushSubscribed;
             try {
-                const raw = localStorage.getItem(syncKey);
-                const parsed = raw ? JSON.parse(raw) : null;
-                if (!parsed || parsed.ep !== subJson.endpoint || (Date.now() - Number(parsed.ts || 0)) > 43200000) {
+                const syncedEp = sessionStorage.getItem(syncKey);
+                if (!syncedEp || syncedEp !== subJson.endpoint) {
                     needSync = true;
                 }
             } catch (e) {
@@ -1137,19 +1203,23 @@
                 if (res && res.success) {
                     state.pushSubscribed = true;
                     try {
-                        localStorage.setItem(syncKey, JSON.stringify({ ep: subJson.endpoint, ts: Date.now() }));
+                        sessionStorage.setItem(syncKey, subJson.endpoint);
                     } catch (e) {}
                 }
             } else {
                 state.pushSubscribed = true;
             }
             renderTopbarDropdown();
-        } catch (e) {}
+        } catch (e) {
+            maybeShowPushOptInBanner();
+        }
     }
 
     window.BipNotifCenter = {
         fetchFeed: fetchFeed,
         enableBrowserPush: enableBrowserPush,
+        ensureSwRegistration: ensureSwRegistration,
+        isVapidKeyMatching: isVapidKeyMatching,
         markAllRead: markAllRead,
         playNotifSound: playNotifSound,
         markClick: function (id) {

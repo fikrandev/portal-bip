@@ -761,20 +761,59 @@ class WebPushService
         ];
     }
 
+    private static function detectPushProvider(string $endpoint): string
+    {
+        $host = strtolower((string)(parse_url($endpoint, PHP_URL_HOST) ?: ''));
+        if ($host === '') {
+            return 'Web Push';
+        }
+        if (str_contains($host, 'web.push.apple.com')) {
+            return 'iPhone/Safari (APNs)';
+        }
+        if (str_contains($host, 'fcm.googleapis.com') || str_contains($host, 'android.googleapis.com')) {
+            return 'Android/Chrome (FCM)';
+        }
+        if (str_contains($host, 'updates.push.services.mozilla.com')) {
+            return 'Firefox (Mozilla)';
+        }
+        if (str_contains($host, 'notify.windows.com')) {
+            return 'Edge/Windows (WNS)';
+        }
+        return $host;
+    }
+
     private static function dispatchToSubscriptions(array $subs, array $payload, array $meta): array
     {
         if (empty($subs)) {
-            return ['success' => false, 'sent' => 0, 'failed' => 0, 'no_subscription' => true, 'message' => 'Belum ada perangkat aktif yang menyalakan Push Notification.'];
+            return [
+                'success'         => false,
+                'sent'            => 0,
+                'failed'          => 0,
+                'total_devices'   => 0,
+                'devices'         => [],
+                'no_subscription' => true,
+                'message'         => 'Belum ada perangkat aktif yang menyalakan Push Notification.',
+            ];
         }
 
         $sent = 0;
         $failed = 0;
         $lastCode = 0;
         $lastErr = '';
+        $devices = [];
 
         foreach ($subs as $sub) {
             $res = self::sendRawPush($sub, $payload);
-            $lastCode = (int)($res['http_code'] ?? 0);
+            $code = (int)($res['http_code'] ?? 0);
+            $lastCode = $code;
+            $provider = self::detectPushProvider((string)($sub['endpoint'] ?? ''));
+            $devices[] = [
+                'provider'  => $provider,
+                'http_code' => $code,
+                'success'   => !empty($res['success']),
+                'expired'   => !empty($res['expired']),
+                'message'   => (string)($res['message'] ?? ''),
+            ];
             if (!empty($res['success'])) {
                 $sent++;
             } else {
@@ -804,10 +843,12 @@ class WebPushService
         }
 
         return [
-            'success' => $ok,
-            'sent'    => $sent,
-            'failed'  => $failed,
-            'message' => $ok
+            'success'       => $ok,
+            'sent'          => $sent,
+            'failed'        => $failed,
+            'total_devices' => count($subs),
+            'devices'       => $devices,
+            'message'       => $ok
                 ? "Push Notification terkirim ke {$sent} perangkat."
                 : ('Gagal mengirim Push Notification: ' . ($lastErr ?: 'unknown error')),
         ];

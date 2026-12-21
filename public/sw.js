@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v19';
+const CACHE_NAME = 'portal-bip-pwa-v20';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -64,13 +64,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const isStatic = request.destination === 'image' ||
-    request.destination === 'style' ||
-    request.destination === 'script' ||
+  const isCodeAsset = request.destination === 'script' ||
+    request.destination === 'style';
+
+  const isMediaAsset = request.destination === 'image' ||
     request.destination === 'font';
 
-  if (isStatic) {
-    // Cache First with Network Fallback & update
+  if (isCodeAsset) {
+    // Network-First for JS & CSS so updates take effect immediately without stale scripts
+    event.respondWith(
+      fetch(request).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+        }
+        return networkResponse;
+      }).catch(() => caches.match(request))
+    );
+  } else if (isMediaAsset) {
+    // Cache First with Network Fallback & update for images/fonts
     event.respondWith(
       caches.match(request).then((cachedResponse) => {
         if (cachedResponse) {
@@ -189,6 +201,7 @@ self.addEventListener('push', (event) => {
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
     tag: uniqueTag,
+    timestamp: Date.now(),
     data: {
       url: payload.url || '/mobile/jurnal',
       notif_id: notifId,
@@ -200,6 +213,7 @@ self.addEventListener('push', (event) => {
   if (isSilent) {
     options.silent = true;
   } else {
+    options.renotify = true;
     options.vibrate = [200, 100, 200];
   }
 
@@ -222,7 +236,13 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title || 'Portal BIP', options),
+      self.registration.showNotification(payload.title || 'Portal BIP', options).catch(() =>
+        self.registration.showNotification(payload.title || 'Portal BIP', {
+          body: payload.body || 'Anda memiliki pemberitahuan baru.',
+          tag: uniqueTag,
+          data: options.data
+        })
+      ),
       notifId > 0 ? recordPushDeliveryInDb(seenKey) : Promise.resolve(),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
         clients.forEach((client) => {
@@ -273,9 +293,24 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(Promise.all([clickTrackPromise, navPromise]));
 });
 
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.action === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+// Auto-renew subscription jika browser memutar/memperbarui token Web Push di background
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const subOpts = (event.oldSubscription && event.oldSubscription.options)
+          ? event.oldSubscription.options
+          : { userVisibleOnly: true };
+        const newSub = await self.registration.pushManager.subscribe(subOpts);
+        if (!newSub) return;
+        await fetch(new URL('/api/notifikasi/push/subscribe', self.location.origin).href, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify(newSub.toJSON())
+        });
+      } catch (err) {}
+    })()
+  );
 });
 

@@ -5258,10 +5258,21 @@ class PortalGuruController
      */
     public static function apiPushTest(): void
     {
+        self::releaseSessionLock();
         header('Content-Type: application/json; charset=utf-8');
         try {
             require_once BASE_PATH . '/core/WebPushService.php';
             require_once MODULES_PATH . '/pusat-notifikasi/models/PusatNotifikasiModel.php';
+
+            $input = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = $_POST;
+            }
+            $delay = max(0, min(10, (int)($input['delay'] ?? 0)));
+            if ($delay > 0) {
+                @set_time_limit(30);
+                sleep($delay);
+            }
 
             $teacher = self::getLoggedInTeacher();
             $userId = (int)($teacher['user_id'] ?? Auth::id() ?? 0);
@@ -5270,15 +5281,20 @@ class PortalGuruController
             $logoUrl = PusatNotifikasiModel::getSystemLogoUrl();
             $badgeUrl = PusatNotifikasiModel::getSystemBadgeUrl();
 
+            $bodyText = $delay > 0
+                ? "Tes Background ({$delay} dtk) berhasil diterima perangkat Anda! Notifikasi tetap masuk meski layar terkunci atau aplikasi ditutup."
+                : "Halo {$nama}! Push Notification real-time aktif dengan suara bawaan perangkat Anda. Pengingat jurnal akan muncul otomatis sesuai jadwal.";
+
             $res = WebPushService::sendToUser($userId, $pegawaiId, [
-                'title' => '🔔 Tes Push Notification Portal BIP',
-                'body'  => "Halo {$nama}! Push Notification real-time aktif dengan suara bawaan perangkat Anda. Pengingat jurnal akan muncul otomatis sesuai jadwal.",
-                'url'   => url('mobile/jurnal'),
-                'tag'   => 'portal-bip-test-' . time(),
-                'icon'  => $logoUrl,
-                'badge' => $badgeUrl,
+                'title'       => '🔔 Tes Push Notification Portal BIP',
+                'body'        => $bodyText,
+                'url'         => url('mobile/jurnal'),
+                'tag'         => 'portal-bip-test-' . time(),
+                'pakai_suara' => true,
+                'icon'        => $logoUrl,
+                'badge'       => $badgeUrl,
             ], [
-                'topic'      => 'test_push',
+                'topic'      => $delay > 0 ? 'test_push_bg' : 'test_push',
                 'tanggal'    => date('Y-m-d'),
                 'slot_waktu' => date('H:i'),
             ]);

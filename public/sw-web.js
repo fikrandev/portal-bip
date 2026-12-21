@@ -80,6 +80,7 @@ self.addEventListener('push', (event) => {
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
     tag: uniqueTag,
+    timestamp: Date.now(),
     data: {
       url: payload.url || '/dashboard',
       notif_id: notifId,
@@ -91,6 +92,7 @@ self.addEventListener('push', (event) => {
   if (isSilent) {
     options.silent = true;
   } else {
+    options.renotify = true;
     options.vibrate = [200, 100, 200];
   }
 
@@ -113,7 +115,13 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title || 'Portal BIP', options),
+      self.registration.showNotification(payload.title || 'Portal BIP', options).catch(() =>
+        self.registration.showNotification(payload.title || 'Portal BIP', {
+          body: payload.body || 'Anda memiliki pemberitahuan baru.',
+          tag: uniqueTag,
+          data: options.data
+        })
+      ),
       notifId > 0 ? recordPushDeliveryInDb(seenKey) : Promise.resolve(),
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
         clients.forEach((client) => {
@@ -167,4 +175,25 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.action === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// Auto-renew subscription jika browser memutar/memperbarui token Web Push di background
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const subOpts = (event.oldSubscription && event.oldSubscription.options)
+          ? event.oldSubscription.options
+          : { userVisibleOnly: true };
+        const newSub = await self.registration.pushManager.subscribe(subOpts);
+        if (!newSub) return;
+        await fetch(new URL('/api/notifikasi/push/subscribe', self.location.origin).href, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify(newSub.toJSON())
+        });
+      } catch (err) {}
+    })()
+  );
 });
