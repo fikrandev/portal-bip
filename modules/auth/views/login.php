@@ -63,6 +63,22 @@
     </button>
 </form>
 
+<?php
+$apkPathWeb = BASE_PATH . '/public/downloads/portal-bip.apk';
+if (is_file($apkPathWeb)):
+    $apkSizeMbWeb = number_format(filesize($apkPathWeb) / (1024 * 1024), 1);
+?>
+<div class="mt-4 pt-4 border-t border-slate-200 text-center">
+    <a href="<?= url('download/portal-bip.apk') ?>"
+       class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors">
+        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
+        </svg>
+        <span>Unduh Aplikasi Android (.APK) &bull; <?= $apkSizeMbWeb ?> MB</span>
+    </a>
+</div>
+<?php endif; ?>
+
 <script>
 function togglePassword() {
     var input = document.getElementById('password');

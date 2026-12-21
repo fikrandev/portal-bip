@@ -133,6 +133,17 @@
 
         <!-- PWA Action Buttons -->
         <div class="space-y-2 pt-1">
+            <?php
+                $apkPathProfil = BASE_PATH . '/public/downloads/portal-bip.apk';
+                if (is_file($apkPathProfil)):
+                    $apkSizeMbProfil = number_format(filesize($apkPathProfil) / (1024 * 1024), 1);
+            ?>
+            <a id="btn-profil-download-apk" href="<?= url('download/portal-bip.apk') ?>" class="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
+                <i data-lucide="smartphone" class="w-4 h-4"></i>
+                Unduh APK Android (Portal BIP &bull; <?= $apkSizeMbProfil ?> MB)
+            </a>
+            <?php endif; ?>
+
             <button type="button" onclick="window.triggerPWAInstall()" class="w-full py-3 bg-white hover:bg-primary-50 text-primary-700 font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
                 <i data-lucide="download" class="w-4 h-4"></i>
                 Pasang Aplikasi Portal BIP ke Smartphone
@@ -373,6 +384,12 @@
         }
 
         initPushNotificationToggle();
+        try {
+            if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+                const apkBtn = document.getElementById('btn-profil-download-apk');
+                if (apkBtn) apkBtn.classList.add('hidden');
+            }
+        } catch (e) {}
     });
 
     window._pushVapidPublicKey = null;

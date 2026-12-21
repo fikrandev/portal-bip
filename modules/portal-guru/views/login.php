@@ -251,6 +251,19 @@
                 Gunakan akun guru yang didaftarkan di Pengaturan Akun Portal.
             </p>
 
+            <?php
+                $apkPathMobLogin = BASE_PATH . '/public/downloads/portal-bip.apk';
+                if (is_file($apkPathMobLogin)):
+                    $apkSizeMbMobLogin = number_format(filesize($apkPathMobLogin) / (1024 * 1024), 1);
+            ?>
+            <div id="login-apk-download-wrapper" class="mt-4 pt-4 border-t border-slate-100 text-center">
+                <a href="<?= url('download/portal-bip.apk') ?>" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-2 shadow-sm transition-all press-bounce">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    <span>🤖 Unduh Aplikasi Android (.APK) &bull; <?= $apkSizeMbMobLogin ?> MB</span>
+                </a>
+            </div>
+            <?php endif; ?>
+
             <!-- Install PWA on Home Screen -->
             <div id="login-pwa-install-wrapper" class="mt-4 pt-4 border-t border-slate-100 text-center hidden">
                 <button type="button" id="btn-login-install" class="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all press-bounce">
@@ -406,6 +419,14 @@
                 }
             });
         }
+
+        // Sembunyikan tombol unduh APK jika sudah dibuka dari dalam aplikasi native (Capacitor)
+        try {
+            if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+                const apkWrap = document.getElementById('login-apk-download-wrapper');
+                if (apkWrap) apkWrap.classList.add('hidden');
+            }
+        } catch (e) {}
 
         // Register Portal Guru SW strictly within mobile scope
         if ('serviceWorker' in navigator) {
