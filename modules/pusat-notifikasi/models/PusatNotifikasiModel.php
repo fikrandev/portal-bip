@@ -7,6 +7,7 @@
 class PusatNotifikasiModel
 {
     private static bool $schemaChecked = false;
+    private static array $deferredWebPushQueue = [];
 
     private static function db(): Database
     {
@@ -1756,34 +1757,46 @@ class PusatNotifikasiModel
 
         $pushSent = 0;
         $pushFailed = 0;
-        try {
-            require_once BASE_PATH . '/core/WebPushService.php';
-            $payload = [
-                'title'       => $judul,
-                'body'        => $pesan,
-                'url'         => $targetLink,
-                'tag'         => $notifId > 0 ? ('pusat-notif-' . $notifId) : ($topic . '-' . time()),
+        $payload = [
+            'title'       => $judul,
+            'body'        => $pesan,
+            'url'         => $targetLink,
+            'tag'         => $notifId > 0 ? ('pusat-notif-' . $notifId) : ($topic . '-' . time()),
+            'notif_id'    => $notifId,
+            'sent_at'     => $now,
+            'platform'    => $targetPlatform,
+            'tipe'        => 'push',
+            'pakai_suara' => true,
+            'icon'        => self::getSystemLogoUrl(),
+            'badge'       => self::getSystemBadgeUrl(),
+        ];
+        $pushMeta = [
+            'topic'      => $topic,
+            'tanggal'    => date('Y-m-d'),
+            'slot_waktu' => date('H:i'),
+            'created_by' => $data['created_by'] ?? null,
+        ];
+
+        if (!empty($data['defer_web_push'])) {
+            self::$deferredWebPushQueue[] = [
                 'notif_id'    => $notifId,
-                'sent_at'     => $now,
-                'platform'    => 'both',
-                'tipe'        => 'push',
-                'pakai_suara' => true,
-                'icon'        => self::getSystemLogoUrl(),
-                'badge'       => self::getSystemBadgeUrl(),
+                'user_ids'    => $uIds,
+                'pegawai_ids' => $pIds,
+                'payload'     => $payload,
+                'meta'        => $pushMeta,
             ];
-            $pushRes = WebPushService::sendBroadcastToTargets($uIds, $pIds, $payload, [
-                'topic'      => $topic,
-                'tanggal'    => date('Y-m-d'),
-                'slot_waktu' => date('H:i'),
-                'created_by' => $data['created_by'] ?? null,
-            ]);
-            $pushSent = (int)($pushRes['sent'] ?? 0);
-            $pushFailed = (int)($pushRes['failed'] ?? 0);
-            if ($notifId > 0 && $pushSent > 0) {
-                self::db()->update('pusat_notifikasi', ['push_device_sent' => $pushSent], 'id = ?', [$notifId]);
+        } else {
+            try {
+                require_once BASE_PATH . '/core/WebPushService.php';
+                $pushRes = WebPushService::sendBroadcastToTargets($uIds, $pIds, $payload, $pushMeta);
+                $pushSent = (int)($pushRes['sent'] ?? 0);
+                $pushFailed = (int)($pushRes['failed'] ?? 0);
+                if ($notifId > 0 && $pushSent > 0) {
+                    self::db()->update('pusat_notifikasi', ['push_device_sent' => $pushSent], 'id = ?', [$notifId]);
+                }
+            } catch (\Throwable $e) {
+                error_log('sendPersonalNotification push error: ' . $e->getMessage());
             }
-        } catch (\Throwable $e) {
-            error_log('sendPersonalNotification push error: ' . $e->getMessage());
         }
 
         return [
@@ -1793,6 +1806,106 @@ class PusatNotifikasiModel
             'push_sent'   => $pushSent,
             'push_failed' => $pushFailed,
         ];
+    }
+
+    /**
+     * Kirim antrean WebPush yang ditunda setelah fastcgi_finish_request()
+     * (Notifikasi Lonceng sudah tersimpan sinkron di pusat_notifikasi sebelum respons dikirim)
+     */
+    public static function flushDeferredWebPush(): void
+    {
+        if (empty(self::$deferredWebPushQueue)) {
+            return;
+        }
+        $queue = self::$deferredWebPushQueue;
+        self::$deferredWebPushQueue = [];
+
+        try {
+            require_once BASE_PATH . '/core/WebPushService.php';
+            foreach ($queue as $job) {
+                try {
+                    $pushRes = WebPushService::sendBroadcastToTargets(
+                        $job['user_ids'] ?? [],
+                        $job['pegawai_ids'] ?? [],
+                        $job['payload'] ?? [],
+                        $job['meta'] ?? []
+                    );
+                    $sent = (int)($pushRes['sent'] ?? 0);
+                    $nid  = (int)($job['notif_id'] ?? 0);
+                    if ($nid > 0 && $sent > 0) {
+                        self::db()->update('pusat_notifikasi', ['push_device_sent' => $sent], 'id = ?', [$nid]);
+                    }
+                } catch (\Throwable $eJob) {
+                    error_log('flushDeferredWebPush job error: ' . $eJob->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('flushDeferredWebPush error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * One-time backfill idempoten untuk pengajuan cuti Pending yang sempat gagal masuk lonceng sebelum fix target_platform
+     */
+    private static function syncMissingCutiBellNotificationsOnce(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('cuti_bell_backfill', 'v1')) {
+            return;
+        }
+        try {
+            $since = date('Y-m-d H:i:s', strtotime('-14 days'));
+            $pendingRows = self::db()->findAll("
+                SELECT cp.id, cp.nomor_pengajuan, cp.tanggal_mulai, cp.tanggal_selesai, cp.jumlah_hari, cp.alasan,
+                       p.nama AS nama_pegawai, COALESCE(NULLIF(TRIM(p.unit_tugas), ''), 'Yayasan') AS unit_tugas,
+                       cj.nama_jenis
+                FROM `cuti_pengajuan` cp
+                INNER JOIN `pegawai` p ON p.id = cp.pegawai_id
+                LEFT JOIN `cuti_jenis` cj ON cj.id = cp.jenis_cuti_id
+                WHERE cp.status = 'Pending' AND cp.created_at >= ?
+                ORDER BY cp.id DESC
+                LIMIT 20
+            ", [$since]);
+
+            foreach ($pendingRows as $row) {
+                $no = trim((string)($row['nomor_pengajuan'] ?? ('CT-' . $row['id'])));
+                $nama = trim((string)($row['nama_pegawai'] ?? 'Pegawai'));
+                $exists = self::db()->find(
+                    "SELECT id FROM `pusat_notifikasi` WHERE (link_url LIKE '%kelola-cuti%' AND (pesan LIKE ? OR judul LIKE ?)) AND created_at >= ? LIMIT 1",
+                    ['%' . $no . '%', '%' . $nama . '%', $since]
+                );
+                if ($exists) {
+                    continue;
+                }
+                $jenis = trim((string)($row['nama_jenis'] ?? 'Cuti'));
+                $tglDisp = !empty($row['tanggal_mulai']) ? date('d/m/Y', strtotime((string)$row['tanggal_mulai'])) : '-';
+                if (!empty($row['tanggal_selesai']) && $row['tanggal_selesai'] !== $row['tanggal_mulai']) {
+                    $tglDisp .= ' - ' . date('d/m/Y', strtotime((string)$row['tanggal_selesai']));
+                }
+                $alasan = mb_strimwidth(trim((string)($row['alasan'] ?? '')), 0, 100, '...');
+                self::notifyAdmins([
+                    'judul'           => "Perlu Approval Cuti: {$nama}",
+                    'pesan'           => "[{$no}] {$nama} ({$row['unit_tugas']}) mengajukan {$jenis} ({$row['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasan}.",
+                    'link_url'        => '/kelola-cuti?tab=approve',
+                    'link_label'      => 'Proses Approval Cuti',
+                    'prioritas'       => 'warning',
+                    'target_platform' => 'both',
+                    'topic'           => 'cuti_pegawai_approval',
+                    'created_by_name' => $nama,
+                    'defer_web_push'  => true,
+                ], (string)$row['unit_tugas'], ['cuti.approve']);
+            }
+            self::$deferredWebPushQueue = [];
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('cuti_bell_backfill', 'v1');
+            }
+        } catch (\Throwable $e) {
+            error_log('syncMissingCutiBellNotificationsOnce error: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -1816,6 +1929,7 @@ class PusatNotifikasiModel
         $now = date('Y-m-d H:i:s');
         $isAdminViewer = !empty($profile['is_admin']);
         if ($isAdminViewer) {
+            self::syncMissingCutiBellNotificationsOnce();
             $rows = self::db()->findAll("
                 SELECT n.*,
                        COALESCE(r.is_read, 0) AS is_read,

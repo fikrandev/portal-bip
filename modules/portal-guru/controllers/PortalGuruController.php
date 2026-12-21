@@ -4974,7 +4974,7 @@ class PortalGuruController
                 'kontak_darurat' => $kontakDarurat,
                 'file_lampiran' => $lampiran1,
                 'file_lampiran_2' => $lampiran2,
-                'defer_notifications' => true,
+                'defer_web_push' => true,
             ];
 
             $userId = (int) ($teacher['user_id'] ?? 0);
@@ -5051,9 +5051,11 @@ class PortalGuruController
                 'record' => $formattedRecord
             ], true);
 
-            // Kirim push notifikasi approver di background agar user mobile langsung menerima respons instan
+            // Notifikasi Lonceng sudah tersimpan sinkron di pusat_notifikasi; kirim WebPush cURL di background agar respons instan
             @ignore_user_abort(true);
-            CutiModel::notifyInitialStepsAfterSave($newId);
+            if (class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::flushDeferredWebPush();
+            }
             exit;
         } catch (Throwable $e) {
             $sendJson(['success' => false, 'message' => $e->getMessage()]);
@@ -5102,10 +5104,37 @@ class PortalGuruController
             $nomor = $row['nomor_pengajuan'] ?: ('CT-' . $pengajuanId);
             CutiModel::deletePengajuan($pengajuanId);
 
+            // Kirim info pembatalan cuti ke lonceng Admin agar selalu sinkron
+            try {
+                $notifPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                if (file_exists($notifPath)) {
+                    require_once $notifPath;
+                    $namaPeg = (string)($teacher['name'] ?? 'Pegawai');
+                    PusatNotifikasiModel::notifyAdmins([
+                        'judul'           => "Pengajuan Cuti Dibatalkan: {$namaPeg}",
+                        'pesan'           => "[{$nomor}] {$namaPeg} membatalkan pengajuan cutinya" . ($alasanBatal !== '' ? " (Alasan: {$alasanBatal})." : '.'),
+                        'link_url'        => '/kelola-cuti?tab=riwayat',
+                        'link_label'      => 'Lihat Riwayat Cuti',
+                        'prioritas'       => 'info',
+                        'target_platform' => 'both',
+                        'topic'           => 'cuti_pegawai_cancel',
+                        'created_by'      => (int)($teacher['user_id'] ?? 0) ?: null,
+                        'created_by_name' => $namaPeg,
+                        'defer_web_push'  => true,
+                    ], null, ['cuti.approve']);
+                }
+            } catch (Throwable $eNotif) {}
+
             echo json_encode([
                 'success' => true,
                 'message' => 'Permohonan cuti [' . $nomor . '] berhasil dibatalkan dan datanya telah dihapus.'
             ]);
+            if (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            }
+            if (class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::flushDeferredWebPush();
+            }
             exit;
         } catch (Throwable $e) {
             echo json_encode(['success' => false, 'message' => $e->getMessage()]);

@@ -514,7 +514,7 @@ class CutiModel
     /**
      * Generate step approval untuk sebuah pengajuan cuti berdasarkan alur hierarki custom aktif
      */
-    public static function generatePengajuanSteps(int $pengajuanId, int $pegawaiId, string $initialStatus = 'Pending', array $overrideInfo = [], bool $sendNotification = false): void
+    public static function generatePengajuanSteps(int $pengajuanId, int $pegawaiId, string $initialStatus = 'Pending', array $overrideInfo = [], bool $sendNotification = false, bool $deferWebPush = false): void
     {
         self::init();
 
@@ -720,11 +720,23 @@ class CutiModel
         }
 
         if ($sendNotification && $initialStatus === 'Pending') {
+            $sentAny = false;
             foreach ($infoStepsToNotify as $infoStep) {
-                self::notifyApproversForStep($pengajuanId, $infoStep);
+                self::notifyApproversForStep($pengajuanId, $infoStep, $deferWebPush);
+                $sentAny = true;
             }
             if ($firstActionableStep !== null) {
-                self::notifyApproversForStep($pengajuanId, $firstActionableStep);
+                self::notifyApproversForStep($pengajuanId, $firstActionableStep, $deferWebPush);
+                $sentAny = true;
+            }
+            if (!$sentAny) {
+                // Fallback jika hierarki tidak menghasilkan step pending/info agar tetap masuk lonceng Admin
+                self::notifyApproversForStep($pengajuanId, [
+                    'step_order'    => 1,
+                    'tipe_step'     => 'Approve',
+                    'step_nama'     => 'Verifikasi Admin',
+                    'approver_role' => 'Admin',
+                ], $deferWebPush);
             }
         }
     }
@@ -1662,10 +1674,10 @@ class CutiModel
 
         $newId = (int)self::db()->getConnection()->lastInsertId();
 
-        // Bangkitkan tahapan approval berdasarkan alur hierarki custom aktif + kirim notifikasi ke approver tahap 1
+        // Bangkitkan tahapan approval berdasarkan alur hierarki custom aktif + kirim notifikasi lonceng ke approver & admin
         $langsungApprove = !empty($data['langsung_approve']);
-        $deferNotif = !empty($data['defer_notifications']);
-        self::generatePengajuanSteps($newId, $pegawaiId, 'Pending', [], !$langsungApprove && !$deferNotif);
+        $deferWebPush    = !empty($data['defer_web_push']);
+        self::generatePengajuanSteps($newId, $pegawaiId, 'Pending', [], !$langsungApprove, $deferWebPush);
 
         // Jika admin memilih "Langsung Setujui (Auto-Approve)"
         if ($langsungApprove) {
@@ -2390,7 +2402,7 @@ class CutiModel
     /**
      * Kirim notifikasi real-time ke approver untuk tahap pengajuan cuti aktif
      */
-    public static function notifyApproversForStep(int $pengajuanId, array $step): void
+    public static function notifyApproversForStep(int $pengajuanId, array $step, bool $deferWebPush = false): void
     {
         try {
             $cuti = self::getPengajuanById($pengajuanId);
@@ -2411,6 +2423,7 @@ class CutiModel
             $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
             $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
             $tglDisp   = self::formatTanggalCutiDisplay($cuti);
+            $noCuti    = trim((string)($cuti['nomor_pengajuan'] ?? ('CT-' . $pengajuanId)));
             $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 110, '...');
 
             PusatNotifikasiModel::sendPersonalNotification(
@@ -2421,15 +2434,17 @@ class CutiModel
                         ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
                         : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
                     'pesan'            => $isInfoOnly
-                        ? "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
-                        : "{$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                        ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                        : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
                     'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
                     'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
                     'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                    'target_platform'  => 'both',
                     'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
                     'unit'             => $cutiUnit,
                     'notify_admins'    => true,
                     'admin_perm_slugs' => ['cuti.approve'],
+                    'defer_web_push'   => $deferWebPush,
                     'created_by'       => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
                 ]
@@ -2488,6 +2503,7 @@ class CutiModel
                     'link_url'        => 'mobile/cuti',
                     'link_label'      => 'Lihat Status Cuti',
                     'prioritas'       => $isApproved ? 'success' : 'urgent',
+                    'target_platform' => 'both',
                     'topic'           => 'cuti_pegawai_result',
                     'created_by'      => class_exists('Auth') ? Auth::id() : null,
                     'created_by_name' => $approverName,
