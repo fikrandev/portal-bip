@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v20';
+const CACHE_NAME = 'portal-bip-pwa-v21';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',

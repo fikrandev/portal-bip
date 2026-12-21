@@ -469,20 +469,27 @@
         });
     }
 
+    function getActiveSwVersionLabel(reg) {
+        try {
+            const urlStr = (reg && reg.active && reg.active.scriptURL) ? String(reg.active.scriptURL) : '';
+            const m = urlStr.match(/[?&]v=([a-zA-Z0-9._-]+)/);
+            if (m && m[1]) return 'SW: v' + m[1];
+            return urlStr ? 'SW: lama' : 'SW: -';
+        } catch (e) {
+            return 'SW: -';
+        }
+    }
+
     async function ensureMobileSwRegistration() {
         if (!('serviceWorker' in navigator)) {
             throw new Error('Browser perangkat ini belum mendukung Service Worker.');
         }
         const baseUrl = window.APP_BASE_URL || '';
-        const swPath = baseUrl ? `${baseUrl}/sw.js` : '/sw.js';
+        const swPath = baseUrl ? `${baseUrl}/sw.js?v=21` : '/sw.js?v=21';
         const scopePath = baseUrl ? `${baseUrl}/mobile/` : '/mobile/';
 
-        let reg = await navigator.serviceWorker.getRegistration(scopePath);
-        if (!reg) {
-            reg = await navigator.serviceWorker.register(swPath, { scope: scopePath, updateViaCache: 'none' });
-        } else {
-            reg.update().catch(() => {});
-        }
+        const reg = await navigator.serviceWorker.register(swPath, { scope: scopePath, updateViaCache: 'none' });
+        reg.update().catch(() => {});
         if (reg.waiting) {
             reg.waiting.postMessage({ action: 'SKIP_WAITING' });
         }
@@ -588,16 +595,17 @@
                 }
 
                 const provider = detectEndpointProvider(sub.endpoint);
+                const swTag = getActiveSwVersionLabel(reg);
                 if (syncedServer) {
                     setPushUiState(true, 'Aktif & tersinkron ke server pada perangkat ini.', false);
-                    setPushDiagMeta(`Izin: ${permLabel} • Jalur: ${provider} • Server: Tersinkron`);
+                    setPushDiagMeta(`${swTag} • Izin: ${permLabel} • Jalur: ${provider} • Server: Tersinkron`);
                 } else {
                     setPushUiState(true, 'Aktif di perangkat, namun gagal sinkron ke server. Coba muat ulang.', true);
-                    setPushDiagMeta(`Izin: ${permLabel} • Jalur: ${provider} • Server: Gagal Sinkron`);
+                    setPushDiagMeta(`${swTag} • Izin: ${permLabel} • Jalur: ${provider} • Server: Gagal Sinkron`);
                 }
             } else {
                 setPushUiState(false, 'Nonaktif — nyalakan tombol untuk menerima pengingat real-time.', false);
-                setPushDiagMeta(`Izin: ${permLabel} • Jalur: Belum Terdaftar`);
+                setPushDiagMeta(`${getActiveSwVersionLabel(reg)} • Izin: ${permLabel} • Jalur: Belum Terdaftar`);
             }
         } catch (err) {
             setPushUiState(false, 'Nonaktif — ketuk tombol untuk mengaktifkan notifikasi.', false);
@@ -660,7 +668,7 @@
                 }
 
                 setPushUiState(true, 'Aktif & tersinkron ke server pada perangkat ini.', false);
-                setPushDiagMeta(`Izin: Diizinkan • Jalur: ${detectEndpointProvider(sub.endpoint)} • Server: Tersinkron`);
+                setPushDiagMeta(`${getActiveSwVersionLabel(reg)} • Izin: Diizinkan • Jalur: ${detectEndpointProvider(sub.endpoint)} • Server: Tersinkron`);
                 if (window.AndroidUI && AndroidUI.toast) {
                     AndroidUI.toast('Push Notification real-time aktif!', 'success');
                 }

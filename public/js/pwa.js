@@ -29,7 +29,7 @@ window.isInStandaloneMode = function() {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     const baseUrl = window.APP_BASE_URL || '';
-    const swPath = baseUrl ? `${baseUrl}/sw.js` : '/sw.js';
+    const swPath = baseUrl ? `${baseUrl}/sw.js?v=21` : '/sw.js?v=21';
     const scopePath = baseUrl ? `${baseUrl}/mobile/` : '/mobile/';
 
     // Clean up ONLY legacy unpartitioned root-scoped service worker (protecting both /mobile/ and /mobile-sarpras/)
@@ -54,7 +54,7 @@ if ('serviceWorker' in navigator) {
       })
       .catch((err) => {
         console.warn('[PWA Portal Guru] ServiceWorker registration fallback:', err);
-        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js` : '/public/sw.js', { scope: scopePath, updateViaCache: 'none' })
+        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js?v=21` : '/public/sw.js?v=21', { scope: scopePath, updateViaCache: 'none' })
           .catch((e) => console.log('[PWA Portal Guru] SW fallback error:', e));
       });
   });

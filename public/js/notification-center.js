@@ -283,17 +283,13 @@
     }
 
     async function ensureSwRegistration() {
-        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js') : apiUrl('sw-web.js');
+        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js?v=21') : apiUrl('sw-web.js?v=21');
         const swScope = PLATFORM === 'mobile'
             ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
             : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
 
-        let reg = await navigator.serviceWorker.getRegistration(swScope);
-        if (!reg) {
-            reg = await navigator.serviceWorker.register(swFile, { scope: swScope, updateViaCache: 'none' });
-        } else {
-            reg.update().catch(function () {});
-        }
+        const reg = await navigator.serviceWorker.register(swFile, { scope: swScope, updateViaCache: 'none' });
+        reg.update().catch(function () {});
         if (reg.waiting) {
             reg.waiting.postMessage({ action: 'SKIP_WAITING' });
         }

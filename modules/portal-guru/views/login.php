@@ -410,7 +410,7 @@
         // Register Portal Guru SW strictly within mobile scope
         if ('serviceWorker' in navigator) {
             const guruScope = '<?= url('mobile/') ?>';
-            navigator.serviceWorker.register('<?= url('sw.js') ?>', { scope: guruScope })
+            navigator.serviceWorker.register('<?= url('sw.js?v=21') ?>', { scope: guruScope, updateViaCache: 'none' })
                 .then(function(reg) {
                     console.log('[PWA Portal Guru] SW registered OK on login, scope:', reg.scope);
                 })
