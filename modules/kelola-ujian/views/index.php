@@ -237,7 +237,7 @@ $assignedQuran = $access['assigned_quran'] ?? [];
                             </div>
                             <h3 class="text-base font-extrabold text-slate-900 leading-snug"><?= e($g['nama_grup']) ?></h3>
                             <p class="text-xs text-slate-500">
-                                🏫 <?= e($g['unit']) ?> • <?= e($g['nama_tahun'] ?: 'TA Aktif') ?> (<?= e($g['semester']) ?>)
+                                🏫 <?= e($g['unit']) ?> • <?= e($g['nama_tahun'] ?: ($activeTahun['nama_tahun'] ?? 'TA Aktif')) ?>
                             </p>
                             <?php if (!empty($g['tanggal_mulai'])): ?>
                                 <p class="text-[11px] text-slate-400">📅 <?= date('d M Y', strtotime((string)$g['tanggal_mulai'])) ?><?= !empty($g['tanggal_selesai']) ? ' s.d. ' . date('d M Y', strtotime((string)$g['tanggal_selesai'])) : '' ?></p>
@@ -660,25 +660,19 @@ $assignedQuran = $access['assigned_quran'] ?? [];
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1">Tahun Ajaran</label>
-                    <select name="tahun_akademik_id" id="grup_ta" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
-                        <?php foreach ($tahunOptions as $ta): ?>
-                            <option value="<?= (int)$ta['id'] ?>" <?= !empty($ta['is_active']) ? 'selected' : '' ?>><?= e($ta['nama_tahun']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                    <input type="hidden" name="tahun_akademik_id" id="grup_ta" value="<?= (int)($activeTahun['id'] ?? 0) ?>">
+                    <div class="w-full px-3 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-bold text-indigo-900 flex items-center justify-between gap-2">
+                        <span id="grup_ta_label" class="truncate"><?= e($activeTahun['nama_tahun'] ?? 'Belum diatur di Pengaturan') ?></span>
+                        <span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 text-[10px] font-extrabold shrink-0">Aktif</span>
+                    </div>
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Semester &amp; Status</label>
-                    <div class="grid grid-cols-2 gap-1.5">
-                        <select name="semester" id="grup_semester" class="px-2.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
-                            <option value="Ganjil">Ganjil</option>
-                            <option value="Genap">Genap</option>
-                        </select>
-                        <select name="status" id="grup_status" class="px-2.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
-                            <option value="Aktif">Aktif</option>
-                            <option value="Draft">Draft</option>
-                            <option value="Selesai">Selesai</option>
-                        </select>
-                    </div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">Status</label>
+                    <select name="status" id="grup_status" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
+                        <option value="Aktif">Aktif</option>
+                        <option value="Draft">Draft</option>
+                        <option value="Selesai">Selesai</option>
+                    </select>
                 </div>
             </div>
 
@@ -930,14 +924,18 @@ function copyText(txt, btn) {
     setTimeout(() => { btn.textContent = orig; }, 1500);
 }
 
+const ACTIVE_TA_ID = <?= (int)($activeTahun['id'] ?? 0) ?>;
+const ACTIVE_TA_LABEL = <?= json_encode((string)($activeTahun['nama_tahun'] ?? 'Belum diatur di Pengaturan')) ?>;
+
 function openGrupModal(data = null) {
     document.getElementById('modalGrupTitle').textContent = data ? '✏️ Edit Grup Ujian' : '📁 Buat Grup Ujian Baru';
     document.getElementById('grup_id').value = data ? data.id : '';
     document.getElementById('grup_nama').value = data ? (data.nama_grup || '') : '';
     document.getElementById('grup_kategori').value = data ? (data.kategori || 'Ujian Sekolah') : 'Ujian Sekolah';
     document.getElementById('grup_unit').value = data ? (data.unit || 'Semua Unit') : 'Semua Unit';
-    if (data && data.tahun_akademik_id) document.getElementById('grup_ta').value = data.tahun_akademik_id;
-    document.getElementById('grup_semester').value = data ? (data.semester || 'Ganjil') : 'Ganjil';
+    document.getElementById('grup_ta').value = (data && data.tahun_akademik_id) ? data.tahun_akademik_id : ACTIVE_TA_ID;
+    const taLbl = document.getElementById('grup_ta_label');
+    if (taLbl) taLbl.textContent = (data && data.nama_tahun) ? data.nama_tahun : ACTIVE_TA_LABEL;
     document.getElementById('grup_status').value = data ? (data.status || 'Aktif') : 'Aktif';
     if (data && data.tanggal_mulai) document.getElementById('grup_tgl_mulai').value = data.tanggal_mulai;
     if (data && data.tanggal_selesai) document.getElementById('grup_tgl_selesai').value = data.tanggal_selesai;

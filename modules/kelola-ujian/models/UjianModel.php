@@ -346,13 +346,23 @@ class UjianModel
         return ['Semua Unit', 'PAUD', 'SD', 'SMP', 'SMA'];
     }
 
-    public static function getTahunAkademikList(): array
+    public static function getActiveTahunAkademik(): ?array
     {
         try {
-            return self::db()->findAll("SELECT id, nama_tahun, is_active FROM `tahun_akademik` ORDER BY is_active DESC, id DESC");
+            $row = self::db()->find("SELECT id, nama_tahun, is_active FROM `tahun_akademik` WHERE is_active = 1 ORDER BY id DESC LIMIT 1");
+            if (!$row) {
+                $row = self::db()->find("SELECT id, nama_tahun, is_active FROM `tahun_akademik` ORDER BY id DESC LIMIT 1");
+            }
+            return $row ?: null;
         } catch (Throwable $e) {
-            return [];
+            return null;
         }
+    }
+
+    public static function getTahunAkademikList(): array
+    {
+        $active = self::getActiveTahunAkademik();
+        return $active ? [$active] : [];
     }
 
     public static function getKelasList(?string $unit = null): array
@@ -483,8 +493,19 @@ class UjianModel
         $nama     = trim((string)($data['nama_grup'] ?? ''));
         $kategori = trim((string)($data['kategori'] ?? 'Ujian Sekolah'));
         $unit     = trim((string)($data['unit'] ?? 'Semua Unit')) ?: 'Semua Unit';
-        $taId     = !empty($data['tahun_akademik_id']) ? (int)$data['tahun_akademik_id'] : null;
-        $semester = in_array($data['semester'] ?? 'Ganjil', ['Ganjil', 'Genap'], true) ? $data['semester'] : 'Ganjil';
+        $activeTa = self::getActiveTahunAkademik();
+        $taId     = !empty($data['tahun_akademik_id'])
+            ? (int)$data['tahun_akademik_id']
+            : (!empty($activeTa['id']) ? (int)$activeTa['id'] : null);
+
+        $namaTahun = '';
+        if ($taId) {
+            try {
+                $taRow = self::db()->find("SELECT nama_tahun FROM `tahun_akademik` WHERE id = ? LIMIT 1", [$taId]);
+                $namaTahun = (string)($taRow['nama_tahun'] ?? '');
+            } catch (Throwable $e) {}
+        }
+        $semester = (stripos($namaTahun, 'genap') !== false) ? 'Genap' : 'Ganjil';
         $tglMulai = !empty($data['tanggal_mulai']) ? trim((string)$data['tanggal_mulai']) : null;
         $tglSel   = !empty($data['tanggal_selesai']) ? trim((string)$data['tanggal_selesai']) : null;
         $desk     = trim((string)($data['deskripsi'] ?? '')) ?: null;

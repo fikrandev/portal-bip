@@ -80,7 +80,8 @@ class UjianController
             : [];
 
         $unitOptions    = UjianModel::getUnitOptions();
-        $tahunOptions   = UjianModel::getTahunAkademikList();
+        $activeTahun    = UjianModel::getActiveTahunAkademik();
+        $tahunOptions   = $activeTahun ? [$activeTahun] : [];
         $kelasOptions   = UjianModel::getKelasList();
         $pegawaiOptions = UjianModel::getPegawaiOptions();
 
