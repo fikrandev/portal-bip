@@ -115,6 +115,7 @@ class AutoMigrate
             '2026_12_08_000077_sync_keuangan_rbac_and_clean_dummy_keterlambatan' => 'migration077SyncKeuanganRbacAndCleanDummyKeterlambatan',
             '2026_12_08_000078_add_perangkat_folder_deadline_and_rbac'    => 'migration078AddPerangkatFolderDeadlineAndRbac',
             '2026_12_09_000079_add_perangkat_submission_tracking'         => 'migration079AddPerangkatSubmissionTracking',
+            '2026_12_21_000080_remove_kelola_kelas_module'              => 'migration080RemoveKelolaKelasModule',
         ];
     }
     /**
@@ -3484,7 +3485,6 @@ class AutoMigrate
             'perangkat.%'          => 'kelola-perangkat-pembelajaran',
             'siswa.%'              => 'kelola-siswa',
             'pegawai.%'            => 'kelola-pegawai',
-            'kelas.%'              => 'kelola-kelas',
             'users.%'              => 'kelola-pengguna',
             'roles.%'              => 'kelola-peran',
             'modules.%'            => 'manajemen-modul',
@@ -3511,7 +3511,6 @@ class AutoMigrate
         $dashboardPermDefs = [
             'kelola-siswa'                  => ['slug' => 'siswa.dashboard', 'name' => 'Dashboard Siswa', 'desc' => 'Akses fitur dan widget ringkasan statistik kesiswaan pada dashboard'],
             'kelola-pegawai'                => ['slug' => 'pegawai.dashboard', 'name' => 'Dashboard Pegawai', 'desc' => 'Akses fitur dan widget ringkasan statistik kepegawaian pada dashboard'],
-            'kelola-kelas'                  => ['slug' => 'kelas.dashboard', 'name' => 'Dashboard Kelas', 'desc' => 'Akses fitur dan widget data rombel & wali kelas pada dashboard'],
             'kelola-perangkat-pembelajaran' => ['slug' => 'perangkat.dashboard', 'name' => 'Dashboard Perangkat', 'desc' => 'Akses fitur dan widget ringkasan verifikasi perangkat ajar pada dashboard'],
             'kelola-nilai'                  => ['slug' => 'nilai.dashboard', 'name' => 'Dashboard Nilai', 'desc' => 'Akses fitur dan widget ringkasan capaian penilaian siswa pada dashboard'],
             'kelola-raport'                 => ['slug' => 'raport.dashboard', 'name' => 'Dashboard Raport', 'desc' => 'Akses fitur dan widget ringkasan cetak raport siswa pada dashboard'],
@@ -5519,6 +5518,62 @@ class AutoMigrate
             ");
         } catch (Throwable $e) {
             error_log('migration079 backfill created_by_admin skipped: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 080. Hapus modul Kelola Kelas dari tabel modules & RBAC permissions
+     *      (Tabel data `kelas` tetap dipertahankan karena dipakai modul siswa, nilai, absen, dan ujian)
+     */
+    protected static function migration080RemoveKelolaKelasModule(PDO $pdo): void
+    {
+        try {
+            $stmtMod = $pdo->prepare("SELECT id FROM `modules` WHERE `slug` = 'kelola-kelas' OR `route` = '/kelola-kelas'");
+            $stmtMod->execute();
+            $modIds = $stmtMod->fetchAll(PDO::FETCH_COLUMN);
+
+            $permIds = [];
+            $stmtPerm = $pdo->query("SELECT id FROM `permissions` WHERE `slug` LIKE 'kelas.%'");
+            if ($stmtPerm) {
+                $permIds = array_merge($permIds, $stmtPerm->fetchAll(PDO::FETCH_COLUMN));
+            }
+            if (!empty($modIds)) {
+                $phM = implode(',', array_fill(0, count($modIds), '?'));
+                try {
+                    $stMp = $pdo->prepare("SELECT permission_id FROM `module_permissions` WHERE `module_id` IN ({$phM})");
+                    $stMp->execute($modIds);
+                    $permIds = array_merge($permIds, $stMp->fetchAll(PDO::FETCH_COLUMN));
+                } catch (Throwable $e) {}
+                try {
+                    $stPm = $pdo->prepare("SELECT id FROM `permissions` WHERE `module_id` IN ({$phM})");
+                    $stPm->execute($modIds);
+                    $permIds = array_merge($permIds, $stPm->fetchAll(PDO::FETCH_COLUMN));
+                } catch (Throwable $e) {}
+            }
+
+            $permIds = array_values(array_unique(array_filter(array_map('intval', $permIds), static fn($v) => $v > 0)));
+            if (!empty($permIds)) {
+                $phP = implode(',', array_fill(0, count($permIds), '?'));
+                try {
+                    $pdo->prepare("DELETE FROM `role_permissions` WHERE `permission_id` IN ({$phP})")->execute($permIds);
+                } catch (Throwable $e) {}
+                try {
+                    $pdo->prepare("DELETE FROM `module_permissions` WHERE `permission_id` IN ({$phP})")->execute($permIds);
+                } catch (Throwable $e) {}
+                try {
+                    $pdo->prepare("DELETE FROM `permissions` WHERE `id` IN ({$phP})")->execute($permIds);
+                } catch (Throwable $e) {}
+            }
+
+            if (!empty($modIds)) {
+                $phM = implode(',', array_fill(0, count($modIds), '?'));
+                try {
+                    $pdo->prepare("DELETE FROM `module_permissions` WHERE `module_id` IN ({$phM})")->execute($modIds);
+                } catch (Throwable $e) {}
+                $pdo->prepare("DELETE FROM `modules` WHERE `id` IN ({$phM})")->execute($modIds);
+            }
+        } catch (Throwable $e) {
+            error_log('migration080RemoveKelolaKelasModule error: ' . $e->getMessage());
         }
     }
 }

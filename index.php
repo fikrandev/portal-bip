@@ -221,7 +221,6 @@ spl_autoload_register(static function (string $class): void {
         'RoleController'            => '/modules/roles/controllers/RoleController.php',
         'ModuleController'          => '/modules/modules-manager/controllers/ModuleController.php',
         'SiswaController'           => '/modules/kelola-siswa/controllers/SiswaController.php',
-        'KelasController'           => '/modules/kelola-kelas/controllers/KelasController.php',
         'PegawaiController'         => '/modules/kelola-pegawai/controllers/PegawaiController.php',
         'SettingsController'        => '/modules/pengaturan-sistem/controllers/SettingsController.php',
         'PortalGuruController'      => '/modules/portal-guru/controllers/PortalGuruController.php',
@@ -395,16 +394,6 @@ $router->post('/kelola-siswa/keluar/update/{id}', [SiswaController::class, 'upda
 $router->post('/kelola-siswa/keluar/delete/{id}', [SiswaController::class, 'deleteSiswaKeluar'], [Middleware::permissionRequired('siswa.keluar.delete')]);
 $router->post('/kelola-siswa/keluar/reaktivasi/{id}', [SiswaController::class, 'reaktivasiSiswa'], [Middleware::permissionRequired('siswa.keluar.update')]);
 $router->get('/kelola-siswa/keluar/cetak/{id}', [SiswaController::class, 'cetakSuratPindah'], [Middleware::permissionRequired('siswa.keluar.export')]);
-
-// -- Kelola Kelas --
-$router->get('/kelola-kelas', [KelasController::class, 'index'], [Middleware::permissionRequired('kelas.view')]);
-$router->get('/kelola-kelas/create', [KelasController::class, 'create'], [Middleware::permissionRequired('kelas.create')]);
-$router->post('/kelola-kelas/store', [KelasController::class, 'store'], [Middleware::permissionRequired('kelas.create')]);
-$router->get('/kelola-kelas/edit/{id}', [KelasController::class, 'edit'], [Middleware::permissionRequired('kelas.update')]);
-$router->post('/kelola-kelas/update/{id}', [KelasController::class, 'update'], [Middleware::permissionRequired('kelas.update')]);
-$router->post('/kelola-kelas/delete/{id}', [KelasController::class, 'delete'], [Middleware::permissionRequired('kelas.delete')]);
-$router->post('/kelola-kelas/copy', [KelasController::class, 'copyClasses'], [Middleware::permissionRequired('kelas.create')]);
-$router->post('/kelola-kelas/sync-dapodik', [KelasController::class, 'syncDapodikOnline'], [Middleware::permissionRequired('kelas.create')]);
 
 // -- Kelola Pegawai --
 $router->get('/kelola-pegawai/statistik', [PegawaiController::class, 'statistik'], [Middleware::permissionRequired('pegawai.dashboard')]);
