@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v17';
+const CACHE_NAME = 'portal-bip-pwa-v18';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -181,14 +181,15 @@ self.addEventListener('push', (event) => {
   const seenKey = notifId > 0 ? (String(notifId) + '_' + sentAt) : String(payload.tag || 'portal-bip-push');
 
   const isSilent = (payload.pakai_suara === false || payload.pakai_suara === 0 || payload.pakai_suara === '0');
+  const uniqueTag = payload.tag
+    ? (sentAt ? `${payload.tag}-${sentAt}` : String(payload.tag))
+    : ('portal-bip-push-' + Date.now());
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
-    tag: payload.tag || ('portal-bip-push-' + Date.now()),
+    tag: uniqueTag,
     renotify: true,
-    silent: isSilent,
-    vibrate: isSilent ? [] : [200, 100, 200],
     requireInteraction: false,
     data: {
       url: payload.url || '/mobile/jurnal',
@@ -197,6 +198,12 @@ self.addEventListener('push', (event) => {
       platform: 'mobile'
     }
   };
+  // Pada iOS Safari PWA, properti `silent` harus dihilangkan (tidak diset) agar iOS membunyikan nada sistem
+  if (isSilent) {
+    options.silent = true;
+  } else {
+    options.vibrate = [200, 100, 200];
+  }
 
   const pushMsg = {
     type: 'BIP_PUSH_RECEIVED',

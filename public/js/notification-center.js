@@ -1027,9 +1027,13 @@
         if (data.seen_key && state.userId) {
             markPushSeenLocal(data.seen_key);
         }
-        // Mainkan GrowNotif baik saat foreground maupun saat tab terbuka di background/minimized
+        // Mainkan GrowNotif jika halaman aktif, atau jika di background dengan AudioContext yang sudah running (desktop/Android).
+        // Pada iOS saat background, AudioContext disuspend oleh OS sehingga tidak boleh mengantrekan bunyi tunda.
         if (data.pakai_suara !== false) {
-            playNotifSound();
+            const canPlayInBg = Boolean(GrowNotif.ctx && GrowNotif.ctx.state === 'running');
+            if (!document.hidden || canPlayInBg) {
+                playNotifSound();
+            }
         }
         fetchFeed(true);
     }

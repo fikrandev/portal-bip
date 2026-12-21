@@ -72,14 +72,15 @@ self.addEventListener('push', (event) => {
   const seenKey = notifId > 0 ? (String(notifId) + '_' + sentAt) : String(payload.tag || 'pusat-notif-web');
 
   const isSilent = (payload.pakai_suara === false || payload.pakai_suara === 0 || payload.pakai_suara === '0');
+  const uniqueTag = payload.tag
+    ? (sentAt ? `${payload.tag}-${sentAt}` : String(payload.tag))
+    : ('pusat-notif-web-' + Date.now());
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
-    tag: payload.tag || ('pusat-notif-web-' + Date.now()),
+    tag: uniqueTag,
     renotify: true,
-    silent: isSilent,
-    vibrate: isSilent ? [] : [200, 100, 200],
     requireInteraction: false,
     data: {
       url: payload.url || '/dashboard',
@@ -88,6 +89,12 @@ self.addEventListener('push', (event) => {
       platform: 'web'
     }
   };
+  // Hilangkan properti `silent` saat berbunyi agar iOS/Safari tidak membisukan nada notifikasi sistem
+  if (isSilent) {
+    options.silent = true;
+  } else {
+    options.vibrate = [200, 100, 200];
+  }
 
   const pushMsg = {
     type: 'BIP_PUSH_RECEIVED',
