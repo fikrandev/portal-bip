@@ -140,8 +140,14 @@
             ?>
             <a id="btn-profil-download-apk" href="<?= url('download/portal-bip.apk') ?>" class="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
                 <i data-lucide="smartphone" class="w-4 h-4"></i>
-                Unduh APK Android (Portal BIP &bull; <?= $apkSizeMbProfil ?> MB)
+                Unduh Aplikasi Android (.APK) &bull; <?= $apkSizeMbProfil ?> MB
             </a>
+            <?php else: ?>
+            <button id="btn-profil-download-apk" type="button" onclick="if(window.AndroidUI&&AndroidUI.toast){AndroidUI.toast('File APK belum diunggah ke server (public/downloads/portal-bip.apk).','info');}else{alert('File APK belum diunggah ke server.');}" class="w-full py-3 bg-emerald-500/85 hover:bg-emerald-500 text-white font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
+                <i data-lucide="smartphone" class="w-4 h-4"></i>
+                <span>Unduh Aplikasi Android (.APK)</span>
+                <span class="px-1.5 py-0.5 rounded-md bg-white/20 text-[9px] font-black uppercase">Segera</span>
+            </button>
             <?php endif; ?>
 
             <button type="button" onclick="window.triggerPWAInstall()" class="w-full py-3 bg-white hover:bg-primary-50 text-primary-700 font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
