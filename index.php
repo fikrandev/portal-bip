@@ -852,9 +852,12 @@ $router->post('/kelola-quran-pegawai/grup/store', [QuranPegawaiController::class
 $router->post('/kelola-quran-pegawai/grup/delete', [QuranPegawaiController::class, 'deleteGrup'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 $router->post('/kelola-quran-pegawai/grup/assign', [QuranPegawaiController::class, 'assignGrupMember'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);
 // -- Kelola Cuti Pegawai --
+$router->get('/cuti-approve/{token}', [CutiController::class, 'publicApproveView']);
+$router->post('/cuti-approve/{token}', [CutiController::class, 'publicApproveAction']);
 $router->get('/kelola-cuti', [CutiController::class, 'index'], [Middleware::permissionRequired('cuti.pengajuan.view')]);
 $router->post('/kelola-cuti/pengajuan/store', [CutiController::class, 'storePengajuan'], [Middleware::permissionRequired('cuti.pengajuan.create')]);
 $router->post('/kelola-cuti/pengajuan/approve', [CutiController::class, 'approve'], [Middleware::permissionRequired('cuti.approve')]);
+$router->post('/kelola-cuti/pengajuan/resend-wa', [CutiController::class, 'resendApprovalWa'], [Middleware::permissionRequired('cuti.approve')]);
 $router->post('/kelola-cuti/pengajuan/delete', [CutiController::class, 'deletePengajuan'], [Middleware::permissionRequired('cuti.approve')]);
 $router->post('/kelola-cuti/jenis/store', [CutiController::class, 'storeJenisCuti'], [Middleware::permissionRequired('cuti.master.update')]);
 $router->post('/kelola-cuti/jenis/delete', [CutiController::class, 'deleteJenisCuti'], [Middleware::permissionRequired('cuti.master.update')]);

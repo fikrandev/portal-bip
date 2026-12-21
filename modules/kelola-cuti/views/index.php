@@ -725,6 +725,15 @@ $tambahPerBulan = (int)($cfgTahunan['tambah_per_bulan'] ?? 1);
                                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/></svg>
                                                 <span>Tolak</span>
                                             </button>
+                                            <form method="POST" action="<?= url('kelola-cuti/pengajuan/resend-wa') ?>" class="inline" onsubmit="return confirm('Kirim ulang notifikasi WhatsApp + Link Approve ke approver Tahap <?= $curStepOrder ?>?');">
+                                                <?= CSRF::field() ?>
+                                                <input type="hidden" name="pengajuan_id" value="<?= (int)$cp['id'] ?>">
+                                                <input type="hidden" name="return_tab" value="approve">
+                                                <button type="submit" title="Kirim Ulang WA &amp; Link Approve sesuai Hierarki"
+                                                    class="px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs cursor-pointer flex items-center gap-1 transition-all">
+                                                    <span>📲 WA</span>
+                                                </button>
+                                            </form>
                                         </div>
                                         <?php endif; ?>
                                     </td>

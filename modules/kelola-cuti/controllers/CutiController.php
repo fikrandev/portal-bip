@@ -447,4 +447,182 @@ class CutiController
 
         ExcelHelper::exportExcel('Rekap_Cuti_Pegawai_' . date('Ymd_His') . '.xlsx', $headers, $exportRows, 'Rekap Cuti Pegawai');
     }
+
+    /**
+     * Halaman Publik Approval Cuti Langsung via Link WhatsApp (/cuti-approve/{token})
+     */
+    public static function publicApproveView(string $token): void
+    {
+        CutiModel::init();
+        $resolved = CutiModel::resolveApprovalToken($token);
+        if (!$resolved) {
+            http_response_code(404);
+            $pageError = 'Tautan approval cuti tidak valid atau sudah dihapus. Silakan buka Portal BIP untuk melihat daftar pengajuan cuti.';
+            $tokRow = null;
+            $cuti = null;
+            $targetStep = null;
+            $activePendingStep = null;
+            $flashSuccess = null;
+            $flashError = null;
+            include BASE_PATH . '/modules/kelola-cuti/views/public_approve.php';
+            return;
+        }
+
+        $tokRow            = $resolved['token_row'];
+        $cuti              = $resolved['cuti'];
+        $targetStep        = $resolved['target_step'];
+        $activePendingStep = $resolved['active_pending_step'];
+        $pageError         = null;
+        $flashSuccess      = $_SESSION['_cuti_pub_success'] ?? null;
+        $flashError        = $_SESSION['_cuti_pub_error'] ?? null;
+        unset($_SESSION['_cuti_pub_success'], $_SESSION['_cuti_pub_error']);
+
+        include BASE_PATH . '/modules/kelola-cuti/views/public_approve.php';
+    }
+
+    /**
+     * Proses Keputusan Setujui / Tolak Cuti dari Link WhatsApp (/cuti-approve/{token})
+     */
+    public static function publicApproveAction(string $token): void
+    {
+        CutiModel::init();
+        $resolved = CutiModel::resolveApprovalToken($token);
+        $redirectUrl = url('cuti-approve/' . rawurlencode($token));
+        if (!$resolved) {
+            http_response_code(404);
+            echo 'Tautan approval cuti tidak valid.';
+            return;
+        }
+
+        if (!CSRF::validate()) {
+            $_SESSION['_cuti_pub_error'] = 'Sesi halaman kadaluarsa. Silakan ulangi keputusan Anda.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        $tokRow            = $resolved['token_row'];
+        $cuti              = $resolved['cuti'];
+        $targetStep        = $resolved['target_step'];
+        $activePendingStep = $resolved['active_pending_step'];
+
+        $pengajuanId = (int)$cuti['id'];
+        $stepOrder   = (int)$tokRow['step_order'];
+        $keputusan   = trim((string)($_POST['keputusan'] ?? ''));
+        $catatan     = trim((string)($_POST['catatan_approval'] ?? ''));
+
+        if (($cuti['status'] ?? '') !== 'Pending') {
+            $_SESSION['_cuti_pub_error'] = 'Pengajuan cuti ini sudah selesai diproses sebelumnya (' . ($cuti['status'] ?? '-') . ').';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if (!$targetStep || ($targetStep['status'] ?? '') !== 'Pending') {
+            $_SESSION['_cuti_pub_error'] = 'Tahapan approval ini sudah selesai diproses sebelumnya.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if ($activePendingStep && (int)$activePendingStep['step_order'] !== $stepOrder) {
+            $_SESSION['_cuti_pub_error'] = 'Belum giliran tahap ini. Saat ini sedang menunggu Tahap ' . (int)$activePendingStep['step_order'] . ' (' . ($activePendingStep['step_nama'] ?? '') . ').';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if (!in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+            $_SESSION['_cuti_pub_error'] = 'Pilih keputusan Setujui atau Tolak.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+        if ($keputusan === 'Ditolak' && $catatan === '') {
+            $_SESSION['_cuti_pub_error'] = 'Alasan penolakan wajib diisi jika menolak pengajuan cuti.';
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+
+        $apPid  = (int)($tokRow['approver_pegawai_id'] ?? 0);
+        $apNama = trim((string)($tokRow['approver_nama'] ?? '')) ?: 'Approver';
+        $apJab  = trim((string)($tokRow['approver_jabatan'] ?? ''));
+        $approverDisplay = ($apJab !== '' && stripos($apNama, $apJab) === false)
+            ? ($apNama . ' (' . $apJab . ')')
+            : $apNama;
+
+        $approverUserId = null;
+        if ($apPid > 0) {
+            try {
+                $uRow = Database::getInstance()->find("SELECT id FROM `users` WHERE `pegawai_id` = ? AND `is_active` = 1 LIMIT 1", [$apPid]);
+                if ($uRow && !empty($uRow['id'])) {
+                    $approverUserId = (int)$uRow['id'];
+                }
+            } catch (Throwable $e) {}
+        }
+
+        try {
+            CutiModel::approvePengajuanStep($pengajuanId, $stepOrder, $keputusan, $catatan, $approverUserId, $approverDisplay, false);
+            try {
+                Database::getInstance()->query(
+                    "UPDATE `cuti_approval_tokens` SET `used_at` = NOW() WHERE `pengajuan_id` = ? AND `step_order` = ?",
+                    [$pengajuanId, $stepOrder]
+                );
+            } catch (Throwable $e) {}
+
+            $updated = CutiModel::getPengajuanById($pengajuanId);
+            $updatedSteps = CutiModel::getPengajuanSteps($pengajuanId);
+            if ($keputusan === 'Ditolak') {
+                $_SESSION['_cuti_pub_success'] = 'Pengajuan cuti telah DITOLAK. Notifikasi WhatsApp & Lonceng telah dikirimkan ke pemohon.';
+            } elseif ($updated && ($updated['status'] ?? '') === 'Disetujui') {
+                $_SESSION['_cuti_pub_success'] = 'Pengajuan cuti telah DISETUJUI FINAL, saldo cuti telah disesuaikan, dan notifikasi WA + Lonceng terkirim ke pemohon.';
+            } else {
+                $nextNama = 'tahap selanjutnya';
+                foreach ($updatedSteps as $st) {
+                    if (($st['status'] ?? '') === 'Pending') {
+                        $nextNama = 'Tahap ' . (int)$st['step_order'] . ' (' . ($st['step_nama'] ?? '') . ')';
+                        break;
+                    }
+                }
+                $_SESSION['_cuti_pub_success'] = "Tahap {$stepOrder} berhasil DISETUJUI! Notifikasi WhatsApp & Link Approve otomatis diteruskan ke {$nextNama}.";
+            }
+            header('Location: ' . $redirectUrl . '?done=1');
+            exit;
+        } catch (Throwable $e) {
+            $_SESSION['_cuti_pub_error'] = 'Gagal memproses persetujuan: ' . $e->getMessage();
+            header('Location: ' . $redirectUrl);
+            exit;
+        }
+    }
+
+    /**
+     * Kirim ulang Notifikasi WhatsApp + Link Approve ke Approver tahap aktif sesuai Hierarki Cuti
+     */
+    public static function resendApprovalWa(): void
+    {
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'approve')) ?: 'approve';
+        if (!CSRF::validate()) {
+            Response::redirect(url('kelola-cuti?tab=' . urlencode($returnTab)), 'Token keamanan tidak valid.', 'error');
+        }
+        try {
+            $pengajuanId = (int)($_POST['pengajuan_id'] ?? 0);
+            $cuti = CutiModel::getPengajuanById($pengajuanId);
+            if (!$cuti || ($cuti['status'] ?? '') !== 'Pending') {
+                throw new Exception('Pengajuan cuti tidak ditemukan atau sudah selesai diproses.');
+            }
+            $activeStep = CutiModel::getCurrentPendingStep($pengajuanId);
+            if (!$activeStep) {
+                throw new Exception('Tidak ada tahapan approval yang sedang menunggu.');
+            }
+            $res = CutiModel::notifyApproversForStep($pengajuanId, $activeStep, false, false);
+            $recNames = !empty($res['recipients']) ? implode(', ', $res['recipients']) : '-';
+            if (($res['wa_sent'] ?? 0) > 0) {
+                Response::redirect(
+                    url('kelola-cuti?tab=' . urlencode($returnTab)),
+                    "Notifikasi WA & Link Approve Tahap {$activeStep['step_order']} ({$activeStep['step_nama']}) berhasil dikirim ke: {$recNames}.",
+                    'success'
+                );
+            } else {
+                Response::redirect(
+                    url('kelola-cuti?tab=' . urlencode($returnTab)),
+                    "WA belum terkirim (terkirim: {$res['wa_sent']}, tanpa No WA: {$res['wa_skipped']}, gagal: {$res['wa_failed']}). Pastikan WA Gateway terhubung & No WA approver ({$recNames}) sudah terisi.",
+                    'warning'
+                );
+            }
+        } catch (Throwable $e) {
+            Response::redirect(url('kelola-cuti?tab=' . urlencode($returnTab)), 'Gagal mengirim WA approval: ' . $e->getMessage(), 'error');
+        }
+    }
 }

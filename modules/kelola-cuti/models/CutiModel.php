@@ -14,6 +14,8 @@
 class CutiModel
 {
     private static bool $tablesInitialized = false;
+    private static bool $tokenTableChecked = false;
+    private static array $deferredWaQueue = [];
 
     public static function db(): Database
     {
@@ -2093,8 +2095,11 @@ class CutiModel
                     WHERE `id` = ?
                 ", ["Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}. Menunggu: {$nextNama}.", $pengajuanId]);
 
-                // Kirim notifikasi ke approver tahap berikutnya
+                // Kirim notifikasi ke approver tahap berikutnya (Lonceng + WebPush + WA Link Approve)
                 self::notifyApproversForStep($pengajuanId, $nextStep);
+
+                // Informasikan progres ke pemohon cuti
+                self::notifyApplicantStepProgress($pengajuanId, $stepOrder, $stepNama, $approverName, $nextNama);
             } else {
                 // Semua tahapan dalam hierarki telah selesai disetujui!
                 self::approvePengajuan(
@@ -2394,68 +2399,453 @@ class CutiModel
         }
 
         return [
-            'user_ids'    => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
-            'pegawai_ids' => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+            'user_ids'              => array_values(array_unique(array_filter($userIds, static fn($v) => $v > 0))),
+            'pegawai_ids'           => array_values(array_unique(array_filter($pegawaiIds, static fn($v) => $v > 0))),
+            'hierarchy_pegawai_ids' => $matchedPegIds,
         ];
     }
 
     /**
-     * Kirim notifikasi real-time ke approver untuk tahap pengajuan cuti aktif
+     * Pastikan tabel cuti_approval_tokens tersedia secara idempoten (cached via schema stamp)
      */
-    public static function notifyApproversForStep(int $pengajuanId, array $step, bool $deferWebPush = false): void
+    public static function ensureApprovalTokenTable(): void
     {
+        if (self::$tokenTableChecked) {
+            return;
+        }
+        self::$tokenTableChecked = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('cuti_approval_tokens', 'v1')) {
+            return;
+        }
+        try {
+            $pdo = self::db()->getConnection();
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS `cuti_approval_tokens` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `pengajuan_id` INT(11) NOT NULL,
+                    `step_id` INT(11) DEFAULT NULL,
+                    `step_order` INT(11) NOT NULL DEFAULT 1,
+                    `approver_pegawai_id` INT(11) NOT NULL DEFAULT 0,
+                    `approver_nama` VARCHAR(150) DEFAULT NULL,
+                    `approver_jabatan` VARCHAR(150) DEFAULT NULL,
+                    `token` VARCHAR(64) NOT NULL,
+                    `used_at` DATETIME DEFAULT NULL,
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uk_cuti_tok_val` (`token`),
+                    UNIQUE KEY `uk_cuti_tok_step_ap` (`pengajuan_id`, `step_order`, `approver_pegawai_id`),
+                    KEY `idx_cuti_tok_peng` (`pengajuan_id`, `step_order`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ");
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('cuti_approval_tokens', 'v1');
+            }
+        } catch (Throwable $e) {
+            error_log('CutiModel ensureApprovalTokenTable error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Bangun URL publik lengkap (untuk dikirim via WhatsApp / link approve langsung)
+     */
+    public static function buildPublicUrl(string $path): string
+    {
+        $cleanPath = '/' . ltrim($path, '/');
+        if (defined('APP_URL') && trim((string)APP_URL) !== '') {
+            return rtrim((string)APP_URL, '/') . $cleanPath;
+        }
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+        $host = $_SERVER['HTTP_HOST'] ?? 'eportal.binainsanpalu.sch.id';
+        return $scheme . '://' . $host . $cleanPath;
+    }
+
+    /**
+     * Cek cepat apakah WA Gateway aktif dan terhubung
+     */
+    private static function isWaGatewayReady(): bool
+    {
+        try {
+            if (!class_exists('WaGateway') && is_file(BASE_PATH . '/core/WaGateway.php')) {
+                require_once BASE_PATH . '/core/WaGateway.php';
+            }
+            if (!class_exists('WaGateway') || !WaGateway::isEnabled()) {
+                return false;
+            }
+            $cfg = WaGateway::getSettings();
+            $prov = strtolower(trim((string)($cfg['wa_gateway_provider'] ?? 'self_hosted')));
+            if ($prov === 'self_hosted' || $prov === 'baileys' || $prov === '') {
+                $st = WaGateway::checkLocalServerStatus();
+                return !empty($st['connected']);
+            }
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Buat / ambil token unik Link Approve Cuti via WhatsApp untuk 1 tahap hierarki & 1 approver
+     */
+    public static function getOrCreateApprovalToken(
+        int $pengajuanId,
+        array $step,
+        int $approverPegawaiId,
+        string $approverNama,
+        string $approverJabatan = ''
+    ): string {
+        self::init();
+        self::ensureApprovalTokenTable();
+        $stepOrder = max(1, (int)($step['step_order'] ?? 1));
+        $stepId    = !empty($step['id']) ? (int)$step['id'] : null;
+
+        $existing = self::db()->find(
+            "SELECT token FROM `cuti_approval_tokens` WHERE `pengajuan_id` = ? AND `step_order` = ? AND `approver_pegawai_id` = ? LIMIT 1",
+            [$pengajuanId, $stepOrder, $approverPegawaiId]
+        );
+        if ($existing && !empty($existing['token'])) {
+            return (string)$existing['token'];
+        }
+
+        $tok = bin2hex(random_bytes(16));
+        try {
+            self::db()->query("
+                INSERT IGNORE INTO `cuti_approval_tokens`
+                (`pengajuan_id`, `step_id`, `step_order`, `approver_pegawai_id`, `approver_nama`, `approver_jabatan`, `token`)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ", [$pengajuanId, $stepId, $stepOrder, $approverPegawaiId, mb_substr($approverNama, 0, 145), mb_substr($approverJabatan, 0, 145), $tok]);
+            $row = self::db()->find(
+                "SELECT token FROM `cuti_approval_tokens` WHERE `pengajuan_id` = ? AND `step_order` = ? AND `approver_pegawai_id` = ? LIMIT 1",
+                [$pengajuanId, $stepOrder, $approverPegawaiId]
+            );
+            return (string)($row['token'] ?? $tok);
+        } catch (Throwable $e) {
+            error_log('CutiModel token create error: ' . $e->getMessage());
+            return '';
+        }
+    }
+
+    /**
+     * Resolve token Link Approve Cuti (/cuti-approve/{token})
+     */
+    public static function resolveApprovalToken(string $token): ?array
+    {
+        self::init();
+        self::ensureApprovalTokenTable();
+        $clean = trim($token);
+        if ($clean === '' || !preg_match('/^[a-f0-9]{16,64}$/i', $clean)) {
+            return null;
+        }
+        $tokRow = self::db()->find("SELECT * FROM `cuti_approval_tokens` WHERE `token` = ? LIMIT 1", [$clean]);
+        if (!$tokRow) {
+            return null;
+        }
+        $pengajuanId = (int)$tokRow['pengajuan_id'];
+        $cuti = self::getPengajuanById($pengajuanId);
+        if (!$cuti) {
+            return null;
+        }
+        $steps = self::getPengajuanSteps($pengajuanId);
+        $cuti['steps'] = $steps;
+
+        $targetStep = null;
+        $activePendingStep = null;
+        foreach ($steps as $st) {
+            if ((int)$st['step_order'] === (int)$tokRow['step_order']) {
+                $targetStep = $st;
+            }
+            if ($activePendingStep === null && ($st['status'] ?? '') === 'Pending') {
+                $activePendingStep = $st;
+            }
+        }
+
+        return [
+            'token_row'           => $tokRow,
+            'cuti'                => $cuti,
+            'target_step'         => $targetStep,
+            'active_pending_step' => $activePendingStep,
+        ];
+    }
+
+    /**
+     * Kirim antrean WhatsApp yang ditunda setelah fastcgi_finish_request() agar tombol ajukan cuti tetap cepat
+     */
+    public static function flushDeferredWaQueue(): void
+    {
+        if (empty(self::$deferredWaQueue)) {
+            return;
+        }
+        $queue = self::$deferredWaQueue;
+        self::$deferredWaQueue = [];
+
+        if (!self::isWaGatewayReady()) {
+            return;
+        }
+
+        foreach ($queue as $job) {
+            try {
+                $phone = trim((string)($job['phone'] ?? ''));
+                $body  = (string)($job['body'] ?? '');
+                if ($phone !== '' && $body !== '') {
+                    WaGateway::send($phone, $body, ['module' => 'kelola-cuti']);
+                }
+            } catch (Throwable $e) {
+                error_log('CutiModel flushDeferredWaQueue error: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Kirim pesan WhatsApp aman ke daftar pegawai_id (non-blocking bila WA offline)
+     */
+    private static function sendWaNotificationToPegawaiIds(array $pegawaiIds, string $message, int $maxRecipients = 5): void
+    {
+        try {
+            $ids = array_values(array_unique(array_filter(array_map('intval', $pegawaiIds), static fn($v) => $v > 0)));
+            if (empty($ids) || !self::isWaGatewayReady()) {
+                return;
+            }
+            $ids = array_slice($ids, 0, max(1, $maxRecipients));
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $rows = self::db()->findAll("SELECT id, no_wa FROM `pegawai` WHERE id IN ({$ph}) AND no_wa IS NOT NULL AND TRIM(no_wa) <> ''", $ids);
+            $sentPhones = [];
+            foreach ($rows as $r) {
+                $phone = trim((string)($r['no_wa'] ?? ''));
+                if ($phone === '' || isset($sentPhones[$phone])) {
+                    continue;
+                }
+                $sentPhones[$phone] = true;
+                WaGateway::send($phone, $message, ['module' => 'kelola-cuti']);
+            }
+        } catch (Throwable $e) {
+            error_log('CutiModel WA notify skipped: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi real-time (Lonceng + WebPush) DAN WhatsApp + Link Approve Langsung
+     * secara ketat sesuai Hierarki Approval Cuti untuk tahap aktif.
+     */
+    public static function notifyApproversForStep(int $pengajuanId, array $step, bool $deferAsync = false, bool $includePortalNotif = true): array
+    {
+        $summary = ['wa_sent' => 0, 'wa_failed' => 0, 'wa_skipped' => 0, 'wa_queued' => 0, 'recipients' => []];
         try {
             $cuti = self::getPengajuanById($pengajuanId);
             if (!$cuti) {
-                return;
+                return $summary;
             }
 
             $cutiUnit = (string)($cuti['unit_tugas'] ?? '');
             $targets = self::resolveTargetApproversForStep($step, $cutiUnit);
 
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
-            if (!file_exists($notifModelPath)) {
-                return;
+            if (file_exists($notifModelPath)) {
+                require_once $notifModelPath;
             }
-            require_once $notifModelPath;
 
             $stepOrder = (int)($step['step_order'] ?? 1);
             $stepNama  = trim((string)($step['step_nama'] ?? ('Tahap ' . $stepOrder)));
+            $stepRole  = trim((string)($step['approver_role'] ?? $stepNama));
             $isInfoOnly = (($step['tipe_step'] ?? '') === 'Mengetahui');
             $tglDisp   = self::formatTanggalCutiDisplay($cuti);
             $noCuti    = trim((string)($cuti['nomor_pengajuan'] ?? ('CT-' . $pengajuanId)));
-            $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 110, '...');
+            $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 140, '...');
+            $applicantPid  = (int)($cuti['pegawai_id'] ?? 0);
 
-            PusatNotifikasiModel::sendPersonalNotification(
-                $targets['user_ids'],
-                $targets['pegawai_ids'],
-                [
-                    'judul'            => $isInfoOnly
-                        ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
-                        : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
-                    'pesan'            => $isInfoOnly
-                        ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
-                        : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                    'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
-                    'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
-                    'prioritas'        => $isInfoOnly ? 'info' : 'warning',
-                    'target_platform'  => 'both',
-                    'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
-                    'unit'             => $cutiUnit,
-                    'notify_admins'    => true,
-                    'admin_perm_slugs' => ['cuti.approve'],
-                    'defer_web_push'   => $deferWebPush,
-                    'created_by'       => class_exists('Auth') ? Auth::id() : null,
-                    'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
-                ]
+            if ($includePortalNotif && class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::sendPersonalNotification(
+                    $targets['user_ids'],
+                    $targets['pegawai_ids'],
+                    [
+                        'judul'            => $isInfoOnly
+                            ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
+                            : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
+                        'pesan'            => $isInfoOnly
+                            ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                            : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                        'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
+                        'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
+                        'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                        'target_platform'  => 'both',
+                        'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
+                        'unit'             => $cutiUnit,
+                        'notify_admins'    => true,
+                        'admin_perm_slugs' => ['cuti.approve'],
+                        'defer_web_push'   => $deferAsync,
+                        'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                        'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                    ]
+                );
+            }
+
+            // Pilih penerima WhatsApp SECARA KETAT mengikuti Hierarki Approval Cuti tahap ini!
+            $waPegIds = $targets['hierarchy_pegawai_ids'] ?? [];
+            if ($applicantPid > 0 && count($waPegIds) > 1) {
+                $waPegIds = array_values(array_filter($waPegIds, static fn($pid) => (int)$pid !== $applicantPid));
+            }
+            if (empty($waPegIds) && !$isInfoOnly) {
+                $waPegIds = array_values(array_filter($targets['pegawai_ids'] ?? [], static fn($pid) => (int)$pid !== $applicantPid));
+            }
+            if (empty($waPegIds)) {
+                return $summary;
+            }
+
+            $waPegIds = array_slice(array_values(array_unique(array_map('intval', $waPegIds))), 0, 5);
+            $ph = implode(',', array_fill(0, count($waPegIds), '?'));
+            $pegRows = self::db()->findAll(
+                "SELECT id, nama, gelar, jabatan, no_wa FROM `pegawai` WHERE id IN ({$ph})",
+                $waPegIds
             );
+
+            $hasAnyWa = false;
+            foreach ($pegRows as $pr) {
+                if (trim((string)($pr['no_wa'] ?? '')) !== '') {
+                    $hasAnyWa = true;
+                    break;
+                }
+            }
+            if (!$hasAnyWa && !$isInfoOnly && !empty($targets['pegawai_ids'])) {
+                $fallbackIds = array_slice(array_values(array_unique(array_filter(
+                    array_map('intval', $targets['pegawai_ids']),
+                    static fn($pid) => $pid > 0 && $pid !== $applicantPid
+                ))), 0, 3);
+                if (!empty($fallbackIds)) {
+                    $ph2 = implode(',', array_fill(0, count($fallbackIds), '?'));
+                    $pegRows = self::db()->findAll(
+                        "SELECT id, nama, gelar, jabatan, no_wa FROM `pegawai` WHERE id IN ({$ph2})",
+                        $fallbackIds
+                    );
+                }
+            }
+
+            $waReady = $deferAsync ? true : self::isWaGatewayReady();
+            $sentPhones = [];
+            $pelimpahan = trim((string)($cuti['pelimpahan_tugas'] ?? ''));
+
+            foreach ($pegRows as $pr) {
+                $apPid  = (int)$pr['id'];
+                $gelar  = trim((string)($pr['gelar'] ?? ''));
+                $apNama = trim((string)$pr['nama'] . ($gelar !== '' && stripos((string)$pr['nama'], $gelar) === false ? ', ' . $gelar : ''));
+                $apJab  = trim((string)($pr['jabatan'] ?? '')) ?: $stepRole;
+                $phone  = trim((string)($pr['no_wa'] ?? ''));
+
+                $approveUrl = '';
+                if (!$isInfoOnly) {
+                    $tok = self::getOrCreateApprovalToken($pengajuanId, $step, $apPid, $apNama, $apJab);
+                    if ($tok !== '') {
+                        $approveUrl = self::buildPublicUrl('/cuti-approve/' . rawurlencode($tok));
+                    }
+                }
+                $portalDetailUrl = self::buildPublicUrl('/kelola-cuti?tab=' . ($isInfoOnly ? 'pengajuan' : 'approve'));
+
+                if ($phone === '') {
+                    $summary['wa_skipped']++;
+                    continue;
+                }
+                if (isset($sentPhones[$phone])) {
+                    continue;
+                }
+                $sentPhones[$phone] = true;
+                $summary['recipients'][] = $apNama;
+
+                if ($isInfoOnly) {
+                    $waBody = "*ℹ️ INFO PENGAJUAN CUTI (MENGETAHUI)*\n\n"
+                        . "Yth. *{$apNama}*\n"
+                        . "No. Cuti : {$noCuti}\n"
+                        . "Pemohon  : *{$cuti['nama_pegawai']}*\n"
+                        . "Unit     : {$cuti['unit_tugas']}\n"
+                        . "Jenis    : {$cuti['nama_jenis']}\n"
+                        . "Tanggal  : {$tglDisp} ({$cuti['jumlah_hari']} hari)\n"
+                        . ($pelimpahan !== '' ? "Pengganti: {$pelimpahan}\n" : '')
+                        . "Alasan   : {$alasanSingkat}\n\n"
+                        . "Detail di Portal:\n{$portalDetailUrl}\n\n"
+                        . "_Pemberitahuan otomatis sesuai Hierarki Cuti (Mengetahui / For Info — tidak memerlukan klik persetujuan)._";
+                } else {
+                    $waBody = "*🏖️ PERMOHONAN APPROVAL CUTI (TAHAP {$stepOrder})*\n\n"
+                        . "Yth. *{$apNama}* ({$stepRole})\n"
+                        . "No. Cuti : {$noCuti}\n"
+                        . "Pemohon  : *{$cuti['nama_pegawai']}*\n"
+                        . "Unit     : {$cuti['unit_tugas']}\n"
+                        . "Jenis    : {$cuti['nama_jenis']}\n"
+                        . "Tanggal  : {$tglDisp} ({$cuti['jumlah_hari']} hari)\n"
+                        . ($pelimpahan !== '' ? "Pengganti: {$pelimpahan}\n" : '')
+                        . "Alasan   : {$alasanSingkat}\n"
+                        . "Tahap    : *Tahap {$stepOrder} — {$stepNama}*\n\n"
+                        . "Klik *Link Approve Langsung* di bawah ini untuk menyetujui atau menolak pengajuan:\n"
+                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl) . "\n\n"
+                        . "_Tautan ini khusus untuk giliran approval Anda sesuai Hierarki Cuti Portal BIP._";
+                }
+
+                if ($deferAsync) {
+                    self::$deferredWaQueue[] = ['phone' => $phone, 'body' => $waBody];
+                    $summary['wa_queued']++;
+                } elseif (!$waReady) {
+                    $summary['wa_failed']++;
+                } else {
+                    $wRes = WaGateway::send($phone, $waBody, ['module' => 'kelola-cuti']);
+                    if (!empty($wRes['success'])) {
+                        $summary['wa_sent']++;
+                    } else {
+                        $summary['wa_failed']++;
+                    }
+                }
+            }
         } catch (Throwable $e) {
             error_log('CutiModel notifyApproversForStep error: ' . $e->getMessage());
+        }
+        return $summary;
+    }
+
+    /**
+     * Kirim notifikasi progres persetujuan tahap menengah ke pegawai pemohon (Lonceng + WA)
+     */
+    public static function notifyApplicantStepProgress(int $pengajuanId, int $stepOrder, string $stepNama, string $approverName, string $nextStepNama): void
+    {
+        try {
+            $cuti = self::getPengajuanById($pengajuanId);
+            if (!$cuti) {
+                return;
+            }
+            $pegawaiId = (int)$cuti['pegawai_id'];
+            $noCuti = trim((string)($cuti['nomor_pengajuan'] ?? ('CT-' . $pengajuanId)));
+            $tglDisp = self::formatTanggalCutiDisplay($cuti);
+
+            $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+            if (file_exists($notifModelPath)) {
+                require_once $notifModelPath;
+                PusatNotifikasiModel::sendPersonalNotification(
+                    [],
+                    [$pegawaiId],
+                    [
+                        'judul'           => "Progres Cuti Tahap {$stepOrder} Disetujui",
+                        'pesan'           => "[{$noCuti}] Pengajuan {$cuti['nama_jenis']} Anda ({$tglDisp}) telah disetujui pada Tahap {$stepOrder} ({$stepNama}) oleh {$approverName}. Menunggu: {$nextStepNama}.",
+                        'link_url'        => '/mobile/cuti',
+                        'link_label'      => 'Lihat Status Cuti',
+                        'prioritas'       => 'info',
+                        'target_platform' => 'both',
+                        'topic'           => 'cuti_pegawai_progress',
+                        'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                        'created_by_name' => $approverName,
+                    ]
+                );
+            }
+
+            $mobileUrl = self::buildPublicUrl('/mobile/cuti');
+            $waMsg = "*⏳ PROGRES APPROVAL CUTI PEGAWAI*\n\n"
+                . "No. Cuti : {$noCuti}\n"
+                . "Pegawai  : *{$cuti['nama_pegawai']}*\n"
+                . "Jenis    : {$cuti['nama_jenis']}\n"
+                . "Tanggal  : {$tglDisp} ({$cuti['jumlah_hari']} hari)\n"
+                . "Status   : ✅ Tahap {$stepOrder} ({$stepNama}) disetujui oleh {$approverName}\n"
+                . "Lanjut   : Menunggu *{$nextStepNama}*\n\n"
+                . "Pantau status cuti Anda di:\n{$mobileUrl}";
+            self::sendWaNotificationToPegawaiIds([$pegawaiId], $waMsg, 1);
+        } catch (Throwable $e) {
+            error_log('CutiModel notifyApplicantStepProgress error: ' . $e->getMessage());
         }
     }
 
     /**
-     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon cuti
+     * Kirim notifikasi hasil akhir (Disetujui / Ditolak) kembali ke pegawai pemohon cuti (Lonceng + WebPush + WhatsApp)
      */
     public static function notifyApplicantResult(int $pengajuanId, string $keputusan, string $approverName, string $catatan = ''): void
     {
@@ -2480,35 +2870,55 @@ class CutiModel
             } catch (Throwable $e) {}
 
             $notifModelPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
-            if (!file_exists($notifModelPath)) {
-                return;
+            if (file_exists($notifModelPath)) {
+                require_once $notifModelPath;
             }
-            require_once $notifModelPath;
 
             $isApproved = ($keputusan === 'Disetujui');
             $tglDisp = self::formatTanggalCutiDisplay($cuti);
+            $noCuti = trim((string)($cuti['nomor_pengajuan'] ?? ('CT-' . $pengajuanId)));
             $judul = $isApproved
-                ? "Pengajuan {$cuti['nama_jenis']} Disetujui"
-                : "Pengajuan {$cuti['nama_jenis']} Ditolak";
+                ? "✅ Pengajuan {$cuti['nama_jenis']} Disetujui"
+                : "❌ Pengajuan {$cuti['nama_jenis']} Ditolak";
             $pesan = $isApproved
-                ? "Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? " Catatan: {$catatan}" : '')
-                : "Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? " Alasan: {$catatan}" : '');
+                ? "[{$noCuti}] Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) telah DISETUJUI oleh {$approverName}." . ($catatan !== '' ? " Catatan: {$catatan}" : '')
+                : "[{$noCuti}] Pengajuan {$cuti['nama_jenis']} Anda ({$cuti['jumlah_hari']} hari: {$tglDisp}) DITOLAK oleh {$approverName}." . ($catatan !== '' ? " Alasan: {$catatan}" : '');
 
-            PusatNotifikasiModel::sendPersonalNotification(
-                $userIds,
-                [$pegawaiId],
-                [
-                    'judul'           => $judul,
-                    'pesan'           => $pesan,
-                    'link_url'        => 'mobile/cuti',
-                    'link_label'      => 'Lihat Status Cuti',
-                    'prioritas'       => $isApproved ? 'success' : 'urgent',
-                    'target_platform' => 'both',
-                    'topic'           => 'cuti_pegawai_result',
-                    'created_by'      => class_exists('Auth') ? Auth::id() : null,
-                    'created_by_name' => $approverName,
-                ]
-            );
+            if (class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::sendPersonalNotification(
+                    $userIds,
+                    [$pegawaiId],
+                    [
+                        'judul'           => $judul,
+                        'pesan'           => $pesan,
+                        'link_url'        => '/mobile/cuti',
+                        'link_label'      => 'Lihat Status Cuti',
+                        'prioritas'       => $isApproved ? 'success' : 'urgent',
+                        'target_platform' => 'both',
+                        'topic'           => 'cuti_pegawai_result',
+                        'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                        'created_by_name' => $approverName,
+                    ]
+                );
+            }
+
+            // Kirim juga notifikasi WhatsApp hasil akhir ke pegawai pemohon
+            $waStatus  = $isApproved ? '✅ *DISETUJUI*' : '❌ *DITOLAK*';
+            $mobileUrl = self::buildPublicUrl('/mobile/cuti');
+            $saldoInfo = ($isApproved && !empty($cuti['potong_kuota_tahunan']))
+                ? "\nSisa Saldo Cuti Tahunan : *" . (int)($cuti['saldo_saat_ini'] ?? 0) . " hari*"
+                : '';
+            $waMsg = "*STATUS PENGAJUAN CUTI PEGAWAI*\n\n"
+                . "Status   : {$waStatus}\n"
+                . "No. Cuti : {$noCuti}\n"
+                . "Pegawai  : *{$cuti['nama_pegawai']}*\n"
+                . "Jenis    : {$cuti['nama_jenis']}\n"
+                . "Tanggal  : {$tglDisp} ({$cuti['jumlah_hari']} hari)\n"
+                . "Oleh     : {$approverName}"
+                . ($catatan !== '' ? "\nCatatan  : {$catatan}" : '')
+                . $saldoInfo
+                . "\n\nLihat detail & cetak surat cuti di:\n{$mobileUrl}";
+            self::sendWaNotificationToPegawaiIds([$pegawaiId], $waMsg, 1);
         } catch (Throwable $e) {
             error_log('CutiModel notifyApplicantResult error: ' . $e->getMessage());
         }

@@ -5051,10 +5051,13 @@ class PortalGuruController
                 'record' => $formattedRecord
             ], true);
 
-            // Notifikasi Lonceng sudah tersimpan sinkron di pusat_notifikasi; kirim WebPush cURL di background agar respons instan
+            // Notifikasi Lonceng sudah tersimpan sinkron di pusat_notifikasi; kirim WebPush & WhatsApp di background agar respons instan
             @ignore_user_abort(true);
             if (class_exists('PusatNotifikasiModel')) {
                 PusatNotifikasiModel::flushDeferredWebPush();
+            }
+            if (class_exists('CutiModel')) {
+                CutiModel::flushDeferredWaQueue();
             }
             exit;
         } catch (Throwable $e) {
