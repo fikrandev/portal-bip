@@ -116,6 +116,7 @@ class AutoMigrate
             '2026_12_08_000078_add_perangkat_folder_deadline_and_rbac'    => 'migration078AddPerangkatFolderDeadlineAndRbac',
             '2026_12_09_000079_add_perangkat_submission_tracking'         => 'migration079AddPerangkatSubmissionTracking',
             '2026_12_21_000080_remove_kelola_kelas_module'              => 'migration080RemoveKelolaKelasModule',
+            '2026_12_21_000081_rename_kelola_ibadah_pegawai'            => 'migration081RenameKelolaIbadahPegawai',
         ];
     }
     /**
@@ -3525,7 +3526,7 @@ class AutoMigrate
             'kelola-cuti'                   => ['slug' => 'cuti.dashboard', 'name' => 'Dashboard Cuti', 'desc' => 'Akses fitur dan widget status pengajuan & approval cuti pada dashboard'],
             'kelola-quran-pegawai'          => ['slug' => 'quran_pegawai.dashboard', 'name' => 'Dashboard Qur\'an Pegawai', 'desc' => 'Akses fitur dan widget tilawah Al-Quran pegawai pada dashboard'],
             'kelola-kpi'                    => ['slug' => 'kpi.dashboard', 'name' => 'Dashboard KPI', 'desc' => 'Akses fitur dan widget evaluasi kinerja & KPI pegawai pada dashboard'],
-            'kelola-ibadah-guru'            => ['slug' => 'ibadah_guru.dashboard', 'name' => 'Dashboard Ibadah Guru', 'desc' => 'Akses fitur dan widget mutaba\'ah ibadah harian guru pada dashboard'],
+            'kelola-ibadah-guru'            => ['slug' => 'ibadah_guru.dashboard', 'name' => 'Dashboard Ibadah Pegawai', 'desc' => 'Akses fitur dan widget mutaba\'ah ibadah harian pegawai pada dashboard'],
             'kelola-spmb'                   => ['slug' => 'spmb.dashboard', 'name' => 'Dashboard SPMB', 'desc' => 'Akses fitur dan widget analitik pendaftar & seleksi SPMB pada dashboard'],
             'kelola-pelanggaran-siswa'      => ['slug' => 'pelanggaran_siswa.dashboard', 'name' => 'Dashboard Pelanggaran Siswa', 'desc' => 'Akses fitur dan widget rekap poin kedisiplinan siswa pada dashboard'],
             'kelola-izin-guru'              => ['slug' => 'izin_guru.dashboard', 'name' => 'Dashboard Izin Guru', 'desc' => 'Akses fitur dan widget pengajuan izin guru pada dashboard'],
@@ -5574,6 +5575,41 @@ class AutoMigrate
             }
         } catch (Throwable $e) {
             error_log('migration080RemoveKelolaKelasModule error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 081. Ganti nama tampilan modul Kelola Ibadah Guru menjadi Kelola Ibadah Pegawai
+     * Slug modul (kelola-ibadah-guru) dan permission (ibadah_guru.*) dipertahankan agar kompatibel penuh.
+     */
+    protected static function migration081RenameKelolaIbadahPegawai(PDO $pdo): void
+    {
+        try {
+            $pdo->prepare(
+                "UPDATE `modules` SET `name` = ?, `description` = ? WHERE `slug` = 'kelola-ibadah-guru'"
+            )->execute([
+                'Kelola Ibadah Pegawai',
+                "Kelola dan rekap mutaba'ah ibadah harian & pekanan pegawai",
+            ]);
+        } catch (Throwable $e) {
+            error_log('migration081RenameKelolaIbadahPegawai (modules) error: ' . $e->getMessage());
+        }
+
+        try {
+            $pdo->prepare(
+                "UPDATE `permissions` SET `name` = ?, `description` = ? WHERE `slug` = 'ibadah_guru.dashboard'"
+            )->execute([
+                'Dashboard Ibadah Pegawai',
+                "Akses fitur dan widget mutaba'ah ibadah harian pegawai pada dashboard",
+            ]);
+            $pdo->prepare(
+                "UPDATE `permissions` SET `name` = ?, `description` = ? WHERE `slug` = 'ibadah_guru.approve'"
+            )->execute([
+                'Verifikasi Ibadah Pegawai',
+                "Wewenang verifikasi dan evaluasi capaian mutaba'ah ibadah pegawai",
+            ]);
+        } catch (Throwable $e) {
+            error_log('migration081RenameKelolaIbadahPegawai (permissions) error: ' . $e->getMessage());
         }
     }
 }

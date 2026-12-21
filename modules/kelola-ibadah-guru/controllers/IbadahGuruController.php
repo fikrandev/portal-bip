@@ -140,7 +140,7 @@ class IbadahGuruController
     }
 
     /**
-     * Bangun seluruh dataset untuk halaman Kelola Ibadah Guru & Cetak
+     * Bangun seluruh dataset untuk halaman Kelola Ibadah Pegawai & Cetak
      */
     private static function buildDataContext(): array
     {
@@ -156,13 +156,13 @@ class IbadahGuruController
             || Auth::isSuperAdmin();
         $canDelete = RBAC::hasPermission('ibadah_guru.delete') || Auth::isSuperAdmin();
 
-        $defaultTab = $canViewAll ? 'dashboard' : 'ibadah_saya';
+        $defaultTab = 'dashboard';
         $activeTab = trim((string)($_GET['tab'] ?? $defaultTab));
-        if (!in_array($activeTab, ['ibadah_saya', 'dashboard', 'harian', 'rekap', 'pengingat'], true)) {
+        if (!in_array($activeTab, ['dashboard', 'harian', 'rekap', 'pengingat'], true)) {
             $activeTab = $defaultTab;
         }
-        if (!$canViewAll && $activeTab !== 'ibadah_saya') {
-            $activeTab = 'ibadah_saya';
+        if (!$canViewAll && $activeTab !== 'dashboard') {
+            $activeTab = 'dashboard';
         }
 
         $previewGuruId = (Auth::isSuperAdmin() && !empty($_GET['my_guru_id'])) ? (int)$_GET['my_guru_id'] : null;
@@ -486,17 +486,17 @@ class IbadahGuruController
     }
 
     /**
-     * Halaman Utama Kelola & Rekap Ibadah Harian Guru
+     * Halaman Utama Kelola & Rekap Ibadah Harian Pegawai
      */
     public static function index(): void
     {
         $ctx = self::buildDataContext();
         extract($ctx);
 
-        $pageTitle = 'Rekap & Mutaba\'ah Ibadah Guru';
+        $pageTitle = 'Kelola & Rekap Mutaba\'ah Ibadah Pegawai';
         $breadcrumbs = [
             ['label' => 'Kepegawaian', 'url' => url('kelola-pegawai')],
-            ['label' => 'Kelola Ibadah Guru']
+            ['label' => 'Kelola Ibadah Pegawai']
         ];
 
         ob_start();
@@ -507,13 +507,13 @@ class IbadahGuruController
     }
 
     /**
-     * Simpan / Perbarui Data Ibadah Harian (dari Tab Isi Ibadah Saya maupun Modal Admin)
+     * Simpan / Perbarui Data Ibadah Harian Pegawai
      */
     public static function store(): void
     {
-        $returnTab = trim((string)($_POST['return_tab'] ?? 'ibadah_saya'));
-        if (!in_array($returnTab, ['ibadah_saya', 'dashboard', 'harian', 'rekap'], true)) {
-            $returnTab = 'ibadah_saya';
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'dashboard'));
+        if (!in_array($returnTab, ['dashboard', 'harian', 'rekap'], true)) {
+            $returnTab = 'dashboard';
         }
         $tanggalPost = trim((string)($_POST['tanggal'] ?? date('Y-m-d')));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggalPost)) {

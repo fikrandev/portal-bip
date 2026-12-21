@@ -105,8 +105,7 @@ if (!function_exists('getPersonalModuleSubItems')) {
 
             case 'kelola-ibadah-guru':
                 $raw = [
-                    ['label' => 'Isi Ibadah Harian Saya',  'url' => url('kelola-ibadah-guru?tab=ibadah_saya'), 'match' => '/kelola-ibadah-guru', 'tab' => 'ibadah_saya', 'js_fn' => 'switchIbadahTab'],
-                    ['label' => 'Dashboard Ibadah',        'url' => url('kelola-ibadah-guru?tab=dashboard'),   'match' => '/kelola-ibadah-guru', 'tab' => 'dashboard',   'js_fn' => 'switchIbadahTab', 'default_tab' => true],
+                    ['label' => 'Dashboard',               'url' => url('kelola-ibadah-guru?tab=dashboard'),   'match' => '/kelola-ibadah-guru', 'tab' => 'dashboard',   'js_fn' => 'switchIbadahTab', 'default_tab' => true],
                     ['label' => 'Riwayat Ibadah Harian',   'url' => url('kelola-ibadah-guru?tab=harian'),      'match' => '/kelola-ibadah-guru', 'tab' => 'harian',      'js_fn' => 'switchIbadahTab'],
                     ['label' => 'Rekap & Matriks Ibadah',  'url' => url('kelola-ibadah-guru?tab=rekap'),       'match' => '/kelola-ibadah-guru', 'tab' => 'rekap',       'js_fn' => 'switchIbadahTab'],
                 ];

@@ -43,13 +43,13 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
             <div>
                 <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/70 text-emerald-700 text-xs font-bold mb-2">
                     <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
-                    Sinkronisasi Langsung dengan Portal Guru Mobile
+                    Sinkronisasi Langsung dengan Portal Mobile
                 </div>
                 <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                    Rekap & Mutaba'ah Ibadah Harian Guru
+                    Kelola & Rekap Mutaba'ah Ibadah Pegawai
                 </h1>
                 <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
-                    Pemantauan Sholat 5 Waktu, Tilawah Al-Qur'an, Dzikir Pagi/Petang, dan Tadabbur Harian Guru & Pegawai.
+                    Pemantauan Sholat 5 Waktu, Tilawah Al-Qur'an, Dzikir Pagi/Petang, Tadabbur, dan Qiyamul Lail Pegawai.
                 </p>
             </div>
 
@@ -82,16 +82,6 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         <!-- Tabs -->
         <div class="pt-4 flex items-center gap-2 overflow-x-auto no-scrollbar">
             <button type="button"
-                    onclick="switchIbadahTab('ibadah_saya')"
-                    data-ibadah-tab-btn="ibadah_saya"
-                    class="ibadah-tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all <?= $activeTab === 'ibadah_saya' ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/70' ?>">
-                <span>✍️</span>
-                <span>Isi Ibadah Saya</span>
-                <span class="px-2 py-0.5 text-[10px] rounded-full <?= $activeTab === 'ibadah_saya' ? 'bg-black/20 text-white' : 'bg-emerald-600 text-white' ?> font-extrabold"><?= (int)($myTodayState['sholat_count'] ?? 0) ?>/5 Sholat</span>
-            </button>
-
-            <?php if ($canViewAll): ?>
-            <button type="button"
                     onclick="switchIbadahTab('dashboard')"
                     data-ibadah-tab-btn="dashboard"
                     class="ibadah-tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all <?= $activeTab === 'dashboard' ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80' ?>">
@@ -99,12 +89,13 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <span>Dashboard</span>
             </button>
 
+            <?php if ($canViewAll): ?>
             <button type="button"
                     onclick="switchIbadahTab('harian')"
                     data-ibadah-tab-btn="harian"
                     class="ibadah-tab-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all <?= $activeTab === 'harian' ? 'bg-primary-600 text-white shadow-md shadow-primary-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80' ?>">
                 <span>📅</span>
-                <span>Data Harian Guru</span>
+                <span>Data Harian Pegawai</span>
                 <span class="px-2 py-0.5 text-[10px] rounded-full bg-black/15 font-extrabold"><?= (int)$kpiDaily['sudah_isi'] ?>/<?= (int)$kpiDaily['total_guru'] ?></span>
             </button>
 
@@ -361,9 +352,8 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         </div>
     </div>
 
-    <?php if ($canViewAll): ?>
     <!-- ===================================================================== -->
-    <!-- TAB 2: DASHBOARD MONITORING IBADAH HARIAN                             -->
+    <!-- TAB 1: DASHBOARD MONITORING IBADAH HARIAN                             -->
     <!-- ===================================================================== -->
     <div id="tab-panel-dashboard" class="ibadah-tab-panel space-y-6 <?= $activeTab === 'dashboard' ? '' : 'hidden' ?>">
 
@@ -375,17 +365,17 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <input type="date" name="tanggal" value="<?= e($tanggal) ?>" onchange="this.form.submit()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-slate-50">
             </div>
             <div class="text-xs text-slate-500">
-                Menampilkan capaian ibadah guru untuk tanggal <strong><?= date('d F Y', strtotime($tanggal)) ?></strong>
+                Menampilkan capaian ibadah pegawai untuk tanggal <strong><?= date('d F Y', strtotime($tanggal)) ?></strong>
             </div>
         </form>
 
         <!-- 4 KPI Cards -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-sm">
-                <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Guru Mengisi Mutaba'ah</p>
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Pegawai Mengisi Mutaba'ah</p>
                 <div class="mt-2 flex items-baseline gap-2">
                     <span class="text-3xl font-black text-slate-900"><?= (int)$kpiDaily['sudah_isi'] ?></span>
-                    <span class="text-sm font-bold text-slate-400">/ <?= (int)$kpiDaily['total_guru'] ?> Guru</span>
+                    <span class="text-sm font-bold text-slate-400">/ <?= (int)$kpiDaily['total_guru'] ?> Pegawai</span>
                 </div>
                 <div class="mt-3 w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div class="h-full bg-emerald-500 rounded-full" style="width: <?= min(100, $persenPengisian) ?>%"></div>
@@ -397,7 +387,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <p class="text-xs font-bold text-slate-400 uppercase tracking-wider">Sholat 5 Waktu Lengkap</p>
                 <div class="mt-2 flex items-baseline gap-2">
                     <span class="text-3xl font-black text-emerald-700"><?= (int)$kpiDaily['sholat_lengkap'] ?></span>
-                    <span class="text-xs font-bold text-slate-400">Guru (5/5)</span>
+                    <span class="text-xs font-bold text-slate-400">Pegawai (5/5)</span>
                 </div>
                 <div class="mt-3 flex items-center gap-2 text-[11px] font-bold">
                     <span class="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 border border-pink-200">🏠 <?= (int)$kpiDaily['sholat_rumah'] ?> Rumah</span>
@@ -434,7 +424,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                         <span class="text-xs font-bold text-slate-400">4/4 Penuh</span>
                     </div>
                 </div>
-                <p class="text-[11px] text-slate-500 mt-3">Belum mengisi: <strong><?= (int)$kpiDaily['belum_isi'] ?></strong> Guru</p>
+                <p class="text-[11px] text-slate-500 mt-3">Belum mengisi: <strong><?= (int)$kpiDaily['belum_isi'] ?></strong> Pegawai</p>
             </div>
         </div>
 
@@ -442,8 +432,8 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                 <div>
-                    <h3 class="font-black text-slate-900 text-sm sm:text-base">Ringkasan Pelaksanaan Ibadah Guru (<?= date('d M Y', strtotime($tanggal)) ?>)</h3>
-                    <p class="text-xs text-slate-500">Menampilkan status pengisian harian seluruh guru aktif.</p>
+                    <h3 class="font-black text-slate-900 text-sm sm:text-base">Ringkasan Pelaksanaan Ibadah Pegawai (<?= date('d M Y', strtotime($tanggal)) ?>)</h3>
+                    <p class="text-xs text-slate-500">Menampilkan status pengisian harian seluruh pegawai aktif.</p>
                 </div>
                 <button type="button" onclick="switchIbadahTab('harian')" class="text-xs font-bold text-primary-600 hover:text-primary-700">
                     Lihat Detail Lengkap →
@@ -453,7 +443,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="bg-slate-50 border-b border-slate-100 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                            <th class="px-5 py-3">Guru / Pegawai</th>
+                            <th class="px-5 py-3">Pegawai</th>
                             <th class="px-4 py-3 text-center">L/P</th>
                             <th class="px-4 py-3 text-center">Sholat 5 Waktu</th>
                             <th class="px-4 py-3 text-center">Tilawah</th>
@@ -501,8 +491,9 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         </div>
     </div>
 
+    <?php if ($canViewAll): ?>
     <!-- ===================================================================== -->
-    <!-- TAB 3: DATA HARIAN IBADAH GURU (DETAIL PER WAKTU & LOKASI)            -->
+    <!-- TAB 2: DATA HARIAN IBADAH PEGAWAI (DETAIL PER WAKTU & LOKASI)         -->
     <!-- ===================================================================== -->
     <div id="tab-panel-harian" class="ibadah-tab-panel space-y-5 <?= $activeTab === 'harian' ? '' : 'hidden' ?>">
 
@@ -514,7 +505,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <input type="date" name="tanggal" value="<?= e($tanggal) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800">
             </div>
             <div>
-                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Guru</label>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Pegawai</label>
                 <input type="text" name="search" value="<?= e($search) ?>" placeholder="Nama / NIY..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
             </div>
             <div>
@@ -537,7 +528,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
             <div>
                 <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status Pengisian</label>
                 <select name="status_isi" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
-                    <option value="">Semua Guru</option>
+                    <option value="">Semua Pegawai</option>
                     <option value="sudah" <?= $filterStatus === 'sudah' ? 'selected' : '' ?>>Sudah Mengisi</option>
                     <option value="belum" <?= $filterStatus === 'belum' ? 'selected' : '' ?>>Belum Mengisi</option>
                 </select>
@@ -685,7 +676,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                 <input type="date" name="end_date" value="<?= e($endDate) ?>" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800">
             </div>
             <div>
-                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Guru</label>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Pegawai</label>
                 <input type="text" name="search" value="<?= e($search) ?>" placeholder="Nama / NIY..." class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs">
             </div>
             <div>
@@ -715,7 +706,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
         <div class="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h3 class="font-black text-slate-900 text-sm sm:text-base">Rekapitulasi Capaian Ibadah Guru</h3>
+                    <h3 class="font-black text-slate-900 text-sm sm:text-base">Rekapitulasi Capaian Ibadah Pegawai</h3>
                     <p class="text-xs text-slate-500">Periode <strong><?= date('d M Y', strtotime($startDate)) ?></strong> s/d <strong><?= date('d M Y', strtotime($endDate)) ?></strong> (<?= (int)$totalDaysInRange ?> Hari)</p>
                 </div>
             </div>
@@ -724,7 +715,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
                     <thead>
                         <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                             <th class="px-4 py-3.5">No</th>
-                            <th class="px-4 py-3.5">Nama Guru</th>
+                            <th class="px-4 py-3.5">Nama Pegawai</th>
                             <th class="px-3 py-3.5 text-center">L/P</th>
                             <th class="px-3 py-3.5 text-center">Hari Mengisi</th>
                             <th class="px-3 py-3.5 text-center">Total Sholat</th>
@@ -958,13 +949,13 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
 
 </div>
 
-<!-- Modal Input / Koreksi Ibadah Guru (Admin) -->
+<!-- Modal Input / Koreksi Ibadah Pegawai (Admin) -->
 <?php if ($canViewAll && $canManage): ?>
 <div id="modal-admin-ibadah" class="fixed inset-0 z-50 hidden overflow-y-auto bg-slate-900/60 backdrop-blur-xs p-4 flex items-center justify-center">
     <div class="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto">
         <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
             <div>
-                <h3 class="font-black text-slate-900 text-base">Input / Koreksi Mutaba'ah Ibadah Guru</h3>
+                <h3 class="font-black text-slate-900 text-base">Input / Koreksi Mutaba'ah Ibadah Pegawai</h3>
                 <p class="text-xs text-slate-500">Perempuan otomatis diarahkan ke Tab Rumah saat centang sholat.</p>
             </div>
             <button type="button" onclick="closeAdminIbadahModal()" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/70">✕</button>
@@ -976,7 +967,7 @@ $persenPengisian = ($kpiDaily['total_guru'] ?? 0) > 0
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1">Pilih Guru</label>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Pilih Pegawai</label>
                     <select name="guru_id" id="modal-guru-id" onchange="onModalGuruChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-800" required>
                         <?php foreach ($allTeachers as $at):
                             $rawJk = strtoupper(trim((string)($at['jenis_kelamin'] ?? 'P')));

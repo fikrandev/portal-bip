@@ -700,8 +700,8 @@ class DashboardController
                             ['label' => 'Konsistensi Bulan Ini',  'pct' => $pctMonthIb, 'text' => $ibMonthDays . '/' . $dayOfMonth . ' Hari'],
                         ];
                         $widget['actions'] = [
-                            ['label' => 'Isi Ibadah Saya', 'url' => url('kelola-ibadah-guru?tab=ibadah_saya')],
-                            ['label' => 'Rekap & Matriks', 'url' => url('kelola-ibadah-guru?tab=rekap')],
+                            ['label' => 'Dashboard Ibadah', 'url' => url('kelola-ibadah-guru?tab=dashboard')],
+                            ['label' => 'Rekap & Matriks',  'url' => url('kelola-ibadah-guru?tab=rekap')],
                         ];
                         $progressValues[] = $pctMonthIb;
                         break;

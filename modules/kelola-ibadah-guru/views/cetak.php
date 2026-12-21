@@ -1,6 +1,6 @@
 <?php
 /**
- * Cetak Laporan Rekap / Data Harian Mutaba'ah Ibadah Harian Guru
+ * Cetak Laporan Rekap / Data Harian Mutaba'ah Ibadah Harian Pegawai
  */
 $appName = defined('SYS_APP_NAME') ? SYS_APP_NAME : 'Portal BIP';
 $mode = $mode ?? 'rekap';
@@ -10,7 +10,7 @@ $mode = $mode ?? 'rekap';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Laporan Mutaba'ah Ibadah Guru - <?= e($appName) ?></title>
+    <title>Laporan Mutaba'ah Ibadah Pegawai - <?= e($appName) ?></title>
     <style>
         body { font-family: Arial, Helvetica, sans-serif; color: #1e293b; margin: 20px; font-size: 11px; }
         .header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 16px; }
@@ -37,8 +37,8 @@ $mode = $mode ?? 'rekap';
     </div>
 
     <div class="header">
-        <h1>Laporan <?= $mode === 'harian' ? 'Monitoring Harian' : 'Rekapitulasi Periode' ?> Mutaba'ah Ibadah Guru</h1>
-        <p><?= e($appName) ?> &bull; Sinkronisasi Portal Guru & Portal Web</p>
+        <h1>Laporan <?= $mode === 'harian' ? 'Monitoring Harian' : 'Rekapitulasi Periode' ?> Mutaba'ah Ibadah Pegawai</h1>
+        <p><?= e($appName) ?> &bull; Sinkronisasi Portal Mobile & Portal Web</p>
     </div>
 
     <div class="meta">
@@ -57,7 +57,7 @@ $mode = $mode ?? 'rekap';
         <thead>
             <tr>
                 <th style="width:32px;">No</th>
-                <th>Nama Guru</th>
+                <th>Nama Pegawai</th>
                 <th style="width:40px;">L/P</th>
                 <th>Unit</th>
                 <th>Subuh</th>
@@ -104,7 +104,7 @@ $mode = $mode ?? 'rekap';
         <thead>
             <tr>
                 <th style="width:32px;">No</th>
-                <th>Nama Guru</th>
+                <th>Nama Pegawai</th>
                 <th>NIY</th>
                 <th style="width:40px;">L/P</th>
                 <th>Unit</th>

@@ -194,13 +194,13 @@ $modulesDefinition = [
         ]
     ],
     'kelola-ibadah-guru' => [
-        'name' => 'Kelola Ibadah Guru',
+        'name' => 'Kelola Ibadah Pegawai',
         'permissions' => [
-            ['ibadah_guru.view', 'Lihat Mutaba\'ah Ibadah', 'Melihat catatan ibadah yaumiyah guru (Shalat, Dhuha, Tahajjud, Shaum)', false],
+            ['ibadah_guru.view', 'Lihat Mutaba\'ah Ibadah', 'Melihat catatan ibadah yaumiyah pegawai (Shalat, Dhuha, Tahajjud, Shaum)', false],
             ['ibadah_guru.create', 'Input Ibadah Harian', 'Mengisi checklist mutaba\'ah ibadah harian', false],
             ['ibadah_guru.update', 'Edit Catatan Ibadah', 'Mengoreksi laporan mutaba\'ah yang telah diinput', false],
             ['ibadah_guru.delete', 'Hapus Catatan Ibadah', 'Menghapus rekaman mutaba\'ah harian', false],
-            ['ibadah_guru.approve', 'Verifikasi Ibadah Guru', 'Wewenang verifikasi dan evaluasi capaian mutaba\'ah ibadah guru', true],
+            ['ibadah_guru.approve', 'Verifikasi Ibadah Pegawai', 'Wewenang verifikasi dan evaluasi capaian mutaba\'ah ibadah pegawai', true],
         ]
     ],
     'kelola-spmb' => [
