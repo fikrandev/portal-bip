@@ -18,8 +18,8 @@
     </div>
 
     <!-- Right Quick Badge -->
-    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-        <?= $summary['pending'] ?? 1 ?> Menunggu
+    <span id="izin-pending-badge" class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+        <?= (int)($summary['pending'] ?? 0) ?> Menunggu
     </span>
 </div>
 
@@ -83,7 +83,7 @@
     <div class="space-y-3 pt-1">
         <div class="flex items-center justify-between px-1 text-xs">
             <h3 class="font-bold text-slate-800 text-xs">Riwayat Pengajuan Izin</h3>
-            <span class="text-[10px] text-slate-400 font-semibold"><?= count($records) ?> Pengajuan</span>
+            <span id="izin-count-label" class="text-[10px] text-slate-400 font-semibold"><?= count($records) ?> Pengajuan</span>
         </div>
 
         <div id="izin-list-container" class="space-y-3">
@@ -99,7 +99,7 @@
                 </div>
             <?php else: ?>
                 <?php foreach ($records as $r): ?>
-                    <div class="izin-card bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3 transition-all" data-type="<?= $r['type'] ?>">
+                    <div class="izin-card bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3 transition-all" data-type="<?= htmlspecialchars($r['type']) ?>" data-izin-id="<?= (int)($r['rawId'] ?? 0) ?>" data-status="<?= htmlspecialchars($r['status']) ?>">
                         
                         <!-- Header Bar: Type & Status Badge -->
                         <div class="flex items-center justify-between gap-2">
@@ -195,13 +195,22 @@
 
                         </div>
 
-                        <!-- Card Footer: Submitted Time -->
-                        <div class="flex items-center justify-between text-[10px] text-slate-400 px-1">
-                            <span>Diajukan: <?= htmlspecialchars($r['submittedAt']) ?></span>
-                            <?php if (!empty($r['document'])): ?>
-                                <span class="font-bold text-primary-600 flex items-center gap-1">
-                                    <i data-lucide="paperclip" class="w-3 h-3"></i> Lampiran Terlampir
-                                </span>
+                        <!-- Card Footer: Submitted Time & Cancel Action -->
+                        <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 px-1 pt-0.5">
+                            <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                                <span>Diajukan: <?= htmlspecialchars($r['submittedAt']) ?></span>
+                                <?php if (!empty($r['document'])): ?>
+                                    <span class="font-bold text-primary-600 flex items-center gap-1">
+                                        <i data-lucide="paperclip" class="w-3 h-3"></i> Lampiran
+                                    </span>
+                                <?php endif; ?>
+                            </div>
+                            <?php if ($r['status'] === 'Menunggu Persetujuan' && !empty($r['rawId'])): ?>
+                                <button type="button"
+                                        onclick="confirmCancelIzin(<?= (int)$r['rawId'] ?>, <?= htmlspecialchars(json_encode($r['id']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode($r['typeLabel']), ENT_QUOTES, 'UTF-8') ?>)"
+                                        class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10.5px] shrink-0 press-bounce cursor-pointer">
+                                    ✕ Batalkan
+                                </button>
                             <?php endif; ?>
                         </div>
 
@@ -354,7 +363,274 @@
         }, 350);
     }
 
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function updateIzinCounters() {
+        const container = document.getElementById('izin-list-container');
+        const cards = container ? container.querySelectorAll('.izin-card') : [];
+        let pendingCount = 0;
+        cards.forEach(c => {
+            if (c.getAttribute('data-status') === 'Menunggu Persetujuan') {
+                pendingCount++;
+            }
+        });
+        const countLabel = document.getElementById('izin-count-label');
+        if (countLabel) {
+            countLabel.textContent = `${cards.length} Pengajuan`;
+        }
+        const pendingBadge = document.getElementById('izin-pending-badge');
+        if (pendingBadge) {
+            pendingBadge.textContent = `${pendingCount} Menunggu`;
+        }
+    }
+
+    function ensureEmptyStateIfNeeded() {
+        const container = document.getElementById('izin-list-container');
+        if (!container) return;
+        const hasCards = container.querySelectorAll('.izin-card').length > 0;
+        const existingEmpty = document.getElementById('izin-empty-state');
+        if (!hasCards && !existingEmpty) {
+            container.innerHTML = `
+                <div id="izin-empty-state" class="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm text-center space-y-3">
+                    <div class="w-16 h-16 mx-auto rounded-3xl bg-amber-50 text-amber-600 flex items-center justify-center text-3xl">
+                        📄
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800 text-sm">Belum Ada Pengajuan Izin</h4>
+                        <p class="text-xs text-slate-400 mt-1 max-w-xs mx-auto">Anda belum memiliki riwayat pengajuan izin tidak masuk atau izin keluar. Klik tombol di atas untuk mengajukan permohonan baru.</p>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    function renderIzinCardElement(rec, highlightNew) {
+        const rawId = Number(rec.rawId || 0);
+        const type = rec.type || 'tidak_masuk';
+        const status = rec.status || 'Menunggu Persetujuan';
+        const badgeColor = rec.badgeColor || (type === 'tidak_masuk' ? 'amber' : 'blue');
+        const typeIcon = type === 'tidak_masuk' ? '🏥' : '🚪';
+
+        let statusBadgeHtml = '';
+        if (status === 'Disetujui') {
+            statusBadgeHtml = `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-primary-100 text-primary-800 shrink-0 flex items-center gap-1"><i data-lucide="check-circle" class="w-3 h-3 text-primary-600"></i> Disetujui</span>`;
+        } else if (status === 'Menunggu Persetujuan') {
+            statusBadgeHtml = `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0 flex items-center gap-1"><i data-lucide="clock" class="w-3 h-3 text-amber-600"></i> Menunggu</span>`;
+        } else {
+            statusBadgeHtml = `<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 shrink-0 flex items-center gap-1"><i data-lucide="x-circle" class="w-3 h-3 text-rose-600"></i> Ditolak</span>`;
+        }
+
+        const dateDisplay = escapeHtml(rec.startDate || '-')
+            + (rec.startDate && rec.endDate && rec.startDate !== rec.endDate ? ` s.d. ${escapeHtml(rec.endDate)}` : '')
+            + (rec.timeRange ? ` (${escapeHtml(rec.timeRange)})` : '');
+
+        const classHtml = rec.classAffected
+            ? `<div class="flex items-center justify-between text-slate-700"><span class="text-slate-400 font-semibold text-[11px]">Kelas Terdampak:</span><span class="font-bold text-primary-700">${escapeHtml(rec.classAffected)}</span></div>`
+            : '';
+
+        const taskHtml = rec.taskGiven
+            ? `<div class="text-slate-700 pt-1 border-t border-slate-200/60"><span class="text-slate-400 font-semibold text-[11px] block mb-0.5">Tugas untuk Siswa:</span><p class="font-semibold text-primary-800 leading-relaxed">${escapeHtml(rec.taskGiven)}</p></div>`
+            : '';
+
+        let stepsHtml = '';
+        if (Array.isArray(rec.approvalSteps) && rec.approvalSteps.length > 0) {
+            const pills = rec.approvalSteps.map(ast => {
+                const st = ast.status || 'Pending';
+                let asCls = 'bg-amber-50 text-amber-800 border-amber-200';
+                let asIcon = '⏳';
+                if (st === 'Disetujui') { asCls = 'bg-emerald-50 text-emerald-700 border-emerald-200'; asIcon = '✓'; }
+                else if (st === 'Ditolak') { asCls = 'bg-rose-50 text-rose-700 border-rose-200'; asIcon = '✕'; }
+                else if (st === 'Dilewati') { asCls = 'bg-slate-100 text-slate-400 border-slate-200 line-through'; asIcon = '–'; }
+                const label = ast.approver_pegawai_nama || ast.approver_role || ast.step_nama || '';
+                return `<span class="px-2 py-0.5 rounded-lg text-[10px] font-bold border ${asCls}">${asIcon} T${Number(ast.step_order || 1)}: ${escapeHtml(label)}</span>`;
+            }).join('');
+            stepsHtml = `<div class="pt-1.5 border-t border-slate-200/60"><span class="text-slate-400 font-semibold text-[11px] block mb-1">Progres Approval Hierarki:</span><div class="flex flex-wrap gap-1">${pills}</div></div>`;
+        }
+
+        const docHtml = rec.document
+            ? `<span class="font-bold text-primary-600 flex items-center gap-1"><i data-lucide="paperclip" class="w-3 h-3"></i> Lampiran</span>`
+            : '';
+
+        const cancelBtnHtml = (status === 'Menunggu Persetujuan' && rawId > 0)
+            ? `<button type="button" class="btn-cancel-izin px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[10.5px] shrink-0 press-bounce cursor-pointer">✕ Batalkan</button>`
+            : '';
+
+        const card = document.createElement('div');
+        card.className = 'izin-card bg-white rounded-3xl p-4 space-y-3 transition-all ' + (highlightNew ? 'shadow-md border-2 border-primary-500/50 bg-primary-50/20' : 'shadow-sm border border-slate-100');
+        card.setAttribute('data-type', type);
+        card.setAttribute('data-izin-id', String(rawId));
+        card.setAttribute('data-status', status);
+
+        card.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-8 h-8 rounded-xl bg-${escapeHtml(badgeColor)}-50 text-${escapeHtml(badgeColor)}-700 flex items-center justify-center text-sm font-bold shrink-0">
+                        ${typeIcon}
+                    </span>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <h4 class="font-black text-slate-900 text-xs truncate leading-tight">${escapeHtml(rec.typeLabel || 'Pengajuan Izin')}</h4>
+                            ${highlightNew ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-700 font-extrabold text-[9px]">Baru</span>' : ''}
+                        </div>
+                        <p class="text-[10px] text-slate-400 font-semibold mt-0.5">${escapeHtml(rec.id || '')}</p>
+                    </div>
+                </div>
+                ${statusBadgeHtml}
+            </div>
+            <div class="bg-slate-50 rounded-2xl p-3 border border-slate-100 space-y-2 text-xs">
+                <div class="flex items-center justify-between text-slate-700">
+                    <span class="text-slate-400 font-semibold text-[11px]">Waktu:</span>
+                    <span class="font-bold text-slate-800">${dateDisplay}</span>
+                </div>
+                ${classHtml}
+                <div class="text-slate-700 pt-1 border-t border-slate-200/60">
+                    <span class="text-slate-400 font-semibold text-[11px] block mb-0.5">Alasan:</span>
+                    <p class="font-medium text-slate-800 leading-relaxed">${escapeHtml(rec.reason || '-')}</p>
+                </div>
+                ${taskHtml}
+                ${stepsHtml}
+                <div class="flex items-center justify-between text-slate-700 pt-1 border-t border-slate-200/60">
+                    <span class="text-slate-400 font-semibold text-[11px]">Guru Pengganti:</span>
+                    <span class="font-bold text-slate-800">${escapeHtml(rec.substituteTeacher || '-')}</span>
+                </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400 px-1 pt-0.5">
+                <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span>Diajukan: ${escapeHtml(rec.submittedAt || 'Baru saja')}</span>
+                    ${docHtml}
+                </div>
+                ${cancelBtnHtml}
+            </div>
+        `;
+
+        const cancelBtn = card.querySelector('.btn-cancel-izin');
+        if (cancelBtn) {
+            cancelBtn.addEventListener('click', () => {
+                confirmCancelIzin(rawId, rec.id || ('IZN-' + rawId), rec.typeLabel || 'Pengajuan Izin');
+            });
+        }
+        return card;
+    }
+
+    function prependIzinCard(rec) {
+        if (!rec) return;
+        const container = document.getElementById('izin-list-container');
+        if (!container) return;
+
+        const emptyState = document.getElementById('izin-empty-state');
+        if (emptyState) emptyState.remove();
+
+        const card = renderIzinCardElement(rec, true);
+        container.insertBefore(card, container.firstChild);
+
+        setIzinTypeFilter(activeIzinFilter);
+        updateIzinCounters();
+        if (window.lucide) window.lucide.createIcons();
+
+        setTimeout(() => {
+            card.classList.remove('border-2', 'border-primary-500/50', 'bg-primary-50/20', 'shadow-md');
+            card.classList.add('border', 'border-slate-100', 'shadow-sm');
+        }, 3500);
+
+        setTimeout(() => {
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+    }
+
+    function confirmCancelIzin(rawId, nomorIzin, typeLabel) {
+        if (!rawId) {
+            AndroidUI.toast('ID pengajuan izin tidak valid.', 'error');
+            return;
+        }
+        AndroidUI.bottomSheet({
+            title: 'Batalkan Pengajuan Izin?',
+            subtitle: `${nomorIzin || ('#' + rawId)} • ${typeLabel || 'Izin'}`,
+            icon: '⚠️',
+            iconBg: 'bg-rose-100 text-rose-600',
+            content: `
+                <div class="space-y-3 pt-1 text-left">
+                    <p class="text-xs text-slate-600 leading-relaxed bg-rose-50/70 border border-rose-100 rounded-2xl p-3">
+                        Pengajuan izin yang dibatalkan akan <strong>dihapus dari daftar approval</strong> dan notifikasi pembatalan akan dikirim ke admin.
+                    </p>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Alasan Pembatalan (Opsional)</label>
+                        <textarea id="modal-batal-izin-alasan" rows="2" placeholder="Contoh: Salah input tanggal / jadwal berubah..." class="w-full px-3.5 py-2 text-xs bg-slate-50 rounded-2xl border border-slate-200 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500 shadow-inner resize-none"></textarea>
+                    </div>
+                </div>
+            `,
+            actions: [
+                {
+                    text: 'Tutup',
+                    className: 'flex-1 py-3 bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl text-center'
+                },
+                {
+                    text: 'Ya, Batalkan',
+                    className: 'flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-2xl shadow-md shadow-rose-600/20 text-center press-bounce',
+                    autoClose: false,
+                    onClick: (e, btn) => {
+                        executeCancelIzin(rawId, btn);
+                    }
+                }
+            ]
+        });
+    }
+
+    async function executeCancelIzin(rawId, btn) {
+        if (window._izinCancelling) return;
+        window._izinCancelling = true;
+        const alasanBatal = (document.getElementById('modal-batal-izin-alasan')?.value || '').trim();
+        AndroidUI.setButtonLoading(btn, 'Membatalkan...');
+
+        try {
+            const formData = new FormData();
+            formData.append('izin_id', String(rawId));
+            formData.append('alasan_batal', alasanBatal);
+
+            const res = await fetch('<?= url("mobile/izin/cancel") ?>', {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: formData
+            });
+            const data = await res.json();
+            AndroidUI.resetButton(btn);
+
+            if (data && data.success) {
+                AndroidUI.closeBottomSheet();
+                const card = document.querySelector(`.izin-card[data-izin-id="${rawId}"]`);
+                if (card) {
+                    card.style.opacity = '0';
+                    card.style.transform = 'scale(0.96)';
+                    setTimeout(() => {
+                        card.remove();
+                        updateIzinCounters();
+                        ensureEmptyStateIfNeeded();
+                    }, 220);
+                } else {
+                    updateIzinCounters();
+                    ensureEmptyStateIfNeeded();
+                }
+                AndroidUI.toast(data.message || 'Pengajuan izin berhasil dibatalkan.', 'success');
+            } else {
+                AndroidUI.toast((data && data.message) || 'Gagal membatalkan pengajuan izin.', 'error');
+            }
+        } catch (err) {
+            AndroidUI.resetButton(btn);
+            AndroidUI.toast('Terjadi kesalahan koneksi saat membatalkan izin.', 'error');
+        } finally {
+            window._izinCancelling = false;
+        }
+    }
+
     async function submitIzin(type, btn) {
+        if (window._izinSubmitting) return;
         const isFullDay = type === 'tidak_masuk';
         const reason = document.getElementById('modal-izin-reason')?.value.trim();
         const substitute = document.getElementById('modal-izin-substitute')?.value || '';
@@ -370,10 +646,20 @@
         formData.append('alasan', reason);
         formData.append('guru_pengganti', substitute);
 
+        let fallbackStart = new Date().toISOString().split('T')[0];
+        let fallbackEnd = fallbackStart;
+        let fallbackKat = 'Sakit';
+        let fallbackTimeRange = null;
+        let fallbackClass = null;
+        let fallbackTask = null;
+
         if (isFullDay) {
             const kategori = document.getElementById('modal-izin-kategori')?.value || 'Sakit';
-            const startDate = document.getElementById('modal-izin-start')?.value || '';
+            const startDate = document.getElementById('modal-izin-start')?.value || fallbackStart;
             const endDate = document.getElementById('modal-izin-end')?.value || startDate;
+            fallbackKat = kategori;
+            fallbackStart = startDate;
+            fallbackEnd = endDate;
             formData.append('kategori', kategori);
             formData.append('tanggal_mulai', startDate);
             formData.append('tanggal_selesai', endDate);
@@ -382,23 +668,28 @@
             const timeIn = document.getElementById('modal-izin-time-in')?.value || '';
             const classImpact = document.getElementById('modal-izin-class-impact')?.value || '';
             const task = document.getElementById('modal-izin-task')?.value || '';
+            if (timeOut && timeIn) fallbackTimeRange = `${timeOut} - ${timeIn} WITA`;
+            fallbackClass = classImpact || null;
+            fallbackTask = task || null;
             formData.append('jam_keluar', timeOut);
             formData.append('jam_kembali', timeIn);
             formData.append('kelas_terdampak', classImpact);
             formData.append('tugas_siswa', task);
-            formData.append('tanggal_mulai', new Date().toISOString().split('T')[0]);
-            formData.append('tanggal_selesai', new Date().toISOString().split('T')[0]);
+            formData.append('tanggal_mulai', fallbackStart);
+            formData.append('tanggal_selesai', fallbackEnd);
         }
 
         if (fileInput && fileInput.files && fileInput.files[0]) {
             formData.append('lampiran', fileInput.files[0]);
         }
 
+        window._izinSubmitting = true;
         AndroidUI.setButtonLoading(btn, 'Mengirim Pengajuan...');
 
         try {
             const res = await fetch('<?= url("mobile/izin/submit") ?>', {
                 method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 body: formData
             });
             const data = await res.json();
@@ -407,13 +698,35 @@
 
             if (data.success) {
                 AndroidUI.closeBottomSheet();
+                const newRec = data.record || {
+                    rawId: 0,
+                    id: data.nomor_izin || 'Baru',
+                    type: type,
+                    typeLabel: isFullDay ? `Izin Tidak Masuk (${fallbackKat})` : 'Izin Keluar / Tidak Mengajar',
+                    badgeColor: isFullDay ? 'amber' : 'blue',
+                    startDate: fallbackStart,
+                    endDate: fallbackEnd,
+                    timeRange: fallbackTimeRange,
+                    classAffected: fallbackClass,
+                    taskGiven: fallbackTask,
+                    reason: reason,
+                    document: (fileInput && fileInput.files && fileInput.files[0]) ? fileInput.files[0].name : null,
+                    status: 'Menunggu Persetujuan',
+                    statusBadge: 'amber',
+                    submittedAt: 'Baru saja',
+                    substituteTeacher: substitute || '-',
+                    approvalSteps: []
+                };
+                prependIzinCard(newRec);
+                AndroidUI.toast(data.message || 'Pengajuan izin berhasil dikirim!', 'success');
                 AndroidUI.success({
                     title: 'Pengajuan Terkirim! 📄✓',
                     subtitle: 'Nomor: ' + (data.nomor_izin || 'Tersimpan'),
                     message: data.message || 'Pengajuan izin Anda berhasil dikirim ke pimpinan sekolah.',
-                    buttonText: 'OK',
+                    buttonText: 'Lihat Daftar',
                     onClick: () => {
-                        window.location.reload();
+                        const firstCard = document.querySelector('#izin-list-container .izin-card');
+                        if (firstCard) firstCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
                 });
             } else {
@@ -422,6 +735,8 @@
         } catch (err) {
             AndroidUI.resetButton(btn);
             AndroidUI.toast('Terjadi kesalahan koneksi saat mengirim pengajuan.', 'error');
+        } finally {
+            window._izinSubmitting = false;
         }
     }
 

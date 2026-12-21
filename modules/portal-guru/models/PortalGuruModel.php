@@ -283,6 +283,7 @@ class PortalGuruModel
             }
 
             $records[] = [
+                'rawId' => (int)$r['id'],
                 'id' => $r['nomor_izin'] ?: ('IZN-' . str_pad((string)$r['id'], 4, '0', STR_PAD_LEFT)),
                 'type' => $type,
                 'typeLabel' => $typeLabel,

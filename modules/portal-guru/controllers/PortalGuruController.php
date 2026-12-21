@@ -4658,22 +4658,184 @@ class PortalGuruController
             ]);
 
             $newIzinId = (int)$db->lastInsertId();
+            $approvalSteps = [];
+            $insertedRow = null;
             if ($newIzinId > 0) {
                 $izinModelFile = BASE_PATH . '/modules/kelola-izin-guru/models/IzinPegawaiModel.php';
                 if (is_file($izinModelFile)) {
                     require_once $izinModelFile;
                     IzinPegawaiModel::onMobileIzinSubmitted($newIzinId, $pegawaiId, $jenisIzin, $submitterUserId > 0 ? $submitterUserId : null);
                 }
+                try {
+                    $insertedRow = $db->find("SELECT * FROM izin_guru WHERE id = ? LIMIT 1", [$newIzinId]);
+                    $approvalSteps = $db->findAll("
+                        SELECT s.*, ap.nama AS approver_pegawai_nama
+                        FROM izin_pengajuan_step s
+                        LEFT JOIN pegawai ap ON ap.id = s.approver_pegawai_id
+                        WHERE s.izin_id = ?
+                        ORDER BY s.step_order ASC
+                    ", [$newIzinId]);
+                } catch (Throwable $eStep) {}
             }
 
+            $rRow = is_array($insertedRow) ? $insertedRow : [
+                'id'               => $newIzinId,
+                'nomor_izin'       => $nomorIzin,
+                'jenis_izin'       => $jenisIzin,
+                'kategori'         => $kategori,
+                'tanggal_mulai'    => $tanggalMulai,
+                'tanggal_selesai'  => $tanggalSelesai,
+                'jam_keluar'       => $jamKeluar,
+                'jam_kembali'      => $jamKembali,
+                'kelas_terdampak'  => $kelasTerdampak ?: null,
+                'tugas_siswa'      => $tugasSiswa ?: null,
+                'guru_pengganti'   => $guruPengganti ?: null,
+                'alasan'           => $alasan,
+                'lampiran_dokumen' => $lampiran,
+                'status'           => 'Menunggu Persetujuan',
+                'created_at'       => date('Y-m-d H:i:s'),
+                'catatan_pimpinan' => null,
+            ];
+
+            $recType = $rRow['jenis_izin'] ?? $jenisIzin;
+            $recKat = $rRow['kategori'] ?? $kategori;
+            $recBadgeColor = 'amber';
+            if ($recKat === 'Dinas Luar') $recBadgeColor = 'purple';
+            elseif ($recKat === 'Keperluan Keluarga') $recBadgeColor = 'emerald';
+            elseif ($recType === 'keluar_mengajar') $recBadgeColor = 'blue';
+
+            $recDuration = '1 Hari';
+            $recTimeRange = null;
+            if ($recType === 'tidak_masuk') {
+                if (!empty($rRow['tanggal_mulai']) && !empty($rRow['tanggal_selesai'])) {
+                    try {
+                        $d1 = new DateTime($rRow['tanggal_mulai']);
+                        $d2 = new DateTime($rRow['tanggal_selesai']);
+                        $recDuration = ($d1->diff($d2)->days + 1) . ' Hari';
+                    } catch (Throwable $eDt) {}
+                }
+            } else {
+                if (!empty($rRow['jam_keluar']) && !empty($rRow['jam_kembali'])) {
+                    $recTimeRange = substr($rRow['jam_keluar'], 0, 5) . ' - ' . substr($rRow['jam_kembali'], 0, 5) . ' WITA';
+                    $recDuration = $recTimeRange;
+                } else {
+                    $recDuration = 'Keluar Sementara';
+                }
+            }
+
+            $formattedRecord = [
+                'rawId'             => (int)($rRow['id'] ?? $newIzinId),
+                'id'                => $rRow['nomor_izin'] ?: ('IZN-' . str_pad((string)$newIzinId, 4, '0', STR_PAD_LEFT)),
+                'type'              => $recType,
+                'typeLabel'         => ($recType === 'tidak_masuk') ? ('Izin Tidak Masuk' . ($recKat ? " ($recKat)" : '')) : 'Izin Keluar / Tidak Mengajar',
+                'badgeColor'        => $recBadgeColor,
+                'startDate'         => !empty($rRow['tanggal_mulai']) ? date('d M Y', strtotime($rRow['tanggal_mulai'])) : '-',
+                'endDate'           => !empty($rRow['tanggal_selesai']) ? date('d M Y', strtotime($rRow['tanggal_selesai'])) : '-',
+                'duration'          => $recDuration,
+                'timeRange'         => $recTimeRange,
+                'classAffected'     => $rRow['kelas_terdampak'] ?? null,
+                'taskGiven'         => $rRow['tugas_siswa'] ?? null,
+                'reason'            => $rRow['alasan'] ?? '-',
+                'document'          => $rRow['lampiran_dokumen'] ?? null,
+                'status'            => $rRow['status'] ?? 'Menunggu Persetujuan',
+                'statusBadge'       => 'amber',
+                'submittedAt'       => !empty($rRow['created_at']) ? date('d M Y, H:i WITA', strtotime($rRow['created_at'])) : 'Baru saja',
+                'substituteTeacher' => $rRow['guru_pengganti'] ?? '-',
+                'catatanPimpinan'   => $rRow['catatan_pimpinan'] ?? null,
+                'approvalSteps'     => $approvalSteps,
+            ];
+
             echo json_encode([
-                'success' => true,
-                'message' => 'Pengajuan izin berhasil dikirimkan dan diteruskan ke alur approval!',
-                'nomor_izin' => $nomorIzin
-            ]);
+                'success'    => true,
+                'message'    => 'Pengajuan izin berhasil dikirimkan dan diteruskan ke alur approval!',
+                'nomor_izin' => $nomorIzin,
+                'record'     => $formattedRecord,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             exit;
         } catch (Throwable $e) {
             echo json_encode(['success' => false, 'message' => 'Gagal menyimpan pengajuan: ' . $e->getMessage()]);
+            exit;
+        }
+    }
+
+    /**
+     * API: Batalkan Pengajuan Izin oleh Pegawai (Portal Mobile)
+     */
+    public static function cancelIzin(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: $teacher['id']);
+        if ($pegawaiId <= 0) {
+            echo json_encode(['success' => false, 'message' => 'Identitas pegawai tidak ditemukan.']);
+            exit;
+        }
+
+        $izinId = (int)($_POST['izin_id'] ?? 0);
+        $alasanBatal = trim((string)($_POST['alasan_batal'] ?? ''));
+
+        if ($izinId <= 0) {
+            echo json_encode(['success' => false, 'message' => 'ID pengajuan izin tidak valid.']);
+            exit;
+        }
+
+        try {
+            $db = Database::getInstance();
+            $row = $db->find("SELECT * FROM izin_guru WHERE id = ? AND guru_id = ? LIMIT 1", [$izinId, $pegawaiId]);
+            if (!$row) {
+                echo json_encode(['success' => false, 'message' => 'Pengajuan izin tidak ditemukan atau bukan milik akun Anda.']);
+                exit;
+            }
+
+            if (($row['status'] ?? '') !== 'Menunggu Persetujuan') {
+                echo json_encode(['success' => false, 'message' => 'Hanya pengajuan izin yang masih Menunggu Persetujuan yang dapat dibatalkan.']);
+                exit;
+            }
+
+            $nomor = $row['nomor_izin'] ?: ('IZN-' . $izinId);
+            require_once BASE_PATH . '/modules/kelola-izin-guru/models/IzinPegawaiModel.php';
+            IzinPegawaiModel::deleteIzin($izinId);
+
+            // Kirim notifikasi lonceng pembatalan izin ke Admin (WebPush ditunda agar respons instan)
+            try {
+                $notifPath = BASE_PATH . '/modules/pusat-notifikasi/models/PusatNotifikasiModel.php';
+                if (file_exists($notifPath)) {
+                    require_once $notifPath;
+                    $namaPeg = (string)($teacher['name'] ?? 'Pegawai');
+                    PusatNotifikasiModel::notifyAdmins([
+                        'judul'           => "Pengajuan Izin Dibatalkan: {$namaPeg}",
+                        'pesan'           => "[{$nomor}] {$namaPeg} membatalkan pengajuan izinnya" . ($alasanBatal !== '' ? " (Alasan: {$alasanBatal})." : '.'),
+                        'link_url'        => '/kelola-izin-guru?tab=pengajuan',
+                        'link_label'      => 'Lihat Daftar Izin',
+                        'prioritas'       => 'info',
+                        'target_platform' => 'both',
+                        'topic'           => 'izin_pegawai_cancel',
+                        'created_by'      => (int)($teacher['user_id'] ?? 0) ?: null,
+                        'created_by_name' => $namaPeg,
+                        'defer_web_push'  => true,
+                    ], null, ['izin_guru.approve']);
+                }
+            } catch (Throwable $eNotif) {}
+
+            echo json_encode([
+                'success'    => true,
+                'izin_id'    => $izinId,
+                'nomor_izin' => $nomor,
+                'message'    => "Pengajuan izin [{$nomor}] berhasil dibatalkan dan dihapus.",
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            if (function_exists('fastcgi_finish_request')) {
+                @fastcgi_finish_request();
+            }
+            @ignore_user_abort(true);
+            if (class_exists('PusatNotifikasiModel')) {
+                PusatNotifikasiModel::flushDeferredWebPush();
+            }
+            exit;
+        } catch (Throwable $e) {
+            echo json_encode(['success' => false, 'message' => 'Gagal membatalkan pengajuan izin: ' . $e->getMessage()]);
             exit;
         }
     }

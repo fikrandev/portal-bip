@@ -555,12 +555,25 @@ $renderStepTrail = function (array $row): string {
                                     <?php endif; ?>
                                     <a href="<?= url('kelola-izin-guru/cetak/' . (int)$row['id']) ?>" target="_blank" data-no-pjax
                                        class="inline-block px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">Cetak</a>
+                                    <?php
+                                        $isOwnPending = ($row['status'] === 'Menunggu Persetujuan') && (
+                                            ((int)($row['guru_id'] ?? 0) > 0 && (int)$row['guru_id'] === (int)($viewerContext['pegawai_id'] ?? 0))
+                                            || ((int)($row['user_id'] ?? 0) > 0 && (int)$row['user_id'] === (int)Auth::id())
+                                        );
+                                    ?>
                                     <?php if ($canDelete): ?>
                                         <form method="POST" action="<?= url('kelola-izin-guru/pengajuan/delete') ?>" onsubmit="return confirm('Hapus permanen data pengajuan izin ini?')" class="inline">
                                             <?= CSRF::field() ?>
                                             <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
                                             <input type="hidden" name="return_tab" value="pengajuan">
                                             <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold cursor-pointer">Hapus</button>
+                                        </form>
+                                    <?php elseif ($isOwnPending): ?>
+                                        <form method="POST" action="<?= url('kelola-izin-guru/pengajuan/cancel') ?>" onsubmit="return confirm('Batalkan pengajuan izin ini? Data akan dihapus dari daftar approval.')" class="inline">
+                                            <?= CSRF::field() ?>
+                                            <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+                                            <input type="hidden" name="return_tab" value="pengajuan">
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer">Batalkan</button>
                                         </form>
                                     <?php endif; ?>
                                 </td>

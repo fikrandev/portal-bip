@@ -349,6 +349,49 @@ class IzinGuruController
     }
 
     /**
+     * Batalkan pengajuan izin oleh pemiliknya sendiri (status masih Menunggu Persetujuan) atau admin
+     */
+    public static function cancelPengajuan(): void
+    {
+        $returnTab = trim((string)($_POST['return_tab'] ?? 'pengajuan')) ?: 'pengajuan';
+        if (!CSRF::validate()) {
+            Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), 'Token keamanan tidak valid.', 'error');
+        }
+        try {
+            $id = (int)($_POST['id'] ?? 0);
+            if ($id <= 0) {
+                throw new Exception('ID izin tidak valid.');
+            }
+
+            IzinPegawaiModel::init();
+            $row = Database::getInstance()->find("SELECT * FROM `izin_guru` WHERE `id` = ? LIMIT 1", [$id]);
+            if (!$row) {
+                throw new Exception('Data pengajuan izin tidak ditemukan.');
+            }
+
+            $viewerContext = self::resolveViewerContext();
+            $myPegawaiId = (int)($viewerContext['pegawai_id'] ?? 0);
+            $myUserId = (int)(Auth::id() ?? 0);
+            $isOwner = ($myPegawaiId > 0 && (int)($row['guru_id'] ?? 0) === $myPegawaiId)
+                || ($myUserId > 0 && (int)($row['user_id'] ?? 0) === $myUserId);
+            $canAdminDelete = RBAC::hasAnyPermission(['izin_guru.delete', 'izin_guru.approve']) || Auth::isSuperAdmin();
+
+            if (!$isOwner && !$canAdminDelete) {
+                throw new Exception('Anda tidak berhak membatalkan pengajuan izin ini.');
+            }
+            if (($row['status'] ?? '') !== 'Menunggu Persetujuan') {
+                throw new Exception('Hanya pengajuan izin yang masih Menunggu Persetujuan yang dapat dibatalkan.');
+            }
+
+            $nomor = $row['nomor_izin'] ?: ('IZN-' . $id);
+            IzinPegawaiModel::deleteIzin($id);
+            Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), "Pengajuan izin [{$nomor}] berhasil dibatalkan.", 'success');
+        } catch (Throwable $e) {
+            Response::redirect(url('kelola-izin-guru?tab=' . urlencode($returnTab)), $e->getMessage(), 'error');
+        }
+    }
+
+    /**
      * Simpan / Edit 1 tahapan Hierarki Approval Izin
      */
     public static function storeHierarki(): void

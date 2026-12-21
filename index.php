@@ -1179,6 +1179,7 @@ $router->post('/kelola-izin-guru/pengajuan/store', [IzinGuruController::class, '
 $router->post('/kelola-izin-guru/pengajuan/approve', [IzinGuruController::class, 'approve'], [Middleware::permissionRequired('izin_guru.approve')]);
 $router->post('/kelola-izin-guru/pengajuan/resend-wa', [IzinGuruController::class, 'resendApprovalWa'], [Middleware::permissionRequired(['izin_guru.approve', 'izin_guru.update'])]);
 $router->post('/kelola-izin-guru/pengajuan/delete', [IzinGuruController::class, 'deletePengajuan'], [Middleware::permissionRequired(['izin_guru.delete', 'izin_guru.approve'])]);
+$router->post('/kelola-izin-guru/pengajuan/cancel', [IzinGuruController::class, 'cancelPengajuan'], [Middleware::personalOrPermissionRequired(['izin_guru.dashboard', 'izin_guru.view', 'izin_guru.approve', 'izin_guru.create', 'izin_guru.update'])]);
 $router->post('/kelola-izin-guru/hierarki/store', [IzinGuruController::class, 'storeHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
 $router->post('/kelola-izin-guru/hierarki/delete', [IzinGuruController::class, 'deleteHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
 $router->post('/kelola-izin-guru/hierarki/reset', [IzinGuruController::class, 'resetHierarki'], [Middleware::permissionRequired(['izin_guru.update', 'izin_guru.approve'])]);
@@ -1420,6 +1421,7 @@ $router->post('/mobile/pelanggaran-siswa/submit', [PortalGuruController::class, 
 $router->post('/mobile/pelanggaran-siswa/delete', [PortalGuruController::class, 'deletePelanggaranSiswa'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/izin', [PortalGuruController::class, 'izin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/izin/submit', [PortalGuruController::class, 'submitIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/izin/cancel', [PortalGuruController::class, 'cancelIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/cuti', [PortalGuruController::class, 'cuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/submit', [PortalGuruController::class, 'submitCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/cancel', [PortalGuruController::class, 'cancelCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
