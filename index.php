@@ -829,7 +829,32 @@ $router->post('/kelola-quran-siswa/setoran/store', [QuranSiswaController::class,
 $router->post('/kelola-quran-siswa/setoran/delete/{id}', [QuranSiswaController::class, 'deleteSetoran'], [Middleware::permissionRequired('quran_siswa.sd_smp.delete')]);
 $router->get('/kelola-quran-siswa/cetak', [QuranSiswaController::class, 'cetakRekap'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);
 $router->get('/kelola-quran-siswa/export', [QuranSiswaController::class, 'exportExcel'], [Middleware::permissionRequired('quran_siswa.sd_smp.view')]);
-$router->get('/kelola-ujian', [UjianController::class, 'index'], [Middleware::permissionRequired('ujian.view')]);
+// -- Modul Kelola Ujian (Dashboard, Grup Ujian, Buat Ujian, Penilai Qur'an, Token/Reset Password, Nilai & Portal Siswa) --
+$router->get('/ujian', [UjianController::class, 'portalIndex']);
+$router->get('/ujian/{kode}', [UjianController::class, 'portalUjian']);
+$router->post('/ujian/{kode}/login', [UjianController::class, 'portalLogin']);
+$router->post('/ujian/{kode}/save-jawaban', [UjianController::class, 'portalSaveJawaban']);
+$router->post('/ujian/{kode}/submit', [UjianController::class, 'portalSubmit']);
+$router->get('/ujian/{kode}/logout', [UjianController::class, 'portalLogout']);
+$router->get('/kelola-ujian', [UjianController::class, 'index'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/grup/store', [UjianController::class, 'storeGrup'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/grup/delete', [UjianController::class, 'deleteGrup'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/ujian/store', [UjianController::class, 'storeUjian'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/ujian/delete', [UjianController::class, 'deleteUjian'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/ujian/refresh-token', [UjianController::class, 'refreshToken'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-ujian/api/peserta/{id}', [UjianController::class, 'apiPeserta'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/peserta/sync', [UjianController::class, 'syncPeserta'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/peserta/reset-password', [UjianController::class, 'resetPassword'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/peserta/reset-password-massal', [UjianController::class, 'resetPasswordMassal'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/peserta/reset-login', [UjianController::class, 'resetLogin'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-ujian/kartu-peserta/{id}', [UjianController::class, 'kartuPeserta'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-ujian/soal/{id}', [UjianController::class, 'soalPage'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/soal/store', [UjianController::class, 'storeSoal'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/soal/delete', [UjianController::class, 'deleteSoal'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-ujian/nilai-quran/{id}', [UjianController::class, 'nilaiQuranPage'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/nilai-quran/save', [UjianController::class, 'saveNilaiQuran'], [[Middleware::class, 'authRequired']]);
+$router->post('/kelola-ujian/nilai/save-manual', [UjianController::class, 'saveNilaiManual'], [[Middleware::class, 'authRequired']]);
+$router->get('/kelola-ujian/export-nilai', [UjianController::class, 'exportNilaiExcel'], [[Middleware::class, 'authRequired']]);
 // -- Kelola Qur'an Pegawai (Dashboard Grafik, Target Training/Kontrak/Tetap, Data Hafalan, Laporan Target & Sync Mobile) --
 $router->get('/kelola-quran-pegawai', [QuranPegawaiController::class, 'index'], [Middleware::permissionRequired(['quran_pegawai.view', 'quran_pegawai.create', 'quran_pegawai.update'])]);
 $router->post('/kelola-quran-pegawai/target/save', [QuranPegawaiController::class, 'saveTarget'], [Middleware::permissionRequired(['quran_pegawai.update', 'quran_pegawai.view'])]);

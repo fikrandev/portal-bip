@@ -154,6 +154,16 @@ if (!function_exists('getPersonalModuleSubItems')) {
                 ];
                 break;
 
+            case 'kelola-ujian':
+                $raw = [
+                    ['label' => 'Dashboard Ujian',      'url' => url('kelola-ujian?tab=dashboard'),     'match' => '/kelola-ujian', 'tab' => 'dashboard',     'default_tab' => true],
+                    ['label' => 'Grup Ujian',           'url' => url('kelola-ujian?tab=grup'),          'match' => '/kelola-ujian', 'tab' => 'grup'],
+                    ['label' => 'Daftar & Buat Ujian',  'url' => url('kelola-ujian?tab=ujian'),         'match' => '/kelola-ujian', 'tab' => 'ujian'],
+                    ['label' => 'Penilaian Qur\'an',    'url' => url('kelola-ujian?tab=penilai_quran'), 'match' => '/kelola-ujian', 'tab' => 'penilai_quran'],
+                    ['label' => 'Data & Rekap Nilai',   'url' => url('kelola-ujian?tab=nilai'),         'match' => '/kelola-ujian', 'tab' => 'nilai'],
+                ];
+                break;
+
             case 'kelola-sarpras':
                 $raw = [
                     ['label' => 'Dashboard Sarpras',  'url' => url('kelola-sarpras'),            'match' => '/kelola-sarpras',            'exact' => true,  'perm' => 'sarpras.dashboard'],

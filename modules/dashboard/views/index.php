@@ -107,6 +107,41 @@ $isPersonalDash = class_exists('Auth') && Auth::isPersonalScope();
     </div>
 </div>
 
+<?php
+// Otomatis tampilkan tombol Menilai Ujian Qur'an di akun guru/pegawai yang ditunjuk sebagai Penilai
+$dashAssignedQuranExams = [];
+try {
+    if (file_exists(MODULES_PATH . '/kelola-ujian/models/UjianModel.php')) {
+        require_once MODULES_PATH . '/kelola-ujian/models/UjianModel.php';
+        $dashPegId = UjianModel::resolveLoggedInPegawaiId();
+        if ($dashPegId > 0) {
+            $dashAssignedQuranExams = UjianModel::getAssignedQuranExamsForPegawai($dashPegId);
+        }
+    }
+} catch (Throwable $e) {}
+if (!empty($dashAssignedQuranExams)):
+?>
+<div class="mb-6 bg-gradient-to-r from-emerald-50 via-teal-50 to-white border-2 border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div class="flex items-start gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center text-xl shadow-sm shrink-0">📖</div>
+        <div>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">Tugas Penilai Ujian Qur'an</span>
+            <h3 class="text-sm sm:text-base font-extrabold text-emerald-950 mt-0.5">Anda Ditugaskan Menilai <?= count($dashAssignedQuranExams) ?> Ujian Qur'an Aktif</h3>
+            <p class="text-xs text-emerald-800 mt-0.5">Klik tombol menilai di bawah ini untuk langsung menginput nilai Kelancaran, Tajwid &amp; Fashahah siswa.</p>
+        </div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <?php foreach ($dashAssignedQuranExams as $qe): ?>
+            <a href="<?= url('kelola-ujian/nilai-quran/' . (int)$qe['id']) ?>"
+               class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition-all">
+                <span>✍️ Menilai: <?= e(mb_strimwidth((string)$qe['judul'], 0, 28, '...')) ?></span>
+                <span class="px-1.5 py-0.5 rounded-md bg-white/20 text-[10px]"><?= (int)$qe['total_dinilai'] ?>/<?= (int)$qe['total_peserta'] ?></span>
+            </a>
+        <?php endforeach; ?>
+    </div>
+</div>
+<?php endif; ?>
+
 <?php if ($isPersonalDash): ?>
     <!-- BERANDA PERSONAL: Progress & Ringkasan Dashboard Setiap Modul -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">

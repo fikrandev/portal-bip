@@ -275,6 +275,42 @@ if ($hourNow < 11) {
         </div>
     </div>
 
+    <?php
+    // Tampilkan tombol Menilai Ujian Qur'an langsung di Portal Mobile bagi guru yang ditunjuk sebagai Penilai
+    $mobQuranExams = [];
+    try {
+        $mobPegId = (int)($teacherPegawaiId ?? 0);
+        if ($mobPegId > 0 && file_exists(MODULES_PATH . '/kelola-ujian/models/UjianModel.php')) {
+            require_once MODULES_PATH . '/kelola-ujian/models/UjianModel.php';
+            $mobQuranExams = UjianModel::getAssignedQuranExamsForPegawai($mobPegId);
+        }
+    } catch (Throwable $e) {}
+    if (!empty($mobQuranExams)):
+    ?>
+    <div class="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-3xl p-4 text-white shadow-md space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center text-base shrink-0">📖</span>
+                <div class="min-w-0">
+                    <h3 class="text-xs font-extrabold leading-tight truncate">Tugas Menilai Ujian Qur'an</h3>
+                    <p class="text-[10px] text-emerald-100 truncate"><?= count($mobQuranExams) ?> ujian aktif menunggu penilaian Anda</p>
+                </div>
+            </div>
+        </div>
+        <div class="space-y-1.5">
+            <?php foreach ($mobQuranExams as $mq): ?>
+                <a href="<?= url('kelola-ujian/nilai-quran/' . (int)$mq['id']) ?>" class="flex items-center justify-between gap-2 bg-white/15 hover:bg-white/25 border border-white/20 rounded-2xl px-3 py-2 press-bounce transition-all">
+                    <div class="min-w-0">
+                        <div class="text-xs font-extrabold truncate"><?= e($mq['judul']) ?></div>
+                        <div class="text-[10px] text-emerald-100 truncate"><?= e($mq['nama_grup']) ?> • <?= (int)$mq['total_dinilai'] ?>/<?= (int)$mq['total_peserta'] ?> dinilai</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-xl bg-white text-emerald-800 text-[10.5px] font-extrabold shrink-0">✍️ Menilai</span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- 3. Jadwal Hari Ini Card (Khusus Guru Pengajar) -->
     <?php if (empty($isSupport)): ?>
     <div class="bg-gradient-to-br from-primary-50/90 via-white to-sky-50/50 rounded-3xl p-4 shadow-[0_4px_20px_rgba(0,0,0,0.03)] border border-primary-100/70 relative overflow-hidden">
