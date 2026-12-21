@@ -37,76 +37,154 @@
         });
     }
 
-    // ── Web Audio: GrowNotif Glass Bloom (kord kristal 3 nada) ──────────
-    const GrowNotif = {
+    // ── Web Audio + TTS: GrowOneNotif (Nada Grow-One Bloom + Suara "Grow One") ──
+    const GrowOneNotif = {
         ctx: null,
+        selectedVoice: null,
 
-        // Pengaturan karakter suara (bisa disesuaikan)
         config: {
-            volume: 1.5, // 1.0 = normal, 1.5 = lebih lantang
-            pitch: 1.35  // 1.0 = standar, 1.35 = lebih tinggi & renyah
+            volume: 1.5,        // 150%
+            tonePitch: 1.35,    // Pitch Nada 1.35x
+            speechDelay: 150,   // Jeda Ucapan 0.15 detik (150 ms)
+            speechPitch: 1.40,  // Pitch Suara 1.40
+            speechRate: 1.20,   // Kecepatan Bicara 1.20
+            text: 'Grow One'
         },
 
         init: function () {
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                if (!this.ctx) {
-                    this.ctx = new AudioCtx();
+                if (AudioCtx) {
+                    if (!this.ctx) {
+                        this.ctx = new AudioCtx();
+                    }
+                    if (this.ctx.state === 'suspended') {
+                        this.ctx.resume().catch(function () {});
+                    }
                 }
-                if (this.ctx.state === 'suspended') {
-                    this.ctx.resume().catch(function () {});
-                }
+            } catch (e) {}
+            this.loadVoice();
+        },
+
+        // Prioritas Microsoft Zira (Windows), fallback otomatis ke suara perempuan lain di HP/Mac
+        loadVoice: function () {
+            if (!('speechSynthesis' in window)) return;
+            const self = this;
+
+            const pickVoice = function () {
+                try {
+                    const voices = window.speechSynthesis.getVoices();
+                    if (!voices || !voices.length) return;
+
+                    const priorities = [
+                        'microsoft zira',
+                        'google us english',
+                        'samantha',
+                        'aria',
+                        'jenny',
+                        'female',
+                        'google bahasa indonesia',
+                        'damayanti',
+                        'gadis'
+                    ];
+
+                    for (let i = 0; i < priorities.length; i++) {
+                        const keyword = priorities[i];
+                        const match = voices.find(function (v) {
+                            return v && v.name && v.name.toLowerCase().includes(keyword);
+                        });
+                        if (match) {
+                            self.selectedVoice = match;
+                            return;
+                        }
+                    }
+
+                    self.selectedVoice =
+                        voices.find(function (v) { return v && v.lang && v.lang.startsWith('en-US'); }) ||
+                        voices.find(function (v) { return v && v.lang && v.lang.startsWith('en'); }) ||
+                        voices[0];
+                } catch (e) {}
+            };
+
+            pickVoice();
+            try {
+                window.speechSynthesis.onvoiceschanged = pickVoice;
             } catch (e) {}
         },
 
-        // Suara notifikasi Glass Bloom (kord kristal 3 nada)
-        play: function (customVolume, customPitch) {
-            try {
-                const vol = (typeof customVolume === 'number' && !isNaN(customVolume)) ? customVolume : this.config.volume;
-                const pit = (typeof customPitch === 'number' && !isNaN(customPitch)) ? customPitch : this.config.pitch;
+        _osc: function (freq, start, attack, decay, gainVal) {
+            if (!this.ctx) return;
+            const osc = this.ctx.createOscillator();
+            const gainNode = this.ctx.createGain();
+            const peak = Math.min(gainVal * this.config.volume, 0.32);
 
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq * this.config.tonePitch, start);
+
+            gainNode.gain.setValueAtTime(0.0001, start);
+            gainNode.gain.linearRampToValueAtTime(peak, start + attack);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
+
+            osc.connect(gainNode);
+            gainNode.connect(this.ctx.destination);
+
+            osc.start(start);
+            osc.stop(start + attack + decay + 0.03);
+        },
+
+        // Putar Nada Saja (Grow-One Bloom)
+        playToneOnly: function () {
+            try {
                 this.init();
                 if (!this.ctx) return;
-
                 const now = this.ctx.currentTime;
 
-                // 3 nada harmonis (A5, E6, B6) dengan jeda mekar 0.025 detik
-                const notes = [
-                    { freq: 880.00,  delay: 0.000, gain: 0.16 },
-                    { freq: 1318.51, delay: 0.025, gain: 0.14 },
-                    { freq: 1975.53, delay: 0.050, gain: 0.10 }
-                ];
+                // Ketukan 1 ("Grow")
+                this._osc(659.25, now + 0.00, 0.02, 0.16, 0.13);
+                this._osc(987.77, now + 0.01, 0.02, 0.15, 0.08);
 
-                const ctx = this.ctx;
-                notes.forEach(function (n) {
-                    const osc = ctx.createOscillator();
-                    const gainNode = ctx.createGain();
-                    const start = now + n.delay;
-                    const peak = Math.min(n.gain * vol, 0.32); // pengaman agar tidak pecah
-
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(n.freq * pit, start);
-
-                    // Attack lembut (0.04s) lalu decay berkilau (0.55s)
-                    gainNode.gain.setValueAtTime(0.0001, start);
-                    gainNode.gain.linearRampToValueAtTime(peak, start + 0.04);
-                    gainNode.gain.exponentialRampToValueAtTime(0.0001, start + 0.59);
-
-                    osc.connect(gainNode);
-                    gainNode.connect(ctx.destination);
-
-                    osc.start(start);
-                    osc.stop(start + 0.62);
-                });
+                // Ketukan 2 ("One!")
+                const beat2 = now + 0.18;
+                this._osc(880.00,  beat2 + 0.000, 0.04, 0.55, 0.16);
+                this._osc(1318.51, beat2 + 0.025, 0.04, 0.55, 0.14);
+                this._osc(1975.53, beat2 + 0.050, 0.04, 0.55, 0.10);
             } catch (e) {}
+        },
+
+        // Putar Suara Perempuan Saja
+        playVoiceOnly: function (customText) {
+            try {
+                if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+                if (!this.selectedVoice) this.loadVoice();
+
+                const text = (typeof customText === 'string' && customText.trim() !== '') ? customText : this.config.text;
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                if (this.selectedVoice) utter.voice = this.selectedVoice;
+                utter.lang = 'en-US';
+                utter.pitch = this.config.speechPitch;
+                utter.rate = this.config.speechRate;
+                utter.volume = 1.0;
+
+                window.speechSynthesis.speak(utter);
+            } catch (e) {}
+        },
+
+        // Putar Lengkap: Nada + Suara Perempuan (jeda 0.15 detik)
+        play: function (customText) {
+            const self = this;
+            this.playToneOnly();
+            setTimeout(function () {
+                self.playVoiceOnly(customText);
+            }, this.config.speechDelay);
         }
     };
 
-    window.GrowNotif = GrowNotif;
+    window.GrowOneNotif = GrowOneNotif;
+    window.GrowNotif = GrowOneNotif;
 
     function unlockAudioContext() {
-        GrowNotif.init();
+        GrowOneNotif.init();
     }
 
     ['click', 'touchstart', 'pointerdown', 'keydown'].forEach(function (evName) {
@@ -114,13 +192,13 @@
     });
 
     let lastSoundPlayedAt = 0;
-    function playNotifSound(customVolume, customPitch) {
+    function playNotifSound(customText) {
         const nowMs = Date.now();
-        if (nowMs - lastSoundPlayedAt < 600) {
+        if (nowMs - lastSoundPlayedAt < 900) {
             return;
         }
         lastSoundPlayedAt = nowMs;
-        GrowNotif.play(customVolume, customPitch);
+        GrowOneNotif.play(customText);
     }
 
     // ── State & Storage Helpers ─────────────────────────────────────────
@@ -1027,10 +1105,10 @@
         if (data.seen_key && state.userId) {
             markPushSeenLocal(data.seen_key);
         }
-        // Mainkan GrowNotif jika halaman aktif, atau jika di background dengan AudioContext yang sudah running (desktop/Android).
+        // Mainkan GrowOneNotif jika halaman aktif, atau jika di background dengan AudioContext yang sudah running (desktop/Android).
         // Pada iOS saat background, AudioContext disuspend oleh OS sehingga tidak boleh mengantrekan bunyi tunda.
         if (data.pakai_suara !== false) {
-            const canPlayInBg = Boolean(GrowNotif.ctx && GrowNotif.ctx.state === 'running');
+            const canPlayInBg = Boolean(GrowOneNotif.ctx && GrowOneNotif.ctx.state === 'running');
             if (!document.hidden || canPlayInBg) {
                 playNotifSound();
             }

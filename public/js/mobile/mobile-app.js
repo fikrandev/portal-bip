@@ -521,8 +521,8 @@ window.handleDoCheckin = async function(btn) {
         ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⚠️ ${ketStr}</span>`
         : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">✓ Hadir Tepat Waktu</span>`;
 
-      if (window.GrowNotif && typeof window.GrowNotif.play === 'function') {
-        window.GrowNotif.play();
+      if (window.GrowOneNotif && typeof window.GrowOneNotif.play === 'function') {
+        window.GrowOneNotif.play();
       }
 
       AndroidUI.success({
