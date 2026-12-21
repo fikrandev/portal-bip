@@ -1,0 +1,21 @@
+{
+  "appId": "id.sch.binainsanpalu.eportal",
+  "appName": "Portal BIP",
+  "webDir": "www",
+  "server": {
+    "url": "https://eportal.binainsanpalu.sch.id/mobile/",
+    "cleartext": false,
+    "allowNavigation": [
+      "eportal.binainsanpalu.sch.id",
+      "*.binainsanpalu.sch.id"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

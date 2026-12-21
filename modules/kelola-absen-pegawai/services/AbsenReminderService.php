@@ -459,6 +459,29 @@ class AbsenReminderService
             error_log('AbsenReminderService log error: ' . $e->getMessage());
         }
 
+        // Mirror ke FCM Native (Android/iOS app dengan suara grow_one.mp3 saat tertutup)
+        try {
+            $fcmPath = BASE_PATH . '/core/FcmNativeService.php';
+            if (is_file($fcmPath)) {
+                require_once $fcmPath;
+                if (class_exists('FcmNativeService') && FcmNativeService::isConfigured()) {
+                    $fcmRes = FcmNativeService::sendToTargets(
+                        !empty($rec['user_id']) ? [(int)$rec['user_id']] : [],
+                        !empty($rec['pegawai_id']) ? [(int)$rec['pegawai_id']] : [],
+                        $payload,
+                        ['topic' => $topic, 'tanggal' => $date, 'slot_waktu' => $slot, 'pegawai_id' => (int)($rec['pegawai_id'] ?? 0)]
+                    );
+                    $sent += (int)($fcmRes['sent'] ?? 0);
+                    $failed += (int)($fcmRes['failed'] ?? 0);
+                    if (!empty($fcmRes['sent'])) {
+                        $ok = true;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('AbsenReminderService FCM mirror error: ' . $e->getMessage());
+        }
+
         return ['success' => $ok, 'sent' => $sent, 'failed' => $failed];
     }
 

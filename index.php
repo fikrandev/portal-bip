@@ -1351,6 +1351,8 @@ $router->get('/api/notifikasi/feed', [PusatNotifikasiController::class, 'apiFeed
 $router->post('/api/notifikasi/read', [PusatNotifikasiController::class, 'apiMarkRead'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/api/notifikasi/click', [PusatNotifikasiController::class, 'apiMarkClick'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/api/notifikasi/push/subscribe', [PusatNotifikasiController::class, 'apiWebPushSubscribe'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/api/notifikasi/native/register', [PusatNotifikasiController::class, 'apiNativePushRegister'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/api/notifikasi/native/unregister', [PusatNotifikasiController::class, 'apiNativePushUnregister'], [[PortalGuruAuthController::class, 'authRequired']]);
 
 // -- Portal Guru Mobile (PWA) Auth & Routes --
 $router->get('/mobile/login', [PortalGuruAuthController::class, 'showLogin']);

@@ -1100,8 +1100,92 @@
         }
     }
 
+    function isCapacitorNative() {
+        try {
+            return Boolean(
+                window.Capacitor &&
+                typeof window.Capacitor.isNativePlatform === 'function' &&
+                window.Capacitor.isNativePlatform()
+            );
+        } catch (e) {
+            return false;
+        }
+    }
+
+    let _capPushInitialized = false;
+    async function initCapacitorNativePush() {
+        if (_capPushInitialized) return true;
+        if (!isCapacitorNative()) return false;
+        const PushNotifications = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+        if (!PushNotifications) return false;
+        _capPushInitialized = true;
+
+        try {
+            const platformName = (typeof window.Capacitor.getPlatform === 'function')
+                ? String(window.Capacitor.getPlatform() || 'android')
+                : 'android';
+
+            if (platformName === 'android' && typeof PushNotifications.createChannel === 'function') {
+                try {
+                    await PushNotifications.createChannel({
+                        id: 'grow_one_channel',
+                        name: 'Notifikasi Portal BIP',
+                        description: 'Notifikasi real-time Portal BIP dengan suara Grow One',
+                        importance: 5,
+                        visibility: 1,
+                        sound: 'grow_one',
+                        vibration: true,
+                    });
+                } catch (eCh) {}
+            }
+
+            let perm = await PushNotifications.checkPermissions();
+            if (!perm || perm.receive !== 'granted') {
+                perm = await PushNotifications.requestPermissions();
+            }
+            if (!perm || perm.receive !== 'granted') {
+                return false;
+            }
+
+            PushNotifications.addListener('registration', function (tokenObj) {
+                const tokenVal = tokenObj && tokenObj.value ? String(tokenObj.value) : '';
+                if (!tokenVal) return;
+                postJson('api/notifikasi/native/register', {
+                    token: tokenVal,
+                    platform: platformName,
+                    device_info: navigator.userAgent || '',
+                }).catch(function () {});
+            });
+
+            PushNotifications.addListener('pushNotificationReceived', function () {
+                playNotifSound();
+                fetchFeed(true);
+            });
+
+            PushNotifications.addListener('pushNotificationActionPerformed', function (action) {
+                try {
+                    const data = (action && action.notification && action.notification.data) ? action.notification.data : {};
+                    if (data && data.url) {
+                        navigateFromNotification(String(data.url), Number(data.notif_id || 0));
+                    }
+                } catch (e) {}
+            });
+
+            await PushNotifications.register();
+            state.pushSubscribed = true;
+            renderTopbarDropdown();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     async function syncLocalDevicePushStatus() {
         try {
+            if (isCapacitorNative()) {
+                await initCapacitorNativePush();
+                return;
+            }
             if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
                 maybeShowPushOptInBanner();
                 return;

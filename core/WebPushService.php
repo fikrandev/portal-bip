@@ -621,6 +621,27 @@ class WebPushService
     /**
      * Kirim push notification ke seluruh perangkat aktif milik pegawai_id tertentu
      */
+    /**
+     * Mirror pengiriman ke FCM Native (Android/iOS app dengan suara grow_one.mp3 saat tertutup)
+     */
+    private static function sendNativeMirror(array $userIds, array $pegawaiIds, array $payload, array $meta = []): array
+    {
+        try {
+            $fcmPath = BASE_PATH . '/core/FcmNativeService.php';
+            if (!is_file($fcmPath)) {
+                return ['sent' => 0, 'failed' => 0, 'total_devices' => 0];
+            }
+            require_once $fcmPath;
+            if (!class_exists('FcmNativeService') || !FcmNativeService::isConfigured()) {
+                return ['sent' => 0, 'failed' => 0, 'total_devices' => 0];
+            }
+            return FcmNativeService::sendToTargets($userIds, $pegawaiIds, $payload, $meta);
+        } catch (\Throwable $e) {
+            error_log('WebPushService sendNativeMirror error: ' . $e->getMessage());
+            return ['sent' => 0, 'failed' => 0, 'total_devices' => 0];
+        }
+    }
+
     public static function sendToPegawai(int $pegawaiId, array $payload, array $meta = []): array
     {
         self::ensureTablesExist();
@@ -629,7 +650,26 @@ class WebPushService
         }
 
         $subs = self::getPegawaiActiveSubscriptions($pegawaiId);
-        return self::dispatchToSubscriptions($subs, $payload, array_merge(['pegawai_id' => $pegawaiId], $meta));
+        $webRes = self::dispatchToSubscriptions($subs, $payload, array_merge(['pegawai_id' => $pegawaiId], $meta));
+        $nativeRes = self::sendNativeMirror([], [$pegawaiId], $payload, array_merge(['pegawai_id' => $pegawaiId], $meta));
+
+        $sent = (int)($webRes['sent'] ?? 0) + (int)($nativeRes['sent'] ?? 0);
+        $failed = (int)($webRes['failed'] ?? 0) + (int)($nativeRes['failed'] ?? 0);
+        $total = (int)($webRes['total_devices'] ?? 0) + (int)($nativeRes['total_devices'] ?? 0);
+        $ok = ($sent > 0);
+        $devices = array_merge($webRes['devices'] ?? [], $nativeRes['devices'] ?? []);
+
+        return [
+            'success'         => $ok,
+            'sent'            => $sent,
+            'failed'          => $failed,
+            'total_devices'   => $total,
+            'devices'         => $devices,
+            'no_subscription' => ($total === 0),
+            'message'         => $ok
+                ? "Push Notification terkirim ke {$sent} perangkat."
+                : ($webRes['message'] ?? ($nativeRes['message'] ?? 'Belum ada perangkat aktif.')),
+        ];
     }
 
     /**
@@ -659,10 +699,35 @@ class WebPushService
             $params
         );
 
-        return self::dispatchToSubscriptions($subs, $payload, array_merge([
+        $mergedMeta = array_merge([
             'user_id'    => $userId ?: null,
             'pegawai_id' => $pegawaiId ?: null,
-        ], $meta));
+        ], $meta);
+        $webRes = self::dispatchToSubscriptions($subs, $payload, $mergedMeta);
+        $nativeRes = self::sendNativeMirror(
+            $userId > 0 ? [$userId] : [],
+            ($pegawaiId && $pegawaiId > 0) ? [$pegawaiId] : [],
+            $payload,
+            $mergedMeta
+        );
+
+        $sent = (int)($webRes['sent'] ?? 0) + (int)($nativeRes['sent'] ?? 0);
+        $failed = (int)($webRes['failed'] ?? 0) + (int)($nativeRes['failed'] ?? 0);
+        $total = (int)($webRes['total_devices'] ?? 0) + (int)($nativeRes['total_devices'] ?? 0);
+        $ok = ($sent > 0);
+        $devices = array_merge($webRes['devices'] ?? [], $nativeRes['devices'] ?? []);
+
+        return [
+            'success'         => $ok,
+            'sent'            => $sent,
+            'failed'          => $failed,
+            'total_devices'   => $total,
+            'devices'         => $devices,
+            'no_subscription' => ($total === 0),
+            'message'         => $ok
+                ? "Push Notification terkirim ke {$sent} perangkat."
+                : ($webRes['message'] ?? ($nativeRes['message'] ?? 'Belum ada perangkat aktif.')),
+        ];
     }
 
     /**
@@ -712,6 +777,21 @@ class WebPushService
         }
 
         if (empty($uniqueSubs)) {
+            $nativeRes = self::sendNativeMirror($uIds, $pIds, $payload, $meta);
+            $nSent = (int)($nativeRes['sent'] ?? 0);
+            $nFailed = (int)($nativeRes['failed'] ?? 0);
+            $nTotal = (int)($nativeRes['total_devices'] ?? 0);
+            if ($nTotal > 0) {
+                return [
+                    'success'       => ($nSent > 0),
+                    'sent'          => $nSent,
+                    'failed'        => $nFailed,
+                    'total_devices' => $nTotal,
+                    'message'       => $nSent > 0
+                        ? "Push Notification terkirim ke {$nSent} perangkat native."
+                        : ($nativeRes['message'] ?? 'Gagal mengirim push native.'),
+                ];
+            }
             return ['success' => false, 'sent' => 0, 'failed' => 0, 'total_devices' => 0, 'no_subscription' => true, 'message' => 'Belum ada perangkat target yang menyalakan Web Push.'];
         }
 
@@ -730,6 +810,11 @@ class WebPushService
                 $lastErr = (string)($res['message'] ?? 'Gagal kirim push');
             }
         }
+
+        $nativeRes = self::sendNativeMirror($uIds, $pIds, $payload, $meta);
+        $sent += (int)($nativeRes['sent'] ?? 0);
+        $failed += (int)($nativeRes['failed'] ?? 0);
+        $totalDevices = count($uniqueSubs) + (int)($nativeRes['total_devices'] ?? 0);
 
         $ok = ($sent > 0);
         try {
@@ -754,7 +839,7 @@ class WebPushService
             'success'       => $ok,
             'sent'          => $sent,
             'failed'        => $failed,
-            'total_devices' => count($uniqueSubs),
+            'total_devices' => $totalDevices,
             'message'       => $ok
                 ? "Push Notification terkirim ke {$sent} perangkat."
                 : ('Gagal mengirim Push Notification: ' . ($lastErr ?: 'tidak ada perangkat merespon')),

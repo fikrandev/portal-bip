@@ -542,4 +542,79 @@ class PusatNotifikasiController
             exit;
         }
     }
+
+    /**
+     * API Client Native (Capacitor Android/iOS): Simpan token FCM perangkat
+     */
+    public static function apiNativePushRegister(): void
+    {
+        $userId = (int)(Auth::id() ?? 0);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($userId <= 0) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+            exit;
+        }
+
+        try {
+            require_once BASE_PATH . '/core/FcmNativeService.php';
+            $input = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = $_POST;
+            }
+
+            $token = trim((string)($input['token'] ?? ''));
+            $platform = trim((string)($input['platform'] ?? 'android'));
+            $deviceInfo = trim((string)($input['device_info'] ?? ($_SERVER['HTTP_USER_AGENT'] ?? '')));
+
+            $profile = PusatNotifikasiModel::resolveUserProfile($userId);
+            $pegawaiId = $profile['pegawai_id'] ?? null;
+
+            $res = FcmNativeService::registerToken($userId, $pegawaiId, $token, $platform, $deviceInfo);
+            echo json_encode($res, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal menyimpan token FCM: ' . $e->getMessage()]);
+            exit;
+        }
+    }
+
+    /**
+     * API Client Native (Capacitor Android/iOS): Nonaktifkan token FCM perangkat
+     */
+    public static function apiNativePushUnregister(): void
+    {
+        $userId = (int)(Auth::id() ?? 0);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json; charset=utf-8');
+
+        if ($userId <= 0) {
+            http_response_code(401);
+            echo json_encode(['success' => false, 'message' => 'Unauthorized']);
+            exit;
+        }
+
+        try {
+            require_once BASE_PATH . '/core/FcmNativeService.php';
+            $input = json_decode((string)file_get_contents('php://input'), true);
+            if (!is_array($input)) {
+                $input = $_POST;
+            }
+            $token = trim((string)($input['token'] ?? ''));
+            FcmNativeService::unregisterToken($token, $userId);
+            echo json_encode(['success' => true, 'message' => 'Token FCM dinonaktifkan.'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            exit;
+        } catch (Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Gagal menonaktifkan token FCM: ' . $e->getMessage()]);
+            exit;
+        }
+    }
 }

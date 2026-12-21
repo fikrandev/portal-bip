@@ -17,3 +17,10 @@ wa-server-keuangan/node_modules/
 wa-server-keuangan/auth_info_keuangan/
 wa-server-keuangan/sent_messages_cache.json
 public/uploads/settings/notif_badge_*.png
+storage/firebase-service-account.json
+storage/cache/fcm_oauth_token.json
+mobile-android/node_modules/
+mobile-android/android/.gradle/
+mobile-android/android/build/
+mobile-android/android/app/build/
+mobile-android/android/local.properties
