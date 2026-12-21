@@ -521,6 +521,10 @@ window.handleDoCheckin = async function(btn) {
         ? `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">⚠️ ${ketStr}</span>`
         : `<span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">✓ Hadir Tepat Waktu</span>`;
 
+      if (window.GrowNotif && typeof window.GrowNotif.play === 'function') {
+        window.GrowNotif.play();
+      }
+
       AndroidUI.success({
         title: isLate ? 'Check-in Tercatat (Terlambat)' : 'Check-in Berhasil!',
         subtitle: isLate ? 'Presensi masuk dicatat sebagai terlambat' : 'Presensi masuk tepat waktu berhasil dicatat',
@@ -639,6 +643,10 @@ window.handleDoCheckout = function(btn) {
 
           if (window.MobileRouter && typeof window.MobileRouter.invalidate === 'function') {
             window.MobileRouter.invalidate(baseUrl + '/mobile');
+          }
+
+          if (window.GrowNotif && typeof window.GrowNotif.play === 'function') {
+            window.GrowNotif.play();
           }
 
           AndroidUI.success({

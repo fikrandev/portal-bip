@@ -37,64 +37,90 @@
         });
     }
 
-    // ── Web Audio Default Two-Tone Chime (C6 -> E6) ─────────────────────
-    let audioCtx = null;
-    function unlockAudioContext() {
-        try {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (!Ctx) return;
-            if (!audioCtx) {
-                audioCtx = new Ctx();
-            }
-            if (audioCtx.state === 'suspended') {
-                audioCtx.resume().catch(function () {});
-            }
-        } catch (e) {
-        } finally {
-            feedInFlight = false;
+    // ── Web Audio: GrowNotif Glass Bloom (kord kristal 3 nada) ──────────
+    const GrowNotif = {
+        ctx: null,
+
+        // Pengaturan karakter suara (bisa disesuaikan)
+        config: {
+            volume: 1.5, // 1.0 = normal, 1.5 = lebih lantang
+            pitch: 1.35  // 1.0 = standar, 1.35 = lebih tinggi & renyah
+        },
+
+        init: function () {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!this.ctx) {
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(function () {});
+                }
+            } catch (e) {}
+        },
+
+        // Suara notifikasi Glass Bloom (kord kristal 3 nada)
+        play: function (customVolume, customPitch) {
+            try {
+                const vol = (typeof customVolume === 'number' && !isNaN(customVolume)) ? customVolume : this.config.volume;
+                const pit = (typeof customPitch === 'number' && !isNaN(customPitch)) ? customPitch : this.config.pitch;
+
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+
+                // 3 nada harmonis (A5, E6, B6) dengan jeda mekar 0.025 detik
+                const notes = [
+                    { freq: 880.00,  delay: 0.000, gain: 0.16 },
+                    { freq: 1318.51, delay: 0.025, gain: 0.14 },
+                    { freq: 1975.53, delay: 0.050, gain: 0.10 }
+                ];
+
+                const ctx = this.ctx;
+                notes.forEach(function (n) {
+                    const osc = ctx.createOscillator();
+                    const gainNode = ctx.createGain();
+                    const start = now + n.delay;
+                    const peak = Math.min(n.gain * vol, 0.32); // pengaman agar tidak pecah
+
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(n.freq * pit, start);
+
+                    // Attack lembut (0.04s) lalu decay berkilau (0.55s)
+                    gainNode.gain.setValueAtTime(0.0001, start);
+                    gainNode.gain.linearRampToValueAtTime(peak, start + 0.04);
+                    gainNode.gain.exponentialRampToValueAtTime(0.0001, start + 0.59);
+
+                    osc.connect(gainNode);
+                    gainNode.connect(ctx.destination);
+
+                    osc.start(start);
+                    osc.stop(start + 0.62);
+                });
+            } catch (e) {}
         }
+    };
+
+    window.GrowNotif = GrowNotif;
+
+    function unlockAudioContext() {
+        GrowNotif.init();
     }
 
-    ['pointerdown', 'touchstart', 'keydown'].forEach(function (evName) {
+    ['click', 'touchstart', 'pointerdown', 'keydown'].forEach(function (evName) {
         document.addEventListener(evName, unlockAudioContext, { once: true, passive: true });
     });
 
-    function playNotifSound() {
-        try {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (!Ctx) return;
-            if (!audioCtx) {
-                audioCtx = new Ctx();
-            }
-            if (audioCtx.state === 'suspended') {
-                audioCtx.resume().catch(function () {});
-            }
-
-            const now = audioCtx.currentTime;
-            const notes = [
-                { freq: 1046.50, start: 0.00, dur: 0.18 }, // C6
-                { freq: 1318.51, start: 0.15, dur: 0.28 }, // E6
-            ];
-
-            notes.forEach(function (n) {
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(n.freq, now + n.start);
-
-                gain.gain.setValueAtTime(0.0001, now + n.start);
-                gain.gain.exponentialRampToValueAtTime(0.18, now + n.start + 0.02);
-                gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
-
-                osc.connect(gain);
-                gain.connect(audioCtx.destination);
-                osc.start(now + n.start);
-                osc.stop(now + n.start + n.dur + 0.02);
-            });
-        } catch (e) {
-        } finally {
-            feedInFlight = false;
+    let lastSoundPlayedAt = 0;
+    function playNotifSound(customVolume, customPitch) {
+        const nowMs = Date.now();
+        if (nowMs - lastSoundPlayedAt < 600) {
+            return;
         }
+        lastSoundPlayedAt = nowMs;
+        GrowNotif.play(customVolume, customPitch);
     }
 
     // ── State & Storage Helpers ─────────────────────────────────────────
@@ -312,11 +338,12 @@
             return;
         }
 
-        // Hanya bunyikan audio in-app & fallback Notification API bila perangkat tidak berlangganan Web Push (SW sudah menanganinya)
+        // Bunyikan GrowNotif saat notifikasi masuk di foreground atau perangkat belum subscribe Web Push
+        if (item.pakai_suara && (!document.hidden || !state.pushSubscribed)) {
+            playNotifSound();
+        }
+        // Fallback Notification API bila tab di background & perangkat belum berlangganan Web Push
         if (!state.pushSubscribed) {
-            if (item.pakai_suara) {
-                playNotifSound();
-            }
             if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
                 const notifIcon = state.iconUrl;
                 const notifBadge = state.badgeUrl;
@@ -1001,6 +1028,9 @@
                 if (ev && ev.data && ev.data.type === 'BIP_PUSH_RECEIVED' && ev.data.seen_key) {
                     if (state.userId) {
                         markPushSeenLocal(ev.data.seen_key);
+                    }
+                    if (!document.hidden) {
+                        playNotifSound();
                     }
                     fetchFeed();
                 }
