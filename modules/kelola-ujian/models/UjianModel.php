@@ -341,9 +341,62 @@ class UjianModel
        MASTER OPTIONS (UNIT, KELAS, PEGAWAI, TAHUN AKADEMIK)
        ========================================================================= */
 
+    public static function normalizeUnitLabel(?string $raw): string
+    {
+        $u = strtoupper(trim((string)$raw));
+        if ($u === '' || $u === 'SEMUA UNIT' || $u === 'ALL') {
+            return 'Semua Unit';
+        }
+        if (str_contains($u, 'PAUD') || str_contains($u, 'TK') || str_contains($u, 'KB') || str_contains($u, 'RA')) {
+            return 'PAUD';
+        }
+        if (preg_match('/\bSMA\b|^SMA/i', $u)) {
+            return 'SMA';
+        }
+        if (preg_match('/\bSMP\b|^SMP/i', $u)) {
+            return 'SMP';
+        }
+        if (preg_match('/\bSD\b|^SD/i', $u)) {
+            return 'SD';
+        }
+        return trim((string)$raw);
+    }
+
+    public static function detectKelasJenjang(?string $rawJenjang, string $namaKelas): string
+    {
+        $kl = strtoupper(trim($namaKelas));
+        // Deteksi pasti dari pola nama kelas terlebih dahulu (agar TKA/TKB tidak pernah nyasar ke SD)
+        if ($kl !== '') {
+            if (preg_match('/^(TK|TKA|TKB|KB|PAUD|PG|PLAYGROUP|RA)\b/i', $kl)) {
+                return 'PAUD';
+            }
+            if (preg_match('/^(10|11|12|X|XI|XII)\b/i', $kl)) {
+                return 'SMA';
+            }
+            if (preg_match('/^(7|8|9|VII|VIII|IX)\b/i', $kl)) {
+                return 'SMP';
+            }
+            if (preg_match('/^(1|2|3|4|5|6|I|II|III|IV|V|VI)\b/i', $kl)) {
+                return 'SD';
+            }
+        }
+        $norm = self::normalizeUnitLabel($rawJenjang);
+        return $norm === 'Semua Unit' ? 'SD' : $norm;
+    }
+
     public static function getUnitOptions(): array
     {
-        return ['Semua Unit', 'PAUD', 'SD', 'SMP', 'SMA'];
+        $all = ['Semua Unit', 'PAUD', 'SD', 'SMP', 'SMA'];
+        if (class_exists('Auth') && Auth::isJenjangRestricted()) {
+            $allowed = array_values(array_unique(array_filter(
+                array_map(static fn($j) => self::normalizeUnitLabel((string)$j), Auth::getAllowedJenjang()),
+                static fn($v) => $v !== '' && $v !== 'Semua Unit'
+            )));
+            if (!empty($allowed)) {
+                return count($allowed) === 1 ? $allowed : array_merge(['Semua Unit'], $allowed);
+            }
+        }
+        return $all;
     }
 
     public static function getActiveTahunAkademik(): ?array
@@ -367,31 +420,67 @@ class UjianModel
 
     public static function getKelasList(?string $unit = null): array
     {
-        $classes = [];
+        $merged = [];
         try {
-            $params = [];
-            $where = "is_active = 1";
-            if ($unit && $unit !== 'Semua Unit') {
-                $where .= " AND UPPER(jenjang) = UPPER(?)";
-                $params[] = $unit;
-            }
             $rows = self::db()->findAll("
-                SELECT DISTINCT TRIM(kelas) AS nama_kelas, UPPER(COALESCE(NULLIF(TRIM(jenjang), ''), 'SD')) AS jenjang,
-                       COUNT(*) AS jumlah_siswa
+                SELECT TRIM(kelas) AS nama_kelas, COALESCE(TRIM(jenjang), '') AS raw_jenjang, COUNT(*) AS jumlah_siswa
                 FROM `siswa`
-                WHERE {$where} AND kelas IS NOT NULL AND TRIM(kelas) <> ''
-                GROUP BY TRIM(kelas), UPPER(COALESCE(NULLIF(TRIM(jenjang), ''), 'SD'))
-                ORDER BY jenjang ASC, nama_kelas ASC
-            ", $params);
-            $classes = $rows;
+                WHERE is_active = 1 AND kelas IS NOT NULL AND TRIM(kelas) <> ''
+                GROUP BY TRIM(kelas), COALESCE(TRIM(jenjang), '')
+            ");
+            foreach ($rows as $r) {
+                $nama = trim((string)($r['nama_kelas'] ?? ''));
+                if ($nama === '') continue;
+                $jen = self::detectKelasJenjang((string)($r['raw_jenjang'] ?? ''), $nama);
+                $key = strtoupper($jen . '||' . $nama);
+                if (!isset($merged[$key])) {
+                    $merged[$key] = [
+                        'nama_kelas'   => $nama,
+                        'jenjang'      => $jen,
+                        'jumlah_siswa' => 0,
+                    ];
+                }
+                $merged[$key]['jumlah_siswa'] += (int)($r['jumlah_siswa'] ?? 0);
+            }
         } catch (Throwable $e) {}
 
-        if (empty($classes)) {
+        if (empty($merged)) {
             try {
-                $kRows = self::db()->findAll("SELECT nama_kelas, '' AS jenjang, 0 AS jumlah_siswa FROM `kelas` WHERE is_active = 1 ORDER BY nama_kelas ASC");
-                $classes = $kRows;
+                $kRows = self::db()->findAll("SELECT nama_kelas FROM `kelas` WHERE is_active = 1 ORDER BY nama_kelas ASC");
+                foreach ($kRows as $kr) {
+                    $nama = trim((string)($kr['nama_kelas'] ?? ''));
+                    if ($nama === '') continue;
+                    $jen = self::detectKelasJenjang('', $nama);
+                    $key = strtoupper($jen . '||' . $nama);
+                    $merged[$key] = ['nama_kelas' => $nama, 'jenjang' => $jen, 'jumlah_siswa' => 0];
+                }
             } catch (Throwable $e) {}
         }
+
+        $classes = array_values($merged);
+
+        // Terapkan filter RBAC jenjang user jika dibatasi
+        if (class_exists('Auth') && Auth::isJenjangRestricted()) {
+            $allowed = array_map(static fn($j) => strtoupper(self::normalizeUnitLabel((string)$j)), Auth::getAllowedJenjang());
+            if (!empty($allowed)) {
+                $classes = array_values(array_filter($classes, static fn($c) => in_array(strtoupper($c['jenjang']), $allowed, true)));
+            }
+        }
+
+        // Terapkan filter unit eksplisit bila diminta
+        if ($unit && self::normalizeUnitLabel($unit) !== 'Semua Unit') {
+            $targetUnit = strtoupper(self::normalizeUnitLabel($unit));
+            $classes = array_values(array_filter($classes, static fn($c) => strtoupper($c['jenjang']) === $targetUnit));
+        }
+
+        $orderMap = ['PAUD' => 1, 'SD' => 2, 'SMP' => 3, 'SMA' => 4];
+        usort($classes, static function ($a, $b) use ($orderMap) {
+            $oa = $orderMap[strtoupper($a['jenjang'])] ?? 99;
+            $ob = $orderMap[strtoupper($b['jenjang'])] ?? 99;
+            if ($oa !== $ob) return $oa <=> $ob;
+            return strnatcasecmp($a['nama_kelas'], $b['nama_kelas']);
+        });
+
         return $classes;
     }
 

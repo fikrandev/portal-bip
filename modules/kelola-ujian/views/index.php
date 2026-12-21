@@ -717,9 +717,9 @@ $assignedQuran = $access['assigned_quran'] ?? [];
                 <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1">Pilih Grup Ujian <span class="text-rose-500">*</span></label>
                     <select name="grup_id" id="ujian_grup_id" required onchange="onGrupSelectChange(this)" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold">
-                        <option value="">-- Pilih Grup Ujian --</option>
+                        <option value="" data-unit="Semua Unit">-- Pilih Grup Ujian --</option>
                         <?php foreach ($allGrupOptions as $ag): ?>
-                            <option value="<?= (int)$ag['id'] ?>" data-kategori="<?= e($ag['kategori']) ?>">[<?= e($ag['kategori']) ?>] <?= e($ag['nama_grup']) ?></option>
+                            <option value="<?= (int)$ag['id'] ?>" data-kategori="<?= e($ag['kategori']) ?>" data-unit="<?= e(UjianModel::normalizeUnitLabel($ag['unit'] ?? 'Semua Unit')) ?>">[<?= e($ag['kategori']) ?>] <?= e($ag['nama_grup']) ?><?= !empty($ag['unit']) && $ag['unit'] !== 'Semua Unit' ? ' (' . e($ag['unit']) . ')' : '' ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -773,12 +773,21 @@ $assignedQuran = $access['assigned_quran'] ?? [];
                 </div>
             </div>
 
-            <!-- Target Kelas Peserta (Otomatis tarik data siswa riil) -->
+            <!-- Target Kelas Peserta (Otomatis tarik data siswa riil sesuai jenjang grup) -->
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                <label class="block text-xs font-extrabold text-slate-800">🏫 Pilih Kelas Peserta (Siswa Otomatis Ditarik &amp; Dibuatkan Akun Login)</label>
-                <div class="max-h-36 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-white p-2.5 rounded-xl border border-slate-200">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                        <span>🏫 Pilih Kelas Peserta</span>
+                        <span id="kelas-unit-badge" class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-extrabold">Semua Unit</span>
+                    </label>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="toggleVisibleKelas(true)" class="px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold cursor-pointer">Pilih Semua</button>
+                        <button type="button" onclick="toggleVisibleKelas(false)" class="px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold cursor-pointer">Kosongkan</button>
+                    </div>
+                </div>
+                <div id="kelas-checkbox-list" class="max-h-36 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-white p-2.5 rounded-xl border border-slate-200">
                     <?php foreach ($kelasOptions as $kl): ?>
-                        <label class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-indigo-50 cursor-pointer text-xs">
+                        <label class="kelas-item flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-indigo-50 cursor-pointer text-xs" data-jenjang="<?= e(strtoupper($kl['jenjang'] ?? '')) ?>">
                             <input type="checkbox" name="target_kelas[]" value="<?= e($kl['nama_kelas']) ?>" class="kelas-cb rounded border-slate-300 text-indigo-600">
                             <span class="font-semibold text-slate-700 truncate"><?= e($kl['nama_kelas']) ?></span>
                             <?php if (!empty($kl['jumlah_siswa'])): ?>
@@ -786,6 +795,7 @@ $assignedQuran = $access['assigned_quran'] ?? [];
                             <?php endif; ?>
                         </label>
                     <?php endforeach; ?>
+                    <div id="kelas-empty-msg" class="hidden col-span-full py-4 text-center text-xs text-slate-400">Belum ada data kelas aktif untuk jenjang ini.</div>
                 </div>
             </div>
 
@@ -971,20 +981,53 @@ function openUjianModal(data = null, presetGrupId = 0, presetMode = '') {
         cb.checked = selectedPenilai.includes(Number(cb.value));
     });
 
+    const grupSel = document.getElementById('ujian_grup_id');
     if (!data && presetGrupId && !presetMode) {
-        onGrupSelectChange(document.getElementById('ujian_grup_id'));
+        onGrupSelectChange(grupSel);
     } else {
+        const curOpt = grupSel ? grupSel.options[grupSel.selectedIndex] : null;
+        filterKelasByUnit(curOpt ? (curOpt.getAttribute('data-unit') || 'Semua Unit') : 'Semua Unit', false);
         toggleUjianModeFields();
     }
     document.getElementById('modalSesiUjian').classList.remove('hidden');
 }
 
+function filterKelasByUnit(unit, uncheckHidden = true) {
+    const normUnit = String(unit || 'Semua Unit').trim().toUpperCase();
+    const isAll = (!normUnit || normUnit === 'SEMUA UNIT' || normUnit === 'ALL');
+    const badge = document.getElementById('kelas-unit-badge');
+    if (badge) badge.textContent = isAll ? 'Semua Unit' : ('Jenjang ' + normUnit);
+
+    let visibleCount = 0;
+    document.querySelectorAll('#kelas-checkbox-list .kelas-item').forEach(el => {
+        const jen = String(el.getAttribute('data-jenjang') || '').toUpperCase();
+        const show = isAll || (jen === normUnit);
+        el.classList.toggle('hidden', !show);
+        if (show) {
+            visibleCount++;
+        } else if (uncheckHidden) {
+            const cb = el.querySelector('.kelas-cb');
+            if (cb) cb.checked = false;
+        }
+    });
+    const emptyMsg = document.getElementById('kelas-empty-msg');
+    if (emptyMsg) emptyMsg.classList.toggle('hidden', visibleCount > 0);
+}
+
+function toggleVisibleKelas(state) {
+    document.querySelectorAll('#kelas-checkbox-list .kelas-item:not(.hidden) .kelas-cb').forEach(cb => {
+        cb.checked = !!state;
+    });
+}
+
 function onGrupSelectChange(sel) {
     const opt = sel.options[sel.selectedIndex];
     const kat = opt ? (opt.getAttribute('data-kategori') || '') : '';
+    const unit = opt ? (opt.getAttribute('data-unit') || 'Semua Unit') : 'Semua Unit';
     if (kat.toLowerCase().includes('qur')) {
         document.getElementById('ujian_mode').value = 'quran';
     }
+    filterKelasByUnit(unit, true);
     toggleUjianModeFields();
 }
 
