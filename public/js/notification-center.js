@@ -37,146 +37,58 @@
         });
     }
 
-    // ── Web Audio + TTS: GrowOneNotif (Nada Grow-One Bloom + Suara "Grow One") ──
+    // ── Audio Notifikasi MP3: public/audio/grow-one.mp3 ──
+    const NOTIF_AUDIO_URL = apiUrl('public/audio/grow-one.mp3');
     const GrowOneNotif = {
-        ctx: null,
-        selectedVoice: null,
+        audio: null,
+        unlocked: false,
 
-        config: {
-            volume: 1.5,        // 150%
-            tonePitch: 1.35,    // Pitch Nada 1.35x
-            speechDelay: 150,   // Jeda Ucapan 0.15 detik (150 ms)
-            speechPitch: 1.40,  // Pitch Suara 1.40
-            speechRate: 1.20,   // Kecepatan Bicara 1.20
-            text: 'Grow One'
+        _ensureAudio: function () {
+            if (!this.audio && typeof Audio !== 'undefined') {
+                const a = new Audio(NOTIF_AUDIO_URL);
+                a.preload = 'auto';
+                a.volume = 1.0;
+                this.audio = a;
+            }
+            return this.audio;
         },
 
         init: function () {
             try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (AudioCtx) {
-                    if (!this.ctx) {
-                        this.ctx = new AudioCtx();
-                    }
-                    if (this.ctx.state === 'suspended') {
-                        this.ctx.resume().catch(function () {});
-                    }
+                const a = this._ensureAudio();
+                if (!a || this.unlocked) return;
+                a.muted = true;
+                const p = a.play();
+                if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                        a.pause();
+                        a.currentTime = 0;
+                        a.muted = false;
+                        this.unlocked = true;
+                    }).catch(() => {
+                        a.muted = false;
+                    });
+                } else {
+                    a.pause();
+                    a.currentTime = 0;
+                    a.muted = false;
+                    this.unlocked = true;
                 }
             } catch (e) {}
-            this.loadVoice();
         },
 
-        // Prioritas Microsoft Zira (Windows), fallback otomatis ke suara perempuan lain di HP/Mac
-        loadVoice: function () {
-            if (!('speechSynthesis' in window)) return;
-            const self = this;
-
-            const pickVoice = function () {
-                try {
-                    const voices = window.speechSynthesis.getVoices();
-                    if (!voices || !voices.length) return;
-
-                    const priorities = [
-                        'microsoft zira',
-                        'google us english',
-                        'samantha',
-                        'aria',
-                        'jenny',
-                        'female',
-                        'google bahasa indonesia',
-                        'damayanti',
-                        'gadis'
-                    ];
-
-                    for (let i = 0; i < priorities.length; i++) {
-                        const keyword = priorities[i];
-                        const match = voices.find(function (v) {
-                            return v && v.name && v.name.toLowerCase().includes(keyword);
-                        });
-                        if (match) {
-                            self.selectedVoice = match;
-                            return;
-                        }
-                    }
-
-                    self.selectedVoice =
-                        voices.find(function (v) { return v && v.lang && v.lang.startsWith('en-US'); }) ||
-                        voices.find(function (v) { return v && v.lang && v.lang.startsWith('en'); }) ||
-                        voices[0];
-                } catch (e) {}
-            };
-
-            pickVoice();
+        play: function () {
             try {
-                window.speechSynthesis.onvoiceschanged = pickVoice;
+                const a = this._ensureAudio();
+                if (!a) return;
+                a.muted = false;
+                a.volume = 1.0;
+                a.currentTime = 0;
+                const p = a.play();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(function () {});
+                }
             } catch (e) {}
-        },
-
-        _osc: function (freq, start, attack, decay, gainVal) {
-            if (!this.ctx) return;
-            const osc = this.ctx.createOscillator();
-            const gainNode = this.ctx.createGain();
-            const peak = Math.min(gainVal * this.config.volume, 0.32);
-
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq * this.config.tonePitch, start);
-
-            gainNode.gain.setValueAtTime(0.0001, start);
-            gainNode.gain.linearRampToValueAtTime(peak, start + attack);
-            gainNode.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
-
-            osc.connect(gainNode);
-            gainNode.connect(this.ctx.destination);
-
-            osc.start(start);
-            osc.stop(start + attack + decay + 0.03);
-        },
-
-        // Putar Nada Saja (Grow-One Bloom)
-        playToneOnly: function () {
-            try {
-                this.init();
-                if (!this.ctx) return;
-                const now = this.ctx.currentTime;
-
-                // Ketukan 1 ("Grow")
-                this._osc(659.25, now + 0.00, 0.02, 0.16, 0.13);
-                this._osc(987.77, now + 0.01, 0.02, 0.15, 0.08);
-
-                // Ketukan 2 ("One!")
-                const beat2 = now + 0.18;
-                this._osc(880.00,  beat2 + 0.000, 0.04, 0.55, 0.16);
-                this._osc(1318.51, beat2 + 0.025, 0.04, 0.55, 0.14);
-                this._osc(1975.53, beat2 + 0.050, 0.04, 0.55, 0.10);
-            } catch (e) {}
-        },
-
-        // Putar Suara Perempuan Saja
-        playVoiceOnly: function (customText) {
-            try {
-                if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
-                if (!this.selectedVoice) this.loadVoice();
-
-                const text = (typeof customText === 'string' && customText.trim() !== '') ? customText : this.config.text;
-                window.speechSynthesis.cancel();
-                const utter = new SpeechSynthesisUtterance(text);
-                if (this.selectedVoice) utter.voice = this.selectedVoice;
-                utter.lang = 'en-US';
-                utter.pitch = this.config.speechPitch;
-                utter.rate = this.config.speechRate;
-                utter.volume = 1.0;
-
-                window.speechSynthesis.speak(utter);
-            } catch (e) {}
-        },
-
-        // Putar Lengkap: Nada + Suara Perempuan (jeda 0.15 detik)
-        play: function (customText) {
-            const self = this;
-            this.playToneOnly();
-            setTimeout(function () {
-                self.playVoiceOnly(customText);
-            }, this.config.speechDelay);
         }
     };
 
@@ -192,13 +104,13 @@
     });
 
     let lastSoundPlayedAt = 0;
-    function playNotifSound(customText) {
+    function playNotifSound() {
         const nowMs = Date.now();
         if (nowMs - lastSoundPlayedAt < 900) {
             return;
         }
         lastSoundPlayedAt = nowMs;
-        GrowOneNotif.play(customText);
+        GrowOneNotif.play();
     }
 
     // ── State & Storage Helpers ─────────────────────────────────────────
@@ -283,7 +195,7 @@
     }
 
     async function ensureSwRegistration() {
-        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js?v=21') : apiUrl('sw-web.js?v=21');
+        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js?v=22') : apiUrl('sw-web.js?v=22');
         const swScope = PLATFORM === 'mobile'
             ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
             : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
@@ -1232,11 +1144,9 @@
         if (data.seen_key && state.userId) {
             markPushSeenLocal(data.seen_key);
         }
-        // Mainkan GrowOneNotif jika halaman aktif, atau jika di background dengan AudioContext yang sudah running (desktop/Android).
-        // Pada iOS saat background, AudioContext disuspend oleh OS sehingga tidak boleh mengantrekan bunyi tunda.
+        // Mainkan grow-one.mp3 jika halaman aktif, atau jika di background setelah audio di-unlock user.
         if (data.pakai_suara !== false) {
-            const canPlayInBg = Boolean(GrowOneNotif.ctx && GrowOneNotif.ctx.state === 'running');
-            if (!document.hidden || canPlayInBg) {
+            if (!document.hidden || GrowOneNotif.unlocked) {
                 playNotifSound();
             }
         }

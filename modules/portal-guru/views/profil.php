@@ -442,7 +442,7 @@
             throw new Error('Browser perangkat ini belum mendukung Service Worker.');
         }
         const baseUrl = window.APP_BASE_URL || '';
-        const swPath = baseUrl ? `${baseUrl}/sw.js?v=21` : '/sw.js?v=21';
+        const swPath = baseUrl ? `${baseUrl}/sw.js?v=22` : '/sw.js?v=22';
         const scopePath = baseUrl ? `${baseUrl}/mobile/` : '/mobile/';
 
         const reg = await navigator.serviceWorker.register(swPath, { scope: scopePath, updateViaCache: 'none' });

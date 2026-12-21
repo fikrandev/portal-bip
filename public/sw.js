@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v21';
+const CACHE_NAME = 'portal-bip-pwa-v22';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -18,6 +18,7 @@ const STATIC_ASSETS = [
   './public/js/mobile/mobile-api.js',
   './public/js/mobile/lazy-load.js',
   './public/js/pwa.js',
+  './public/audio/grow-one.mp3',
   './public/js/mobile/mobile-app.js'
 ];
 
@@ -68,7 +69,8 @@ self.addEventListener('fetch', (event) => {
     request.destination === 'style';
 
   const isMediaAsset = request.destination === 'image' ||
-    request.destination === 'font';
+    request.destination === 'font' ||
+    request.destination === 'audio';
 
   if (isCodeAsset) {
     // Network-First for JS & CSS so updates take effect immediately without stale scripts
