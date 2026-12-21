@@ -251,22 +251,37 @@ class UjianModel
             }
 
             $perms = [
-                ['ujian.view',   'Lihat Kelola Ujian',       'Melihat dashboard ujian, daftar grup ujian, dan sesi ujian'],
-                ['ujian.create', 'Buat Grup & Ujian Baru',   'Membuat grup ujian, sesi ujian, bank soal, dan peserta ujian'],
-                ['ujian.update', 'Edit Ujian & Reset Akses', 'Mengubah ujian, refresh token, reset password, dan buka kunci sesi siswa'],
-                ['ujian.delete', 'Hapus Grup & Ujian',       'Menghapus grup ujian, sesi ujian, atau soal'],
-                ['ujian.nilai',  'Input & Rekap Nilai Ujian','Menginput nilai ujian, menilai ujian Qur\'an, dan melihat rekap nilai'],
-                ['ujian.cetak',  'Cetak Kartu & Export Nilai','Mencetak kartu peserta ujian dan mengekspor rekap nilai ke Excel'],
+                ['ujian.dashboard',             'Dashboard Kelola Ujian',          'Melihat statistik sesi ujian aktif, peserta & ujian Qur\'an'],
+                ['ujian.grup.view',             'Lihat Grup Ujian',                'Melihat daftar grup ujian (Ujian Sekolah, Qur\'an, STS/SAS)'],
+                ['ujian.grup.create',           'Buat Grup Ujian Baru',            'Membuat wadah grup ujian baru beserta unit & periode'],
+                ['ujian.grup.update',           'Edit Grup Ujian',                 'Mengubah detail & status grup ujian'],
+                ['ujian.grup.delete',           'Hapus Grup Ujian',                'Menghapus grup ujian'],
+                ['ujian.sesi.view',             'Lihat Daftar Ujian & Peserta',    'Melihat daftar sesi ujian, link portal siswa & token akses'],
+                ['ujian.sesi.create',           'Buat Ujian & Sinkron Peserta',    'Membuat sesi ujian baru (CBT/Link/Qur\'an) & sinkron peserta'],
+                ['ujian.sesi.update',           'Edit Ujian, Token & Penilai',     'Mengubah pengaturan ujian, refresh token & memilih penilai Qur\'an'],
+                ['ujian.sesi.delete',           'Hapus Sesi Ujian',                'Menghapus sesi ujian beserta soalnya'],
+                ['ujian.sesi.reset',            'Reset Password & Login Peserta',  'Mereset password siswa & membuka kunci sesi login ujian peserta'],
+                ['ujian.penilai_quran.view',    'Lihat Penilaian Ujian Qur\'an',   'Melihat daftar peserta ujian Qur\'an yang ditugaskan'],
+                ['ujian.penilai_quran.create',  'Input Nilai Ujian Qur\'an',       'Menginput skor penilaian tahfidz/tahsin/tajwid peserta ujian Qur\'an'],
+                ['ujian.penilai_quran.update',  'Edit Nilai Ujian Qur\'an',        'Memperbarui nilai & catatan penguji ujian Qur\'an'],
+                ['ujian.penilai_quran.approve', 'Verifikasi & Pengesahan Nilai Qur\'an', 'Memverifikasi dan mengesahkan hasil penilaian ujian Qur\'an'],
+                ['ujian.nilai.view',            'Lihat Data & Rekap Nilai Ujian',  'Melihat rekap hasil ujian seluruh peserta'],
+                ['ujian.nilai.update',          'Koreksi Nilai Ujian',             'Mengoreksi nilai peserta ujian secara manual'],
+                ['ujian.nilai.approve',         'Verifikasi & Publikasi Nilai',    'Memverifikasi dan mengesahkan nilai akhir ujian'],
+                ['ujian.nilai.export',          'Cetak Kartu Peserta & Export Nilai','Mencetak kartu peserta ujian & mengunduh rekap nilai Excel'],
             ];
 
             $permIds = [];
             foreach ($perms as [$slug, $name, $pDesc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $pDesc]);
+                    self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)", [$modId, $name, $slug, $pDesc]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$modId, $pid]);
+                    }
                 }
                 $permIds[] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE `module_id` = ? AND `permission_id` = ? LIMIT 1", [$modId, $pid]);

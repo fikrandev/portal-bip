@@ -202,6 +202,7 @@ class PembayaranSiswaModel
                 ['pembayaran_siswa.surat.view',        'Lihat Surat Tagihan & Panggilan',  'Melihat daftar surat tagihan dan surat panggilan kepala sekolah'],
                 ['pembayaran_siswa.surat.create',      'Buat Surat Tagihan & Panggilan',   'Membuat surat tagihan baru dan surat panggilan orang tua'],
                 ['pembayaran_siswa.surat.delete',      'Hapus Riwayat Surat',              'Menghapus riwayat surat tagihan atau surat panggilan'],
+                ['pembayaran_siswa.surat.approve',     'Verifikasi & Pengesahan Surat Tagihan', 'Memverifikasi dan mengesahkan surat tagihan & surat panggilan orang tua'],
                 ['pembayaran_siswa.surat.export',      'Cetak Surat Tagihan & Panggilan',  'Mencetak dokumen surat tagihan dan surat panggilan A4'],
                 ['pembayaran_siswa.wa_gateway.view',   'Lihat WA Gateway Keuangan',        'Melihat status koneksi, QR Code, dan log WA Gateway khusus Keuangan'],
                 ['pembayaran_siswa.wa_gateway.update', 'Kelola & Test WA Keuangan',        'Mengubah pengaturan, menyalakan server, logout, dan test kirim WA Keuangan'],

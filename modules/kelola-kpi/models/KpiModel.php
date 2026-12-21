@@ -205,12 +205,22 @@ class KpiModel
             }
 
             $perms = [
-                ['kpi.view',          'Lihat Data KPI & Dashboard',        'Melihat dashboard KPI, daftar pengumpulan KPI, serta riwayat & perkembangan nilai KPI'],
-                ['kpi.folder.manage', 'Kelola Folder Periode KPI',         'Membuat, mengubah, membuka/menutup, dan menghapus folder periode pengumpulan KPI'],
-                ['kpi.submit',        'Kumpulkan / Upload File KPI',       'Mengunggah file PDF dan/atau link pengumpulan KPI (termasuk akses langsung akun personal)'],
-                ['kpi.nilai',         'Input & Kelola Penilaian KPI',      'Mengisi, memperbarui nilai KPI (0-100), predikat, dan catatan penilai'],
-                ['kpi.approve',       'Approve & Tolak Pengumpulan KPI',   'Menyetujui atau menolak pengumpulan KPI pegawai beserta alasan penolakan & notifikasi WA/Push'],
-                ['kpi.broadcast',     'Broadcast Link Pengumpulan KPI',    'Mengirim broadcast link pengumpulan KPI via WhatsApp dan Push Notifikasi berdasarkan filter unit'],
+                ['kpi.dashboard',          'Dashboard Data KPI',               'Melihat ringkasan capaian KPI, rata-rata nilai & progres pengumpulan'],
+                ['kpi.folder.view',        'Lihat Folder Periode KPI',         'Melihat daftar folder periode pengumpulan KPI per unit'],
+                ['kpi.folder.create',      'Buat Folder Periode KPI',          'Membuat folder periode pengumpulan KPI baru'],
+                ['kpi.folder.update',      'Ubah & Buka/Tutup Folder KPI',     'Mengedit jadwal buka/tutup & status folder periode KPI'],
+                ['kpi.folder.delete',      'Hapus Folder Periode KPI',         'Menghapus folder periode KPI'],
+                ['kpi.data.view',          'Lihat Data Pengumpulan KPI',       'Melihat daftar pegawai, file PDF, link Canva & status pengumpulan KPI'],
+                ['kpi.data.create',        'Kumpulkan / Upload File KPI',      'Mengunggah file PDF, link & skor pengumpulan KPI'],
+                ['kpi.data.update',        'Edit Data Pengumpulan KPI',        'Memperbarui file/link atau data pengumpulan KPI'],
+                ['kpi.data.delete',        'Hapus Data Pengumpulan KPI',       'Menghapus berkas pengumpulan KPI'],
+                ['kpi.data.broadcast',     'Broadcast Link Pengumpulan KPI',   'Mengirim link form KPI personal via WhatsApp & Push Notifikasi'],
+                ['kpi.penilaian.view',     'Lihat Data Penilaian KPI',         'Melihat halaman & tabel penilaian KPI pegawai'],
+                ['kpi.penilaian.create',   'Input Nilai KPI Pegawai',          'Mengisi skor penilaian KPI & predikat pegawai'],
+                ['kpi.penilaian.update',   'Edit Nilai & Catatan KPI',         'Memperbarui skor penilaian & catatan evaluator KPI'],
+                ['kpi.penilaian.approve',  'Approve & Tolak Pengumpulan KPI',  'Menyetujui atau menolak pengumpulan KPI beserta alasan & notif WA/Push'],
+                ['kpi.riwayat.view',       'Lihat Riwayat & Perkembangan KPI', 'Melihat tren riwayat nilai & grafik perkembangan KPI pegawai'],
+                ['kpi.riwayat.export',     'Cetak & Export Laporan KPI',       'Mencetak/mengekspor rekapitulasi capaian KPI'],
             ];
 
             $hasMp = !empty($pdo->query("SHOW TABLES LIKE 'module_permissions'")->fetchAll());
@@ -241,10 +251,10 @@ class KpiModel
                 }
             }
 
-            // Pastikan role personal/guru/pegawai otomatis mendapat kpi.view & kpi.submit agar langsung muncul di dashboard personal
+            // Pastikan role personal/guru/pegawai otomatis mendapat akses lihat & upload KPI agar langsung muncul di dashboard personal
             $personalRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(slug) IN ('guru','pegawai','personal','staff','staf','support_system','karyawan') OR LOWER(name) LIKE '%guru%' OR LOWER(name) LIKE '%pegawai%'")->fetchAll(PDO::FETCH_COLUMN);
             foreach ($personalRoles as $rid) {
-                foreach (['kpi.view', 'kpi.submit'] as $ps) {
+                foreach (['kpi.dashboard', 'kpi.data.view', 'kpi.data.create', 'kpi.riwayat.view'] as $ps) {
                     if (!empty($slugToId[$ps])) {
                         $stmtGrant->execute([(int)$rid, (int)$slugToId[$ps]]);
                     }

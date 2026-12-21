@@ -151,21 +151,30 @@ class BpiGuruModel
             }
 
             $perms = [
-                ['bpi_guru.view',   'Lihat Kelola BPI Guru',             'Melihat dashboard BPI Guru, data absen, persentase kehadiran, dan daftar Kelompok UPA'],
-                ['bpi_guru.create', 'Input Absensi & Buat Kelompok UPA', 'Membuat pertemuan BPI, menginput kehadiran anggota, dan membuat Kelompok UPA'],
-                ['bpi_guru.update', 'Kelola Kelompok UPA & Edit Absen',  'Mengatur pembina/anggota Kelompok UPA (drag & drop) dan mengubah data absensi BPI'],
-                ['bpi_guru.delete', 'Hapus Pertemuan & Kelompok UPA',    'Menghapus sesi pertemuan BPI atau Kelompok UPA'],
-                ['bpi_guru.cetak',  'Export Excel & Cetak Rekap BPI',    'Mengunduh rekap Excel dan mencetak laporan kehadiran BPI Guru'],
+                ['bpi_guru.dashboard',      'Dashboard BPI Guru',                'Melihat ringkasan persentase kehadiran BPI & jumlah Kelompok UPA'],
+                ['bpi_guru.absen.view',     'Lihat Data Absen BPI',              'Melihat daftar pertemuan BPI, filter tanggal & persentase kehadiran'],
+                ['bpi_guru.absen.create',   'Input Pertemuan & Absen BPI',       'Membuat sesi pertemuan BPI & menginput kehadiran anggota'],
+                ['bpi_guru.absen.update',   'Edit Data Absen BPI',               'Memperbarui catatan kehadiran & materi pertemuan BPI'],
+                ['bpi_guru.absen.delete',   'Hapus Pertemuan BPI',               'Menghapus data pertemuan & absensi BPI'],
+                ['bpi_guru.absen.approve',  'Verifikasi Kehadiran BPI',          'Memverifikasi dan mengesahkan rekap kehadiran BPI Guru'],
+                ['bpi_guru.absen.export',   'Cetak & Export Rekap BPI',          'Mengunduh rekap Excel & mencetak laporan kehadiran BPI'],
+                ['bpi_guru.upa.view',       'Lihat Kelompok UPA',                'Melihat daftar Kelompok UPA, pembina & anggotanya'],
+                ['bpi_guru.upa.create',     'Buat Kelompok UPA',                 'Membuat Kelompok UPA baru dan menetapkan pembina'],
+                ['bpi_guru.upa.update',     'Atur Anggota Kelompok UPA',         'Mengelola penempatan anggota Kelompok UPA (Drag & Drop)'],
+                ['bpi_guru.upa.delete',     'Hapus Kelompok UPA',                'Menghapus Kelompok UPA'],
             ];
 
             $permIds = [];
             foreach ($perms as [$slug, $name, $pDesc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $pDesc]);
+                    self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)", [$modId, $name, $slug, $pDesc]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$modId, $pid]);
+                    }
                 }
                 $permIds[] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE `module_id` = ? AND `permission_id` = ? LIMIT 1", [$modId, $pid]);

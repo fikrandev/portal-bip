@@ -229,21 +229,39 @@ class PanitiaModel
             }
 
             $perms = [
-                ['panitia.view',   'Lihat Kelola Panitia & SK',         'Melihat dashboard, daftar kepanitiaan, SK Panitia, dan preview sinkronisasi penggajian'],
-                ['panitia.create', 'Buat Panitia & Tambah Anggota',     'Membuat kepanitiaan baru dan menambahkan anggota beserta nominal insentifnya'],
-                ['panitia.update', 'Ubah Panitia, SK & Insentif',       'Mengubah data panitia, redaksi SK, masa aktif, insentif, dan sinkronisasi ke penggajian'],
-                ['panitia.delete', 'Hapus Panitia & Anggota',           'Menghapus data kepanitiaan atau anggota panitia'],
-                ['panitia.cetak',  'Cetak SK Panitia & Export Excel',   'Mencetak Surat Keputusan (SK) Panitia resmi dan mengunduh rekap Excel'],
+                ['panitia.dashboard',       'Dashboard Panitia',                  'Melihat ringkasan kepanitiaan aktif & estimasi insentif tersinkron'],
+                ['panitia.daftar.view',     'Lihat Daftar & Anggota Panitia',     'Melihat daftar kepanitiaan, masa aktif, divisi & susunan anggota'],
+                ['panitia.daftar.create',   'Buat Panitia & Tambah Anggota',      'Membuat kepanitiaan baru dan menambahkan anggota/insentif'],
+                ['panitia.daftar.update',   'Edit Panitia, Masa Aktif & Insentif','Mengubah data kepanitiaan, divisi, tugas & nominal insentif'],
+                ['panitia.daftar.delete',   'Hapus Panitia & Anggota',            'Menghapus kepanitiaan atau anggota panitia'],
+                ['panitia.daftar.approve',  'Pengesahan Kepanitiaan & SK',        'Mengesahkan status aktif/selesai kepanitiaan & SK Panitia'],
+                ['panitia.absensi.view',    'Lihat Absensi Panitia',              'Melihat daftar kehadiran rapat/kegiatan panitia'],
+                ['panitia.absensi.create',  'Input Absensi Panitia',              'Mencatat kehadiran anggota panitia pada sesi kegiatan'],
+                ['panitia.absensi.update',  'Edit Absensi Panitia',               'Memperbarui catatan kehadiran & persentase syarat insentif'],
+                ['panitia.absensi.approve', 'Verifikasi Kehadiran Panitia',       'Memverifikasi pemenuhan absensi panitia untuk pencairan insentif 100%'],
+                ['panitia.template.view',   'Lihat Template Tugas Divisi',        'Melihat master template tugas koordinator & anggota per divisi'],
+                ['panitia.template.create', 'Tambah Template Tugas Divisi',       'Menambahkan template divisi & uraian tugas baru'],
+                ['panitia.template.update', 'Ubah Template Tugas Divisi',         'Mengedit uraian tugas koordinator/anggota pada template divisi'],
+                ['panitia.template.delete', 'Hapus Template Tugas Divisi',        'Menghapus template tugas divisi'],
+                ['panitia.sk.view',         'Lihat SK Panitia',                   'Melihat pratinjau dokumen Surat Keputusan (SK) Panitia'],
+                ['panitia.sk.update',       'Edit Redaksi & Nomor SK',            'Mengubah redaksi menimbang/mengingat/memutuskan & nomor SK Panitia'],
+                ['panitia.sk.export',       'Cetak SK Panitia & Export Excel',    'Mencetak SK Panitia resmi dan mengunduh rekap Excel'],
+                ['panitia.sinkron.view',    'Lihat Sinkron Penggajian',           'Melihat pratinjau insentif panitia yang tersinkron ke Penggajian'],
+                ['panitia.sinkron.update',  'Atur Sinkron Penggajian',            'Mengaktifkan/menonaktifkan sinkronisasi insentif panitia ke Penggajian'],
+                ['panitia.sinkron.approve', 'Verifikasi Pencairan Insentif',      'Memverifikasi dan menyetujui sinkronisasi insentif panitia ke slip gaji'],
             ];
 
             $permIds = [];
             foreach ($perms as [$slug, $name, $pDesc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $pDesc]);
+                    self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)", [$modId, $name, $slug, $pDesc]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$modId, $pid]);
+                    }
                 }
                 $permIds[] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE `module_id` = ? AND `permission_id` = ? LIMIT 1", [$modId, $pid]);

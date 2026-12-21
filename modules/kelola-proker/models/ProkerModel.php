@@ -140,21 +140,28 @@ class ProkerModel
             }
 
             $perms = [
-                ['proker.view',   'Lihat Proker & Matrix Support System',  'Melihat dashboard, daftar program kerja, dan matrix realisasi proker'],
-                ['proker.create', 'Input Program Kerja Support System',    'Menambahkan program kerja baru untuk diri sendiri atau staff bawahan'],
-                ['proker.update', 'Ubah Proker & Status Matrix',           'Mengubah program kerja dan memperbarui status matrix (Terlaksana/On Progress/Tidak Terlaksana)'],
-                ['proker.delete', 'Hapus Program Kerja',                   'Menghapus program kerja dari daftar & matrix'],
-                ['proker.export', 'Cetak & Export Matrix Proker',          'Mencetak Matrix Proker (F4) dan mengunduh laporan Excel'],
+                ['proker.dashboard',       'Dashboard Proker Support System',   'Melihat persentase keterlaksanaan proker per bulan & tahun'],
+                ['proker.matrix.view',     'Lihat Matrix Proker (Tgl & Bulan)', 'Melihat matrix progres proker per tanggal (1-31) & per bulan (Jan-Des)'],
+                ['proker.matrix.update',   'Update Status Matrix Proker',       'Mengubah status centang hijau, on progress kuning, atau merah pada matrix'],
+                ['proker.matrix.export',   'Cetak & Export Matrix Proker',      'Mencetak Matrix Proker (F4) dan mengunduh laporan Excel'],
+                ['proker.program.view',    'Lihat Daftar Program Kerja',        'Melihat daftar program kerja staff & atasan langsung'],
+                ['proker.program.create',  'Input Program Kerja Baru',          'Menambahkan program kerja baru untuk diri sendiri maupun bawahan'],
+                ['proker.program.update',  'Edit Program Kerja',                'Mengubah rincian target, jadwal & penanggung jawab program kerja'],
+                ['proker.program.delete',  'Hapus Program Kerja',               'Menghapus program kerja dari daftar & matrix'],
+                ['proker.program.approve', 'Verifikasi & Evaluasi Proker',      'Memverifikasi keterlaksanaan program kerja oleh Atasan Langsung/Admin'],
             ];
 
             $permMap = [];
             foreach ($perms as [$slug, $name, $pDesc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $pDesc]);
+                    self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)", [$modId, $name, $slug, $pDesc]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$modId, $pid]);
+                    }
                 }
                 $permMap[$slug] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE `module_id` = ? AND `permission_id` = ? LIMIT 1", [$modId, $pid]);
@@ -171,10 +178,10 @@ class ProkerModel
                 }
             }
 
-            // Grant view/create/update/export untuk role staff / support_system / pegawai / personal
+            // Grant akses operasional untuk role staff / support_system / pegawai / personal
             $staffRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(slug) LIKE '%staff%' OR LOWER(slug) LIKE '%support%' OR LOWER(slug) LIKE '%pegawai%' OR LOWER(slug) LIKE '%personal%'")->fetchAll(PDO::FETCH_COLUMN);
             foreach ($staffRoles as $rid) {
-                foreach (['proker.view', 'proker.create', 'proker.update', 'proker.export'] as $sl) {
+                foreach (['proker.dashboard', 'proker.matrix.view', 'proker.matrix.update', 'proker.matrix.export', 'proker.program.view', 'proker.program.create', 'proker.program.update'] as $sl) {
                     if (!empty($permMap[$sl])) {
                         $pdo->prepare("INSERT IGNORE INTO `role_permissions` (`role_id`, `permission_id`) VALUES (?, ?)")->execute([(int)$rid, (int)$permMap[$sl]]);
                     }

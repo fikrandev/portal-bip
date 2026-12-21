@@ -230,22 +230,30 @@ class IzinPegawaiModel
             }
 
             $perms = [
-                ['izin_guru.dashboard', 'Dashboard Izin Pegawai', 'Akses dashboard harian pegawai yang izin'],
-                ['izin_guru.view',      'Lihat Data Izin Pegawai', 'Melihat daftar, riwayat, dan cetak surat izin pegawai'],
-                ['izin_guru.create',    'Ajukan Izin Pegawai', 'Menginput pengajuan izin tidak masuk atau keluar kelas'],
-                ['izin_guru.update',    'Kelola Hierarki & Data Izin', 'Mengatur hierarki approval dan memperbarui data izin pegawai'],
-                ['izin_guru.delete',    'Hapus Data Izin Pegawai', 'Menghapus pengajuan izin pegawai'],
-                ['izin_guru.approve',   'Persetujuan / Approval Izin Pegawai', 'Wewenang memverifikasi, menyetujui, atau menolak izin pegawai'],
+                ['izin_guru.dashboard',          'Dashboard Harian Izin Pegawai',     'Melihat ringkasan pegawai yang izin hari ini & antrean approval'],
+                ['izin_guru.pengajuan.view',     'Lihat Data Pengajuan Izin',         'Melihat daftar permohonan izin tidak masuk & keluar kelas'],
+                ['izin_guru.pengajuan.create',   'Ajukan Izin Pegawai',               'Menginput permohonan izin pegawai baru'],
+                ['izin_guru.pengajuan.update',   'Ubah Data Pengajuan Izin',          'Mengedit data permohonan izin pegawai'],
+                ['izin_guru.pengajuan.delete',   'Hapus Pengajuan Izin',              'Menghapus atau membatalkan data pengajuan izin'],
+                ['izin_guru.pengajuan.export',   'Cetak Surat & Rekap Izin',          'Mencetak surat izin dan rekap izin pegawai'],
+                ['izin_guru.verifikasi.view',    'Lihat Antrean Verifikasi Izin',     'Melihat menu Verifikasi & Approve izin menunggu persetujuan'],
+                ['izin_guru.verifikasi.approve', 'Verifikasi & Approve Izin Pegawai', 'Menyetujui atau menolak pengajuan izin sesuai hierarki approval'],
+                ['izin_guru.riwayat.view',       'Lihat Riwayat Persetujuan Izin',    'Melihat riwayat keputusan persetujuan/penolakan izin'],
+                ['izin_guru.hierarki.view',      'Lihat Hierarki Approval Izin',      'Melihat konfigurasi alur approval izin berjenjang'],
+                ['izin_guru.hierarki.update',    'Atur Hierarki Approval Izin',       'Mengubah susunan pejabat approver pada hierarki izin'],
             ];
 
             $permIds = [];
             foreach ($perms as [$slug, $name, $desc]) {
-                $pRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $pRow = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if (!$pRow) {
-                    self::db()->query("INSERT INTO `permissions` (`name`, `slug`, `description`) VALUES (?, ?, ?)", [$name, $slug, $desc]);
+                    self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)", [$moduleId, $name, $slug, $desc]);
                     $pid = (int)self::db()->lastInsertId();
                 } else {
                     $pid = (int)$pRow['id'];
+                    if ((int)($pRow['module_id'] ?? 0) !== $moduleId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$moduleId, $pid]);
+                    }
                 }
                 $permIds[] = $pid;
                 $link = self::db()->find("SELECT module_id FROM `module_permissions` WHERE module_id = ? AND permission_id = ? LIMIT 1", [$moduleId, $pid]);

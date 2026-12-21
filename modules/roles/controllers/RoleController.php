@@ -7,15 +7,18 @@
 class RoleController
 {
     /**
-     * Pastikan modul & hak akses RBAC terbaru (Keuangan: Penggajian, Pembayaran Siswa & Keterlambatan Siswa)
+     * Pastikan seluruh modul & hak akses RBAC granular (termasuk fitur sidebar & approval)
      * selalu tersinkronisasi sebelum merender matriks hak akses di Kelola Peran.
      */
     private static function syncLatestModulesPermissions(): void
     {
-        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('rbac_keuangan_keterlambatan_sync', 'v1')) {
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('rbac_all_modules_granular_sync', 'v2')) {
             return;
         }
         try {
+            if (class_exists('AutoMigrate')) {
+                AutoMigrate::run(false);
+            }
             if (is_file(MODULES_PATH . '/penggajian/models/PenggajianModel.php')) {
                 require_once MODULES_PATH . '/penggajian/models/PenggajianModel.php';
                 PenggajianModel::ensureModuleAndPermissions();
@@ -24,12 +27,8 @@ class RoleController
                 require_once MODULES_PATH . '/pembayaran-siswa/models/PembayaranSiswaModel.php';
                 PembayaranSiswaModel::ensureModuleAndPermissions();
             }
-            if (is_file(MODULES_PATH . '/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php')) {
-                require_once MODULES_PATH . '/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php';
-                KeterlambatanSiswaModel::ensureModuleAndPermissions();
-            }
             if (class_exists('SecurityHelper')) {
-                SecurityHelper::markSchemaStamp('rbac_keuangan_keterlambatan_sync', 'v1');
+                SecurityHelper::markSchemaStamp('rbac_all_modules_granular_sync', 'v2');
             }
         } catch (Throwable $e) {
             error_log('RoleController::syncLatestModulesPermissions warning: ' . $e->getMessage());

@@ -237,12 +237,14 @@ class KeterlambatanSiswaModel
             }
 
             $perms = [
-                ['keterlambatan_siswa.dashboard', 'Dashboard Keterlambatan Siswa', 'Melihat ringkasan statistik & ranking keterlambatan siswa'],
-                ['keterlambatan_siswa.view',      'Lihat Data Keterlambatan Siswa', 'Melihat riwayat & rekap keterlambatan siswa'],
-                ['keterlambatan_siswa.create',    'Catat Keterlambatan Siswa', 'Mencatat keterlambatan siswa baru'],
-                ['keterlambatan_siswa.update',    'Edit & Tindak Lanjut Pembinaan', 'Memperbarui status pembinaan & catatan keterlambatan siswa'],
-                ['keterlambatan_siswa.delete',    'Hapus Data Keterlambatan Siswa', 'Menghapus catatan keterlambatan siswa'],
-                ['keterlambatan_siswa.export',    'Cetak & Export Keterlambatan', 'Mencetak laporan A4 dan export Excel keterlambatan siswa'],
+                ['keterlambatan_siswa.dashboard',     'Dashboard Keterlambatan Siswa',        'Melihat ringkasan harian, peringatan >=3x terlambat & grafik'],
+                ['keterlambatan_siswa.data.view',     'Lihat Data Keterlambatan',             'Melihat riwayat catatan keterlambatan siswa (Web & Portal Guru)'],
+                ['keterlambatan_siswa.data.create',   'Catat Keterlambatan Siswa',            'Menginput pencatatan keterlambatan siswa baru'],
+                ['keterlambatan_siswa.data.update',   'Edit & Tindak Lanjut Pembinaan',       'Memperbarui keterangan, status pembinaan & tindak lanjut'],
+                ['keterlambatan_siswa.data.delete',   'Hapus Data Keterlambatan',             'Menghapus catatan keterlambatan siswa'],
+                ['keterlambatan_siswa.data.approve',  'Verifikasi Pembinaan & Panggilan Ortu','Memverifikasi tindak lanjut pembinaan & surat panggilan orang tua'],
+                ['keterlambatan_siswa.rekap.view',    'Lihat Rekap & Ranking Siswa',          'Melihat rekap bulanan, ranking keterlambatan & grafik persentase'],
+                ['keterlambatan_siswa.rekap.export',  'Cetak Laporan F4 & Export Excel',      'Mencetak laporan bulanan per kelas F4 & export Excel'],
             ];
 
             $permIds = [];

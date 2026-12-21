@@ -199,26 +199,45 @@ class QuranPegawaiModel
             }
             $moduleId = (int)$mod['id'];
             $perms = [
-                ['quran_pegawai.view',   'Lihat Kelola Qur\'an Pegawai', 'Melihat dashboard, data hafalan, dan laporan target hafalan pegawai'],
-                ['quran_pegawai.create', 'Input Setoran Hafalan Pegawai', 'Menginput setoran hafalan pegawai secara manual'],
-                ['quran_pegawai.update', 'Edit Hafalan & Target Pegawai', 'Mengubah pengaturan target hafalan (Tetap/Kontrak/Training) dan data hafalan'],
-                ['quran_pegawai.delete', 'Hapus Data Hafalan Pegawai', 'Menghapus catatan setoran hafalan pegawai'],
+                ['quran_pegawai.dashboard',      'Dashboard Qur\'an Pegawai',        'Melihat ringkasan total juz, grafik pertumbuhan & capaian target'],
+                ['quran_pegawai.target.view',    'Lihat Target Hafalan',             'Melihat aturan target hafalan (Pegawai Tetap, Kontrak, Training)'],
+                ['quran_pegawai.target.create',  'Tambah Target Hafalan',            'Menambahkan aturan target hafalan baru'],
+                ['quran_pegawai.target.update',  'Ubah Target Hafalan',              'Mengubah jumlah target hafalan per status kepegawaian'],
+                ['quran_pegawai.target.delete',  'Hapus Target Hafalan',             'Menghapus aturan target hafalan'],
+                ['quran_pegawai.grup.view',      'Lihat Grup Qur\'an Pegawai',       'Melihat daftar grup halaqah Qur\'an, ketua & anggotanya'],
+                ['quran_pegawai.grup.create',    'Buat Grup Qur\'an',                'Membuat grup Qur\'an baru dan menetapkan ketua penilai setoran'],
+                ['quran_pegawai.grup.update',    'Atur Anggota Grup Qur\'an',        'Mengubah ketua & keanggotaan grup Qur\'an pegawai'],
+                ['quran_pegawai.grup.delete',    'Hapus Grup Qur\'an',               'Menghapus grup Qur\'an pegawai'],
+                ['quran_pegawai.data.view',      'Lihat Data Hafalan Pegawai',       'Melihat posisi capaian hafalan seluruh pegawai dari training s/d saat ini'],
+                ['quran_pegawai.data.create',    'Input Setoran Hafalan Pegawai',    'Menginput setoran ziyadah/muroja\'ah hafalan pegawai secara manual/mobile'],
+                ['quran_pegawai.data.update',    'Edit Data Hafalan Pegawai',        'Mengoreksi data juz/surah/ayat hafalan pegawai'],
+                ['quran_pegawai.data.delete',    'Hapus Data Hafalan Pegawai',       'Menghapus catatan setoran hafalan pegawai'],
+                ['quran_pegawai.data.approve',   'Verifikasi Setoran Hafalan',       'Memverifikasi dan mengesahkan capaian hafalan pegawai'],
+                ['quran_pegawai.riwayat.view',   'Lihat Riwayat Setoran',            'Melihat log riwayat setoran beserta nama penginput/ketua'],
+                ['quran_pegawai.laporan.view',   'Lihat Laporan Target Hafalan',     'Melihat evaluasi ketercapaian target hafalan per pegawai/status'],
+                ['quran_pegawai.laporan.export', 'Cetak & Export Laporan Qur\'an',   'Mencetak dan mengekspor laporan target hafalan pegawai'],
             ];
             $permIds = [];
             foreach ($perms as [$slug, $name, $desc]) {
-                $p = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
+                $p = self::db()->find("SELECT id, module_id FROM `permissions` WHERE `slug` = ? LIMIT 1", [$slug]);
                 if ($p) {
                     $pid = (int)$p['id'];
+                    if ((int)($p['module_id'] ?? 0) !== $moduleId) {
+                        self::db()->query("UPDATE `permissions` SET `module_id` = ? WHERE `id` = ?", [$moduleId, $pid]);
+                    }
                 } else {
                     self::db()->query("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`, `created_at`) VALUES (?, ?, ?, ?, NOW())", [$moduleId, $name, $slug, $desc]);
                     $pid = (int)self::db()->lastInsertId();
                 }
                 if ($pid > 0) {
                     $permIds[] = $pid;
+                    try {
+                        self::db()->query("INSERT IGNORE INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$moduleId, $pid]);
+                    } catch (Throwable $e) {}
                 }
             }
             if (!empty($permIds)) {
-                $viewRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = 'quran_pegawai.view' LIMIT 1");
+                $viewRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = 'quran_pegawai.data.view' LIMIT 1");
                 $viewId = (int)($viewRow['id'] ?? 0);
                 $roleIds = [];
                 $adminRoles = self::db()->findAll("SELECT id FROM `roles` WHERE slug IN ('super_admin','super-admin','admin','sdm','hrd','tahfidz')");

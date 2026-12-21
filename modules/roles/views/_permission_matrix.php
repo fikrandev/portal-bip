@@ -60,8 +60,46 @@ $featureMeta = [
     'logs'             => ['label' => 'Log Aktivitas Sistem', 'icon' => '🕵️', 'desc' => 'Audit trail & catatan aktivitas user'],
     'broadcast'        => ['label' => 'Broadcast Tagihan & Master ID', 'icon' => '📢', 'desc' => 'Import Excel tagihan, template pesan, Master ID & kirim WA'],
     'history'          => ['label' => 'Riwayat Penagihan & Ranking', 'icon' => '🕘', 'desc' => 'Riwayat tagihan siswa, ranking terbanyak ditagih & cetak'],
-    'surat'            => ['label' => 'Surat Tagihan & Panggilan', 'icon' => '✉️', 'desc' => 'Pembuatan dan cetak surat tagihan & surat panggilan kepsek'],
+    'surat'            => ['label' => 'Surat Tagihan & Panggilan', 'icon' => '✉️', 'desc' => 'Pembuatan, verifikasi dan cetak surat tagihan & surat panggilan kepsek'],
     'wa_gateway'       => ['label' => 'WA Gateway Keuangan', 'icon' => '📱', 'desc' => 'Status koneksi, QR Code, pengaturan & log server WA Keuangan'],
+    'pegawai'          => ['label' => 'Data & Pengaturan Per Pegawai', 'icon' => '👤', 'desc' => 'Lokasi/jam kerja per pegawai atau kuota & saldo cuti pegawai'],
+    'unit'             => ['label' => 'Lokasi & Jam Custom Unit', 'icon' => '🏫', 'desc' => 'Pengaturan lokasi radius dan jam kerja massal per unit'],
+    'libur'            => ['label' => 'Pengaturan Hari Libur', 'icon' => '🗓️', 'desc' => 'Daftar hari libur nasional/sekolah selain Minggu'],
+    'verifikasi'       => ['label' => 'Verifikasi & Approval', 'icon' => '✅', 'desc' => 'Antrean persetujuan, verifikasi & keputusan approve/tolak'],
+    'log'              => ['label' => 'Log Mutasi & Riwayat', 'icon' => '📜', 'desc' => 'Catatan mutasi pengurangan saldo dan log aktivitas'],
+    'jenis'            => ['label' => 'Master Jenis & Aturan', 'icon' => '🏷️', 'desc' => 'Pengaturan master jenis cuti tahunan & khusus'],
+    'hierarki'         => ['label' => 'Hierarki Approval', 'icon' => '🔀', 'desc' => 'Pengaturan alur & pejabat approval berjenjang'],
+    'riwayat'          => ['label' => 'Riwayat & Catatan', 'icon' => '🕒', 'desc' => 'Riwayat persetujuan, setoran, pelanggaran, atau tren KPI'],
+    'harian'           => ['label' => 'Data Harian', 'icon' => '📅', 'desc' => 'Monitoring dan input catatan mutaba\'ah harian pegawai'],
+    'pengingat'        => ['label' => 'Pengingat Otomatis (Push / WA)', 'icon' => '🔔', 'desc' => 'Jadwal, template & pengiriman pengingat otomatis'],
+    'absen'            => ['label' => 'Data Absen & Kehadiran', 'icon' => '📋', 'desc' => 'Pencatatan pertemuan, kehadiran, verifikasi & rekap'],
+    'upa'              => ['label' => 'Kelompok UPA (Drag & Drop)', 'icon' => '👥', 'desc' => 'Pengaturan pembina dan anggota Kelompok UPA'],
+    'jurnal_saya'      => ['label' => 'Isi Jurnal & Jurnal Saya', 'icon' => '✍️', 'desc' => 'Pengisian dan riwayat jurnal KBM pribadi'],
+    'matrix'           => ['label' => 'Rekap Matrix (Tanggal / Bulan)', 'icon' => '🟩', 'desc' => 'Matriks kepatuhan atau progres kerja harian & bulanan'],
+    'kosong'           => ['label' => 'Jurnal Tidak Terisi', 'icon' => '⚠️', 'desc' => 'Monitoring jadwal KBM yang belum diisi jurnalnya'],
+    'jam'              => ['label' => 'Pengaturan Jam Kerja', 'icon' => '⏰', 'desc' => 'Slot sesi jam aktivitas harian staff'],
+    'tugas'            => ['label' => 'Pengaturan Tugas (Job Desk)', 'icon' => '💼', 'desc' => 'Master job desk & daftar tugas per jabatan'],
+    'folder'           => ['label' => 'Folder Periode KPI', 'icon' => '📂', 'desc' => 'Pembuatan & buka/tutup periode pengumpulan KPI'],
+    'penilaian'        => ['label' => 'Data Penilaian & Approval', 'icon' => '⭐', 'desc' => 'Pengisian nilai, verifikasi & persetujuan/penolakan'],
+    'target'           => ['label' => 'Target Hafalan', 'icon' => '🎯', 'desc' => 'Pengaturan target hafalan Pegawai Tetap, Kontrak & Training'],
+    'grup'             => ['label' => 'Grup / Wadah', 'icon' => '🗂️', 'desc' => 'Pengaturan grup Qur\'an atau wadah grup ujian'],
+    'daftar'           => ['label' => 'Daftar & Anggota Panitia', 'icon' => '👥', 'desc' => 'Manajemen kepanitiaan, anggota, divisi & insentif'],
+    'absensi'          => ['label' => 'Absensi Panitia', 'icon' => '✅', 'desc' => 'Pencatatan & verifikasi kehadiran panitia untuk syarat insentif'],
+    'template'         => ['label' => 'Template Dokumen / Tugas', 'icon' => '📄', 'desc' => 'Master template tugas divisi atau template surat'],
+    'sk'               => ['label' => 'SK Panitia & Cetak', 'icon' => '📜', 'desc' => 'Redaksi, nomor urut surat keluar & cetak SK resmi'],
+    'sinkron'          => ['label' => 'Sinkronisasi Penggajian', 'icon' => '💰', 'desc' => 'Sinkronisasi & verifikasi pencairan insentif ke Penggajian'],
+    'program'          => ['label' => 'Daftar Program Kerja', 'icon' => '📌', 'desc' => 'Input, edit, hapus & verifikasi program kerja Support System'],
+    'masuk'            => ['label' => 'Surat Masuk & Disposisi', 'icon' => '📥', 'desc' => 'Pencatatan, lampiran & verifikasi disposisi surat masuk'],
+    'keluar'           => ['label' => 'Surat Keluar & Approval', 'icon' => '📤', 'desc' => 'Pembuatan, penomoran, approval/TTD & cetak surat keluar'],
+    'biodata'          => ['label' => 'Biodata (2 Lembar + Foto)', 'icon' => '🪪', 'desc' => 'Biodata lengkap 2 lembar dan pas foto buku angkatan'],
+    'pendidikan'       => ['label' => 'Riwayat Kelas & Wali', 'icon' => '🎓', 'desc' => 'Rekam jejak kelas dan wali kelas setiap tahun ajaran'],
+    'nilai'            => ['label' => 'Data & Rekap Nilai', 'icon' => '📊', 'desc' => 'Rekap nilai, pengesahan, cetak & ekspor nilai'],
+    'sesi'             => ['label' => 'Buat & Daftar Ujian', 'icon' => '📝', 'desc' => 'Sesi ujian, link portal siswa, token & reset login peserta'],
+    'penilai_quran'    => ['label' => 'Penilaian Ujian Qur\'an', 'icon' => '📖', 'desc' => 'Input & verifikasi nilai oleh tim penilai ujian Qur\'an'],
+    'pengesahan'       => ['label' => 'Verifikasi & Pengesahan', 'icon' => '🏅', 'desc' => 'Pengesahan resmi dokumen oleh Kepala Sekolah / Pimpinan'],
+    'pesan'            => ['label' => 'Kelola & Kirim Notifikasi', 'icon' => '📣', 'desc' => 'Pembuatan pengumuman & broadcast Push/WA/Lonceng'],
+    'kartu_qr'         => ['label' => 'Kartu & Absen QR', 'icon' => '📷', 'desc' => 'Scan QR, jadwal sesi ruangan, broadcast & cetak kartu QR'],
+    'observasi_siswa'  => ['label' => 'Observasi Langsung Siswa', 'icon' => '🧒', 'desc' => 'Soal, penilaian & cetak hasil observasi calon siswa'],
 ];
 
 // Kelompokkan permissions per modul -> per sub-fitur -> per kolom aksi
@@ -84,7 +122,8 @@ foreach ($permissions as $p) {
     $isApprove = (strpos($slug, '.approve') !== false) || (strpos($slug, '.verify') !== false)
         || (strpos(strtolower($p['name']), 'verifikasi') !== false)
         || (strpos(strtolower($p['name']), 'persetujuan') !== false)
-        || (strpos(strtolower($p['name']), 'pengesahan') !== false);
+        || (strpos(strtolower($p['name']), 'pengesahan') !== false)
+        || (strpos(strtolower($p['name']), 'approve') !== false);
 
     $featKey = '__main';
     $colBucket = 'other'; // 'view' | 'create' | 'update' | 'delete' | 'other'
@@ -161,6 +200,16 @@ foreach ($permissions as $p) {
         $groupedModules[$modName]['checked']++;
     }
 }
+
+// Pastikan baris Dashboard selalu tampil paling atas di setiap kartu modul
+foreach ($groupedModules as $mKey => &$mData) {
+    if (isset($mData['features']['__dashboard'])) {
+        $dashRow = $mData['features']['__dashboard'];
+        unset($mData['features']['__dashboard']);
+        $mData['features'] = ['__dashboard' => $dashRow] + $mData['features'];
+    }
+}
+unset($mData);
 ?>
 
 <!-- Matriks Hak Akses & Fitur -->
@@ -354,19 +403,19 @@ foreach ($permissions as $p) {
                                             if ($p['_is_approve']) {
                                                 $pillClass = 'border-purple-200 bg-purple-50/50 hover:bg-purple-50 text-purple-800 has-[:checked]:bg-purple-100 has-[:checked]:border-purple-500';
                                                 $cbClass = 'text-purple-600 border-purple-300';
-                                                $shortLabel = '⭐ Verifikasi';
-                                            } elseif (str_ends_with($p['slug'], '.export')) {
+                                                $shortLabel = '⭐ Verifikasi / Approve';
+                                            } elseif (str_ends_with($p['slug'], '.export') || str_ends_with($p['slug'], '.cetak')) {
                                                 $pillClass = 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 has-[:checked]:bg-sky-50 has-[:checked]:border-sky-400 has-[:checked]:text-sky-800';
                                                 $cbClass = 'text-sky-600 border-slate-300';
                                                 $shortLabel = '📤 Ekspor/Cetak';
                                             } elseif (str_ends_with($p['slug'], '.send') || str_ends_with($p['slug'], '.broadcast')) {
                                                 $pillClass = 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-800 has-[:checked]:bg-emerald-100 has-[:checked]:border-emerald-500';
                                                 $cbClass = 'text-emerald-600 border-emerald-300';
-                                                $shortLabel = '💬 Kirim Broadcast WA';
+                                                $shortLabel = '💬 Kirim / Broadcast';
                                             } elseif (str_ends_with($p['slug'], '.reset')) {
                                                 $pillClass = 'border-rose-200 bg-rose-50/40 hover:bg-rose-50 text-rose-700 has-[:checked]:bg-rose-100 has-[:checked]:border-rose-500';
                                                 $cbClass = 'text-rose-600 border-rose-300';
-                                                $shortLabel = '⚠️ Reset Data';
+                                                $shortLabel = '⚠️ Reset';
                                             } else {
                                                 $pillClass = 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-700 has-[:checked]:bg-primary-50 has-[:checked]:border-primary-400 has-[:checked]:text-primary-800';
                                                 $cbClass = 'text-primary-600 border-slate-300';

@@ -117,6 +117,7 @@ class AutoMigrate
             '2026_12_09_000079_add_perangkat_submission_tracking'         => 'migration079AddPerangkatSubmissionTracking',
             '2026_12_21_000080_remove_kelola_kelas_module'              => 'migration080RemoveKelolaKelasModule',
             '2026_12_21_000081_rename_kelola_ibadah_pegawai'            => 'migration081RenameKelolaIbadahPegawai',
+            '2026_12_21_000082_make_all_remaining_modules_rbac_granular' => 'migration082MakeAllRemainingModulesRbacGranular',
         ];
     }
     /**
@@ -5610,6 +5611,641 @@ class AutoMigrate
             ]);
         } catch (Throwable $e) {
             error_log('migration081RenameKelolaIbadahPegawai (permissions) error: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * 082. Jadikan SELURUH modul lainnya granular per fitur sidebar & proses Approval/Verifikasi
+     * Mencakup: Absen Pegawai, Cuti, Izin Pegawai, Ibadah Pegawai, BPI Guru, Jurnal Guru, Jurnal Staff,
+     * Data KPI, Qur'an Pegawai, Panitia, Proker Support System, Persuratan Yayasan & Sekolah,
+     * Keterlambatan Siswa, Pelanggaran Siswa, Buku Angkatan Siswa, Kelola Ujian, Kelola Raport,
+     * Pusat Notifikasi, serta perbaikan module_id & migrasi role_permissions lama agar zero access loss.
+     */
+    protected static function migration082MakeAllRemainingModulesRbacGranular(PDO $pdo): void
+    {
+        if (!self::hasTable($pdo, 'permissions') || !self::hasTable($pdo, 'modules')) {
+            return;
+        }
+
+        // Pastikan seluruh modul terbaru terdaftar di tabel modules terlebih dahulu
+        $modelSyncList = [
+            '/modules/kelola-kpi/models/KpiModel.php'                              => ['KpiModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-panitia/models/PanitiaModel.php'                      => ['PanitiaModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-proker/models/ProkerModel.php'                        => ['ProkerModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-bpi-guru/models/BpiGuruModel.php'                     => ['BpiGuruModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-ujian/models/UjianModel.php'                          => ['UjianModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-izin-guru/models/IzinPegawaiModel.php'                => ['IzinPegawaiModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-keterlambatan-siswa/models/KeterlambatanSiswaModel.php' => ['KeterlambatanSiswaModel', 'ensureModuleAndPermissions'],
+            '/modules/kelola-pelanggaran-siswa/models/PelanggaranSiswaModel.php'   => ['PelanggaranSiswaModel', 'ensureModuleAndPermissions'],
+            '/modules/persuratan/models/PersuratanModel.php'                       => ['PersuratanModel', 'ensureModulesAndPermissions'],
+            '/modules/penggajian/models/PenggajianModel.php'                       => ['PenggajianModel', 'ensureModuleAndPermissions'],
+            '/modules/pembayaran-siswa/models/PembayaranSiswaModel.php'            => ['PembayaranSiswaModel', 'ensureModuleAndPermissions'],
+        ];
+        foreach ($modelSyncList as $relPath => [$cls, $method]) {
+            try {
+                $full = BASE_PATH . $relPath;
+                if (is_file($full)) {
+                    require_once $full;
+                    if (class_exists($cls) && method_exists($cls, $method)) {
+                        $cls::$method();
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        $stmtMods = $pdo->query("SELECT id, slug FROM `modules`");
+        $modMap = [];
+        foreach ($stmtMods->fetchAll(PDO::FETCH_ASSOC) as $m) {
+            $modMap[$m['slug']] = (int)$m['id'];
+        }
+
+        $granularDefs = [
+            // 1. Kelola Absen Pegawai
+            'kelola-absen-pegawai' => [
+                ['absen_pegawai.dashboard',          'Dashboard Absen Pegawai',           'Melihat ringkasan statistik kehadiran harian, keterlambatan & status absen'],
+                ['absen_pegawai.pegawai.view',       'Lihat Lokasi Per Pegawai',          'Melihat daftar lokasi & jadwal jam kerja per pegawai'],
+                ['absen_pegawai.pegawai.update',     'Atur Lokasi & Jam Per Pegawai',     'Mengatur titik koordinat, radius & jadwal jam kerja pegawai'],
+                ['absen_pegawai.rekap.view',         'Lihat Data Absen & Rekap',          'Melihat riwayat log presensi GPS & rekap kehadiran bulanan'],
+                ['absen_pegawai.rekap.create',       'Input Presensi Manual',             'Menambahkan catatan presensi manual jika ada kendala mesin/aplikasi'],
+                ['absen_pegawai.rekap.update',       'Koreksi Data Absen',                'Mengoreksi jam masuk/pulang atau status kehadiran pegawai'],
+                ['absen_pegawai.rekap.delete',       'Hapus Log Presensi',                'Menghapus catatan log presensi pegawai'],
+                ['absen_pegawai.rekap.export',       'Cetak & Export Rekap Absen',        'Mencetak laporan PDF & mengunduh rekap kehadiran pegawai'],
+                ['absen_pegawai.perbaikan.view',     'Lihat Pengajuan Perbaikan Absen',   'Melihat daftar pengajuan perbaikan/koreksi absen dari Portal Mobile'],
+                ['absen_pegawai.perbaikan.create',   'Ajukan Perbaikan Absen',            'Membuat pengajuan perbaikan absen pegawai'],
+                ['absen_pegawai.perbaikan.approve',  'Verifikasi & Approve Perbaikan Absen', 'Menyetujui atau menolak pengajuan perbaikan absen pegawai'],
+                ['absen_pegawai.unit.view',          'Lihat Lokasi Custom Unit',          'Melihat pengaturan titik lokasi & jam kerja massal per unit'],
+                ['absen_pegawai.unit.update',        'Atur Lokasi & Jam Custom Unit',     'Mengubah lokasi custom, radius & jam kerja seluruh pegawai per unit'],
+                ['absen_pegawai.pengaturan.view',    'Lihat Radius & Jam Masuk Global',   'Melihat konfigurasi radius global, jam masuk/pulang & pengingat'],
+                ['absen_pegawai.pengaturan.update',  'Ubah Radius & Jam Masuk Global',    'Mengubah koordinat kantor pusat, radius global & jam kerja default'],
+                ['absen_pegawai.libur.view',         'Lihat Hari Libur',                  'Melihat daftar hari libur nasional/sekolah selain hari Minggu'],
+                ['absen_pegawai.libur.create',       'Tambah Hari Libur',                 'Menambahkan tanggal hari libur baru'],
+                ['absen_pegawai.libur.update',       'Ubah Hari Libur',                   'Mengedit keterangan atau tanggal hari libur'],
+                ['absen_pegawai.libur.delete',       'Hapus Hari Libur',                  'Menghapus data hari libur'],
+            ],
+
+            // 2. Kelola Cuti (lengkapi semua menu sidebar & hierarki)
+            'kelola-cuti' => [
+                ['cuti.dashboard',        'Dashboard Cuti',                   'Melihat statistik ringkasan cuti dan pengajuan menunggu'],
+                ['cuti.pegawai.view',     'Lihat Data & Saldo Cuti Pegawai',  'Melihat daftar kuota & sisa saldo cuti seluruh pegawai'],
+                ['cuti.pegawai.update',   'Sesuaikan Saldo Cuti Pegawai',     'Menambah/menyesuaikan saldo cuti pegawai secara manual maupun bulanan'],
+                ['cuti.pengajuan.view',   'Lihat Data Pengajuan & Surat Cuti','Melihat daftar pengajuan cuti pegawai dan mencetak surat cuti'],
+                ['cuti.pengajuan.create', 'Ajukan Permohonan Cuti',           'Membuat pengajuan permohonan cuti baru'],
+                ['cuti.pengajuan.update', 'Ubah Pengajuan Cuti',              'Memperbarui rincian tanggal atau berkas permohonan cuti'],
+                ['cuti.pengajuan.delete', 'Hapus / Batalkan Cuti',            'Membatalkan atau menghapus data permohonan cuti'],
+                ['cuti.pengajuan.export', 'Ekspor & Cetak Rekap Cuti',        'Mengekspor rekap pengajuan cuti ke Excel/CSV dan cetak surat'],
+                ['cuti.verifikasi.view',  'Lihat Antrean & Riwayat Approve',  'Melihat menu Data Approve & Riwayat Approve cuti'],
+                ['cuti.verifikasi.approve','Verifikasi & Approve Cuti',       'Wewenang menyetujui (Approve) atau menolak (Reject) permohonan cuti'],
+                ['cuti.log.view',         'Lihat Log Pengurangan Cuti',       'Melihat catatan mutasi dan riwayat pengurangan saldo cuti'],
+                ['cuti.jenis.view',       'Lihat Jenis Cuti',                 'Melihat master jenis cuti tahunan & cuti khusus'],
+                ['cuti.jenis.create',     'Tambah Jenis Cuti',                'Menambah master jenis cuti baru'],
+                ['cuti.jenis.update',     'Ubah Jenis Cuti',                  'Mengubah kuota/aturan master jenis cuti'],
+                ['cuti.jenis.delete',     'Hapus Jenis Cuti',                 'Menghapus master jenis cuti'],
+                ['cuti.hierarki.view',    'Lihat Hierarki Approval Cuti',     'Melihat susunan alur persetujuan berjenjang cuti'],
+                ['cuti.hierarki.update',  'Atur Hierarki Approval Cuti',      'Mengatur tingkatan & pejabat approver berhierarki cuti'],
+            ],
+
+            // 3. Kelola Izin Pegawai
+            'kelola-izin-guru' => [
+                ['izin_guru.dashboard',          'Dashboard Harian Izin Pegawai',     'Melihat ringkasan pegawai yang izin hari ini & antrean approval'],
+                ['izin_guru.pengajuan.view',     'Lihat Data Pengajuan Izin',         'Melihat daftar permohonan izin tidak masuk & keluar kelas'],
+                ['izin_guru.pengajuan.create',   'Ajukan Izin Pegawai',               'Menginput permohonan izin pegawai baru'],
+                ['izin_guru.pengajuan.update',   'Ubah Data Pengajuan Izin',          'Mengedit data permohonan izin pegawai'],
+                ['izin_guru.pengajuan.delete',   'Hapus Pengajuan Izin',              'Menghapus atau membatalkan data pengajuan izin'],
+                ['izin_guru.pengajuan.export',   'Cetak Surat & Rekap Izin',          'Mencetak surat izin dan rekap izin pegawai'],
+                ['izin_guru.verifikasi.view',    'Lihat Antrean Verifikasi Izin',     'Melihat menu Verifikasi & Approve izin menunggu persetujuan'],
+                ['izin_guru.verifikasi.approve', 'Verifikasi & Approve Izin Pegawai', 'Menyetujui atau menolak pengajuan izin sesuai hierarki approval'],
+                ['izin_guru.riwayat.view',       'Lihat Riwayat Persetujuan Izin',    'Melihat riwayat keputusan persetujuan/penolakan izin'],
+                ['izin_guru.hierarki.view',      'Lihat Hierarki Approval Izin',      'Melihat konfigurasi alur approval izin berjenjang'],
+                ['izin_guru.hierarki.update',    'Atur Hierarki Approval Izin',       'Mengubah susunan pejabat approver pada hierarki izin'],
+            ],
+
+            // 4. Kelola Ibadah Pegawai
+            'kelola-ibadah-guru' => [
+                ['ibadah_guru.dashboard',        'Dashboard Ibadah Pegawai',          'Melihat ringkasan mutaba\'ah ibadah harian & pekanan pegawai'],
+                ['ibadah_guru.harian.view',      'Lihat Data Harian Pegawai',         'Melihat detail capaian ibadah harian setiap pegawai'],
+                ['ibadah_guru.harian.create',    'Input Ibadah Pegawai',              'Menginput catatan mutaba\'ah ibadah pegawai'],
+                ['ibadah_guru.harian.update',    'Koreksi Data Ibadah Pegawai',       'Mengoreksi data sholat, tilawah, dzikir, tadabbur & qiyamul lail'],
+                ['ibadah_guru.harian.delete',    'Hapus Data Ibadah Pegawai',         'Menghapus rekaman mutaba\'ah harian pegawai'],
+                ['ibadah_guru.rekap.view',       'Lihat Rekap Periode & Matriks',     'Melihat akumulasi dan matriks capaian ibadah pegawai per periode'],
+                ['ibadah_guru.rekap.approve',    'Verifikasi & Evaluasi Ibadah',      'Memverifikasi dan mengevaluasi capaian mutaba\'ah ibadah pegawai'],
+                ['ibadah_guru.rekap.export',     'Cetak Laporan Rekap Ibadah',        'Mencetak laporan harian & rekap periode mutaba\'ah ibadah pegawai'],
+                ['ibadah_guru.pengingat.view',   'Lihat Pengaturan Pengingat Ibadah', 'Melihat jadwal & konfigurasi pengingat ibadah otomatis'],
+                ['ibadah_guru.pengingat.update', 'Ubah Pengaturan Pengingat Ibadah',  'Mengubah pengaturan jadwal & isi pesan pengingat ibadah'],
+                ['ibadah_guru.pengingat.send',   'Kirim Pengingat Ibadah (Push/WA)',  'Menjalankan pengiriman pengingat ibadah ke pegawai'],
+            ],
+
+            // 5. Kelola BPI Guru
+            'kelola-bpi-guru' => [
+                ['bpi_guru.dashboard',      'Dashboard BPI Guru',                'Melihat ringkasan persentase kehadiran BPI & jumlah Kelompok UPA'],
+                ['bpi_guru.absen.view',     'Lihat Data Absen BPI',              'Melihat daftar pertemuan BPI, filter tanggal & persentase kehadiran'],
+                ['bpi_guru.absen.create',   'Input Pertemuan & Absen BPI',       'Membuat sesi pertemuan BPI & menginput kehadiran anggota'],
+                ['bpi_guru.absen.update',   'Edit Data Absen BPI',               'Memperbarui catatan kehadiran & materi pertemuan BPI'],
+                ['bpi_guru.absen.delete',   'Hapus Pertemuan BPI',               'Menghapus data pertemuan & absensi BPI'],
+                ['bpi_guru.absen.approve',  'Verifikasi Kehadiran BPI',          'Memverifikasi dan mengesahkan rekap kehadiran BPI Guru'],
+                ['bpi_guru.absen.export',   'Cetak & Export Rekap BPI',          'Mengunduh rekap Excel & mencetak laporan kehadiran BPI'],
+                ['bpi_guru.upa.view',       'Lihat Kelompok UPA',                'Melihat daftar Kelompok UPA, pembina & anggotanya'],
+                ['bpi_guru.upa.create',     'Buat Kelompok UPA',                 'Membuat Kelompok UPA baru dan menetapkan pembina'],
+                ['bpi_guru.upa.update',     'Atur Anggota Kelompok UPA',         'Mengelola penempatan anggota Kelompok UPA (Drag & Drop)'],
+                ['bpi_guru.upa.delete',     'Hapus Kelompok UPA',                'Menghapus Kelompok UPA'],
+            ],
+
+            // 6. Kelola Jurnal Guru
+            'kelola-jurnal-guru' => [
+                ['jurnal.dashboard',          'Dashboard Jurnal Guru',            'Melihat ringkasan jurnal KBM harian, total JP & partisipasi guru'],
+                ['jurnal.jurnal_saya.view',   'Lihat Isi Jurnal & Jurnal Saya',   'Melihat riwayat pengisian jurnal KBM pribadi'],
+                ['jurnal.jurnal_saya.create', 'Isi Jurnal Mengajar Saya',         'Menginput jurnal mengajar KBM untuk akun pribadi'],
+                ['jurnal.data.view',          'Lihat Data Jurnal Guru',           'Melihat daftar seluruh jurnal KBM guru (kegiatan, kelas, mapel, presensi)'],
+                ['jurnal.data.create',        'Tambah Jurnal Guru Manual',        'Menambahkan catatan jurnal KBM guru melalui admin'],
+                ['jurnal.data.update',        'Edit Data Jurnal Guru',            'Mengubah catatan materi, JP, atau periode jurnal guru'],
+                ['jurnal.data.delete',        'Hapus Jurnal Guru',                'Menghapus catatan jurnal mengajar guru'],
+                ['jurnal.data.approve',       'Verifikasi & Validasi Jurnal Guru','Memvalidasi/mengesahkan status pelaksanaan jurnal mengajar guru'],
+                ['jurnal.rekap.view',         'Lihat Rekap Jurnal (PIC & JP)',    'Melihat rekapitulasi jumlah PIC & beban Jam Pelajaran (JP) per guru'],
+                ['jurnal.rekap.export',       'Cetak Laporan PDF Jurnal Guru',    'Mencetak laporan PDF rekapitulasi jurnal KBM'],
+                ['jurnal.matrix.view',        'Lihat Rekap Harian Matrix',        'Melihat matriks kepatuhan pengisian jurnal harian per tanggal'],
+                ['jurnal.kosong.view',        'Lihat Jurnal Tidak Terisi',        'Melihat daftar jadwal KBM yang jurnalnya belum diisi'],
+            ],
+
+            // 7. Kelola Jurnal Staff
+            'kelola-jurnal-staff' => [
+                ['jurnal_staff.dashboard',        'Dashboard Jurnal Staff',            'Melihat statistik pengisian aktivitas harian Support System'],
+                ['jurnal_staff.data.view',        'Lihat Data Jurnal Staff',           'Melihat daftar aktivitas, uraian hasil & foto bukti jurnal staff'],
+                ['jurnal_staff.data.create',      'Input Jurnal Staff',                'Menambahkan catatan jurnal aktivitas harian staff'],
+                ['jurnal_staff.data.update',      'Edit Data Jurnal Staff',            'Mengubah catatan aktivitas & status penyelesaian jurnal staff'],
+                ['jurnal_staff.data.delete',      'Hapus Jurnal Staff',                'Menghapus catatan jurnal aktivitas staff'],
+                ['jurnal_staff.data.approve',     'Verifikasi & Validasi Jurnal Staff','Memverifikasi dan mengesahkan hasil kerja harian staff'],
+                ['jurnal_staff.data.export',      'Cetak Laporan Rekap Jurnal Staff',  'Mencetak laporan rekapitulasi jurnal staff'],
+                ['jurnal_staff.jam.view',         'Lihat Pengaturan Jam Kerja',        'Melihat daftar sesi jam aktivitas harian staff'],
+                ['jurnal_staff.jam.create',       'Tambah Sesi Jam Kerja',             'Menambahkan slot sesi jam aktivitas staff'],
+                ['jurnal_staff.jam.update',       'Ubah Sesi Jam Kerja',               'Mengedit jam mulai/selesai & status aktif sesi'],
+                ['jurnal_staff.jam.delete',       'Hapus Sesi Jam Kerja',              'Menghapus sesi jam kerja staff'],
+                ['jurnal_staff.tugas.view',       'Lihat Pengaturan Tugas (Job Desk)', 'Melihat master daftar tugas per jabatan staff'],
+                ['jurnal_staff.tugas.create',     'Tambah Master Tugas Staff',         'Menambahkan daftar tugas/job desk baru per jabatan'],
+                ['jurnal_staff.tugas.update',     'Ubah Master Tugas Staff',           'Mengubah deskripsi & kategori tugas jabatan'],
+                ['jurnal_staff.tugas.delete',     'Hapus Master Tugas Staff',          'Menghapus item tugas jabatan'],
+                ['jurnal_staff.pengingat.view',   'Lihat Pengingat WA Jurnal Staff',   'Melihat konfigurasi & log pengingat WA jurnal staff'],
+                ['jurnal_staff.pengingat.update', 'Atur Template Pengingat WA',        'Mengubah jadwal, template pesan & penerima pengingat WA'],
+                ['jurnal_staff.pengingat.send',   'Kirim Pengingat WA Jurnal Staff',   'Menjalankan pengiriman pengingat WhatsApp ke staff yang belum mengisi'],
+            ],
+
+            // 8. Data KPI
+            'kelola-kpi' => [
+                ['kpi.dashboard',          'Dashboard Data KPI',               'Melihat ringkasan capaian KPI, rata-rata nilai & progres pengumpulan'],
+                ['kpi.folder.view',        'Lihat Folder Periode KPI',         'Melihat daftar folder periode pengumpulan KPI per unit'],
+                ['kpi.folder.create',      'Buat Folder Periode KPI',          'Membuat folder periode pengumpulan KPI baru'],
+                ['kpi.folder.update',      'Ubah & Buka/Tutup Folder KPI',     'Mengedit jadwal buka/tutup & status folder periode KPI'],
+                ['kpi.folder.delete',      'Hapus Folder Periode KPI',         'Menghapus folder periode KPI'],
+                ['kpi.data.view',          'Lihat Data Pengumpulan KPI',       'Melihat daftar pegawai, file PDF, link Canva & status pengumpulan KPI'],
+                ['kpi.data.create',        'Kumpulkan / Upload File KPI',      'Mengunggah file PDF, link & skor pengumpulan KPI'],
+                ['kpi.data.update',        'Edit Data Pengumpulan KPI',        'Memperbarui file/link atau data pengumpulan KPI'],
+                ['kpi.data.delete',        'Hapus Data Pengumpulan KPI',       'Menghapus berkas pengumpulan KPI'],
+                ['kpi.data.broadcast',     'Broadcast Link Pengumpulan KPI',   'Mengirim link form KPI personal via WhatsApp & Push Notifikasi'],
+                ['kpi.penilaian.view',     'Lihat Data Penilaian KPI',         'Melihat halaman & tabel penilaian KPI pegawai'],
+                ['kpi.penilaian.create',   'Input Nilai KPI Pegawai',          'Mengisi skor penilaian KPI & predikat pegawai'],
+                ['kpi.penilaian.update',   'Edit Nilai & Catatan KPI',         'Memperbarui skor penilaian & catatan evaluator KPI'],
+                ['kpi.penilaian.approve',  'Approve & Tolak Pengumpulan KPI',  'Menyetujui atau menolak pengumpulan KPI beserta alasan & notif WA/Push'],
+                ['kpi.riwayat.view',       'Lihat Riwayat & Perkembangan KPI', 'Melihat tren riwayat nilai & grafik perkembangan KPI pegawai'],
+                ['kpi.riwayat.export',     'Cetak & Export Laporan KPI',       'Mencetak/mengekspor rekapitulasi capaian KPI'],
+            ],
+
+            // 9. Kelola Qur'an Pegawai
+            'kelola-quran-pegawai' => [
+                ['quran_pegawai.dashboard',      'Dashboard Qur\'an Pegawai',        'Melihat ringkasan total juz, grafik pertumbuhan & capaian target'],
+                ['quran_pegawai.target.view',    'Lihat Target Hafalan',             'Melihat aturan target hafalan (Pegawai Tetap, Kontrak, Training)'],
+                ['quran_pegawai.target.create',  'Tambah Target Hafalan',            'Menambahkan aturan target hafalan baru'],
+                ['quran_pegawai.target.update',  'Ubah Target Hafalan',              'Mengubah jumlah target hafalan per status kepegawaian'],
+                ['quran_pegawai.target.delete',  'Hapus Target Hafalan',             'Menghapus aturan target hafalan'],
+                ['quran_pegawai.grup.view',      'Lihat Grup Qur\'an Pegawai',       'Melihat daftar grup halaqah Qur\'an, ketua & anggotanya'],
+                ['quran_pegawai.grup.create',    'Buat Grup Qur\'an',                'Membuat grup Qur\'an baru dan menetapkan ketua penilai setoran'],
+                ['quran_pegawai.grup.update',    'Atur Anggota Grup Qur\'an',        'Mengubah ketua & keanggotaan grup Qur\'an pegawai'],
+                ['quran_pegawai.grup.delete',    'Hapus Grup Qur\'an',               'Menghapus grup Qur\'an pegawai'],
+                ['quran_pegawai.data.view',      'Lihat Data Hafalan Pegawai',       'Melihat posisi capaian hafalan seluruh pegawai dari training s/d saat ini'],
+                ['quran_pegawai.data.create',    'Input Setoran Hafalan Pegawai',    'Menginput setoran ziyadah/muroja\'ah hafalan pegawai secara manual/mobile'],
+                ['quran_pegawai.data.update',    'Edit Data Hafalan Pegawai',        'Mengoreksi data juz/surah/ayat hafalan pegawai'],
+                ['quran_pegawai.data.delete',    'Hapus Data Hafalan Pegawai',       'Menghapus catatan setoran hafalan pegawai'],
+                ['quran_pegawai.data.approve',   'Verifikasi Setoran Hafalan',       'Memverifikasi dan mengesahkan capaian hafalan pegawai'],
+                ['quran_pegawai.riwayat.view',   'Lihat Riwayat Setoran',            'Melihat log riwayat setoran beserta nama penginput/ketua'],
+                ['quran_pegawai.laporan.view',   'Lihat Laporan Target Hafalan',     'Melihat evaluasi ketercapaian target hafalan per pegawai/status'],
+                ['quran_pegawai.laporan.export', 'Cetak & Export Laporan Qur\'an',   'Mencetak dan mengekspor laporan target hafalan pegawai'],
+            ],
+
+            // 10. Kelola Panitia
+            'kelola-panitia' => [
+                ['panitia.dashboard',       'Dashboard Panitia',                 'Melihat ringkasan kepanitiaan aktif & estimasi insentif tersinkron'],
+                ['panitia.daftar.view',     'Lihat Daftar & Anggota Panitia',    'Melihat daftar kepanitiaan, masa aktif, divisi & susunan anggota'],
+                ['panitia.daftar.create',   'Buat Panitia & Tambah Anggota',     'Membuat kepanitiaan baru dan menambahkan anggota/insentif'],
+                ['panitia.daftar.update',   'Edit Panitia, Masa Aktif & Insentif','Mengubah data kepanitiaan, divisi, tugas & nominal insentif'],
+                ['panitia.daftar.delete',   'Hapus Panitia & Anggota',           'Menghapus kepanitiaan atau anggota panitia'],
+                ['panitia.daftar.approve',  'Pengesahan Kepanitiaan & SK',       'Mengesahkan status aktif/selesai kepanitiaan & SK Panitia'],
+                ['panitia.absensi.view',    'Lihat Absensi Panitia',             'Melihat daftar kehadiran rapat/kegiatan panitia'],
+                ['panitia.absensi.create',  'Input Absensi Panitia',             'Mencatat kehadiran anggota panitia pada sesi kegiatan'],
+                ['panitia.absensi.update',  'Edit Absensi Panitia',              'Memperbarui catatan kehadiran & persentase syarat insentif'],
+                ['panitia.absensi.approve', 'Verifikasi Kehadiran Panitia',      'Memverifikasi pemenuhan absensi panitia untuk pencairan insentif 100%'],
+                ['panitia.template.view',   'Lihat Template Tugas Divisi',       'Melihat master template tugas koordinator & anggota per divisi'],
+                ['panitia.template.create', 'Tambah Template Tugas Divisi',      'Menambahkan template divisi & uraian tugas baru'],
+                ['panitia.template.update', 'Ubah Template Tugas Divisi',        'Mengedit uraian tugas koordinator/anggota pada template divisi'],
+                ['panitia.template.delete', 'Hapus Template Tugas Divisi',       'Menghapus template tugas divisi'],
+                ['panitia.sk.view',         'Lihat SK Panitia',                  'Melihat pratinjau dokumen Surat Keputusan (SK) Panitia'],
+                ['panitia.sk.update',       'Edit Redaksi & Nomor SK',           'Mengubah redaksi menimbang/mengingat/memutuskan & nomor SK Panitia'],
+                ['panitia.sk.export',       'Cetak SK Panitia & Export Excel',   'Mencetak SK Panitia resmi dan mengunduh rekap Excel'],
+                ['panitia.sinkron.view',    'Lihat Sinkron Penggajian',          'Melihat pratinjau insentif panitia yang tersinkron ke Penggajian'],
+                ['panitia.sinkron.update',  'Atur Sinkron Penggajian',           'Mengaktifkan/menonaktifkan sinkronisasi insentif panitia ke Penggajian'],
+                ['panitia.sinkron.approve', 'Verifikasi Pencairan Insentif',     'Memverifikasi dan menyetujui sinkronisasi insentif panitia ke slip gaji'],
+            ],
+
+            // 11. Proker Support System
+            'kelola-proker' => [
+                ['proker.dashboard',       'Dashboard Proker Support System',   'Melihat persentase keterlaksanaan proker per bulan & tahun'],
+                ['proker.matrix.view',     'Lihat Matrix Proker (Tgl & Bulan)', 'Melihat matrix progres proker per tanggal (1-31) & per bulan (Jan-Des)'],
+                ['proker.matrix.update',   'Update Status Matrix Proker',       'Mengubah status centang hijau, on progress kuning, atau merah pada matrix'],
+                ['proker.matrix.export',   'Cetak & Export Matrix Proker',      'Mencetak Matrix Proker (F4) dan mengunduh laporan Excel'],
+                ['proker.program.view',    'Lihat Daftar Program Kerja',        'Melihat daftar program kerja staff & atasan langsung'],
+                ['proker.program.create',  'Input Program Kerja Baru',          'Menambahkan program kerja baru untuk diri sendiri maupun bawahan'],
+                ['proker.program.update',  'Edit Program Kerja',                'Mengubah rincian target, jadwal & penanggung jawab program kerja'],
+                ['proker.program.delete',  'Hapus Program Kerja',               'Menghapus program kerja dari daftar & matrix'],
+                ['proker.program.approve', 'Verifikasi & Evaluasi Proker',      'Memverifikasi keterlaksanaan program kerja oleh Atasan Langsung/Admin'],
+            ],
+
+            // 12. Persuratan Yayasan
+            'persuratan-yayasan' => [
+                ['persuratan_yayasan.dashboard',        'Dashboard Persuratan Yayasan',   'Melihat statistik total arsip surat masuk, keluar & antrean approval Yayasan'],
+                ['persuratan_yayasan.masuk.view',       'Lihat Surat Masuk Yayasan',      'Melihat daftar, detail & lampiran surat masuk Yayasan'],
+                ['persuratan_yayasan.masuk.create',     'Input Surat Masuk Yayasan',      'Mencatat dan mengunggah berkas surat masuk Yayasan baru'],
+                ['persuratan_yayasan.masuk.update',     'Edit Surat Masuk & Disposisi',   'Mengubah data surat masuk & mengisi catatan disposisi'],
+                ['persuratan_yayasan.masuk.delete',     'Hapus Surat Masuk Yayasan',      'Menghapus data arsip surat masuk Yayasan'],
+                ['persuratan_yayasan.masuk.approve',    'Verifikasi & Disposisi Masuk',   'Memverifikasi dan mengesahkan disposisi surat masuk Yayasan'],
+                ['persuratan_yayasan.keluar.view',      'Lihat Surat Keluar Yayasan',     'Melihat daftar dan pratinjau surat keluar Yayasan'],
+                ['persuratan_yayasan.keluar.create',    'Buat Surat Keluar Yayasan',      'Membuat draf & menerbitkan nomor urut surat keluar Yayasan'],
+                ['persuratan_yayasan.keluar.update',    'Edit Surat Keluar Yayasan',      'Mengubah isi, tujuan & lampiran surat keluar Yayasan'],
+                ['persuratan_yayasan.keluar.delete',    'Hapus Surat Keluar Yayasan',     'Menghapus surat keluar Yayasan'],
+                ['persuratan_yayasan.keluar.approve',   'Verifikasi & Approve Surat Keluar','Menyetujui, menandatangani & mengesahkan surat keluar Yayasan'],
+                ['persuratan_yayasan.keluar.export',    'Cetak Surat Keluar Yayasan',     'Mencetak surat keluar resmi ber-KOP Yayasan'],
+                ['persuratan_yayasan.template.view',    'Lihat Template Surat Yayasan',   'Melihat daftar template surat resmi Yayasan'],
+                ['persuratan_yayasan.template.create',  'Tambah Template Surat Yayasan',  'Membuat template surat Yayasan baru'],
+                ['persuratan_yayasan.template.update',  'Edit Template Surat Yayasan',    'Mengubah isi template surat Yayasan'],
+                ['persuratan_yayasan.template.delete',  'Hapus Template Surat Yayasan',   'Menghapus template surat Yayasan'],
+                ['persuratan_yayasan.data.view',        'Lihat Arsip Data Surat Yayasan', 'Melihat direktori arsip & pencarian surat Yayasan'],
+                ['persuratan_yayasan.data.export',      'Ekspor Buku Agenda Surat',       'Mencetak/mengekspor buku agenda arsip surat Yayasan'],
+                ['persuratan_yayasan.pengaturan.view',  'Lihat Pengaturan Persuratan',    'Melihat konfigurasi KOP, jenis & kode surat Yayasan'],
+                ['persuratan_yayasan.pengaturan.update','Ubah Pengaturan KOP & Kode Surat','Mengubah KOP surat, penandatangan, jenis & kode nomor Yayasan'],
+            ],
+
+            // 13. Persuratan Sekolah
+            'persuratan-sekolah' => [
+                ['persuratan_sekolah.dashboard',        'Dashboard Persuratan Sekolah',   'Melihat statistik total arsip surat masuk, keluar & antrean approval Sekolah'],
+                ['persuratan_sekolah.masuk.view',       'Lihat Surat Masuk Sekolah',      'Melihat daftar, detail & lampiran surat masuk unit sekolah'],
+                ['persuratan_sekolah.masuk.create',     'Input Surat Masuk Sekolah',      'Mencatat dan mengunggah berkas surat masuk unit sekolah'],
+                ['persuratan_sekolah.masuk.update',     'Edit Surat Masuk & Disposisi',   'Mengubah data surat masuk & mengisi catatan disposisi'],
+                ['persuratan_sekolah.masuk.delete',     'Hapus Surat Masuk Sekolah',      'Menghapus data arsip surat masuk sekolah'],
+                ['persuratan_sekolah.masuk.approve',    'Verifikasi & Disposisi Masuk',   'Memverifikasi dan mengesahkan disposisi surat masuk sekolah'],
+                ['persuratan_sekolah.keluar.view',      'Lihat Surat Keluar Sekolah',     'Melihat daftar dan pratinjau surat keluar unit sekolah'],
+                ['persuratan_sekolah.keluar.create',    'Buat Surat Keluar Sekolah',      'Membuat draf & menerbitkan nomor urut surat keluar sekolah'],
+                ['persuratan_sekolah.keluar.update',    'Edit Surat Keluar Sekolah',      'Mengubah isi, tujuan & lampiran surat keluar sekolah'],
+                ['persuratan_sekolah.keluar.delete',    'Hapus Surat Keluar Sekolah',     'Menghapus surat keluar sekolah'],
+                ['persuratan_sekolah.keluar.approve',   'Verifikasi & Approve Surat Keluar','Menyetujui, menandatangani & mengesahkan surat keluar sekolah (Kepsek/Admin)'],
+                ['persuratan_sekolah.keluar.export',    'Cetak Surat Keluar Sekolah',     'Mencetak surat keluar resmi ber-KOP unit sekolah'],
+                ['persuratan_sekolah.template.view',    'Lihat Template Surat Sekolah',   'Melihat daftar template surat resmi sekolah'],
+                ['persuratan_sekolah.template.create',  'Tambah Template Surat Sekolah',  'Membuat template surat sekolah baru'],
+                ['persuratan_sekolah.template.update',  'Edit Template Surat Sekolah',    'Mengubah isi template surat sekolah'],
+                ['persuratan_sekolah.template.delete',  'Hapus Template Surat Sekolah',   'Menghapus template surat sekolah'],
+                ['persuratan_sekolah.data.view',        'Lihat Arsip Data Surat Sekolah', 'Melihat direktori arsip & pencarian surat sekolah'],
+                ['persuratan_sekolah.data.export',      'Ekspor Buku Agenda Surat',       'Mencetak/mengekspor buku agenda arsip surat sekolah'],
+                ['persuratan_sekolah.pengaturan.view',  'Lihat Pengaturan Persuratan',    'Melihat konfigurasi KOP unit (PAUD/SD/SMP/SMA), jenis & kode surat'],
+                ['persuratan_sekolah.pengaturan.update','Ubah Pengaturan KOP & Kode Surat','Mengubah KOP unit sekolah, penandatangan, jenis & kode surat'],
+            ],
+
+            // 14. Kelola Keterlambatan Siswa
+            'kelola-keterlambatan-siswa' => [
+                ['keterlambatan_siswa.dashboard',     'Dashboard Keterlambatan Siswa',       'Melihat ringkasan harian, peringatan ≥3x terlambat & grafik'],
+                ['keterlambatan_siswa.data.view',     'Lihat Data Keterlambatan',            'Melihat riwayat catatan keterlambatan siswa (Web & Portal Guru)'],
+                ['keterlambatan_siswa.data.create',   'Catat Keterlambatan Siswa',           'Menginput pencatatan keterlambatan siswa baru'],
+                ['keterlambatan_siswa.data.update',   'Edit & Tindak Lanjut Pembinaan',      'Memperbarui keterangan, status pembinaan & tindak lanjut'],
+                ['keterlambatan_siswa.data.delete',   'Hapus Data Keterlambatan',            'Menghapus catatan keterlambatan siswa'],
+                ['keterlambatan_siswa.data.approve',  'Verifikasi Pembinaan & Panggilan Ortu','Memverifikasi tindak lanjut pembinaan & surat panggilan orang tua'],
+                ['keterlambatan_siswa.rekap.view',    'Lihat Rekap & Ranking Siswa',         'Melihat rekap bulanan, ranking keterlambatan & grafik persentase'],
+                ['keterlambatan_siswa.rekap.export',  'Cetak Laporan F4 & Export Excel',     'Mencetak laporan bulanan per kelas F4 & export Excel'],
+            ],
+
+            // 15. Kelola Pelanggaran Siswa
+            'kelola-pelanggaran-siswa' => [
+                ['pelanggaran_siswa.dashboard',       'Dashboard & Statistik Pelanggaran',    'Melihat statistik & sebaran kategori pelanggaran siswa'],
+                ['pelanggaran_siswa.riwayat.view',    'Lihat Riwayat Pelanggaran',            'Melihat daftar catatan pelanggaran tata tertib siswa'],
+                ['pelanggaran_siswa.riwayat.create',  'Catat Pelanggaran Siswa',              'Menginput pelanggaran siswa baru beserta poin'],
+                ['pelanggaran_siswa.riwayat.update',  'Edit & Tindak Lanjut Pelanggaran',     'Memperbarui sanksi, pembinaan & catatan pelanggaran'],
+                ['pelanggaran_siswa.riwayat.delete',  'Hapus Catatan Pelanggaran',            'Menghapus catatan pelanggaran siswa'],
+                ['pelanggaran_siswa.riwayat.approve', 'Verifikasi Pembinaan & Sanksi',        'Memverifikasi penyelesaian pembinaan & tindak lanjut pelanggaran'],
+                ['pelanggaran_siswa.rekap.view',      'Lihat Rekap & Poin Siswa',             'Melihat akumulasi poin kedisiplinan per siswa & kelas'],
+                ['pelanggaran_siswa.rekap.export',    'Cetak & Export Laporan Pelanggaran',   'Mencetak laporan resmi & export Excel pelanggaran siswa'],
+            ],
+
+            // 16. Kelola Buku Angkatan Siswa
+            'kelola-buku-angkatan-siswa' => [
+                ['buku_angkatan.dashboard',         'Dashboard Buku Angkatan',         'Melihat direktori & ringkasan jumlah peserta didik per satuan pendidikan'],
+                ['buku_angkatan.biodata.view',      'Lihat Biodata (2 Lembar + Foto)', 'Melihat biodata lengkap 2 lembar & foto resmi siswa'],
+                ['buku_angkatan.biodata.create',    'Tambah Data Buku Angkatan',       'Menambahkan data pelengkap buku angkatan siswa'],
+                ['buku_angkatan.biodata.update',    'Edit Biodata & Foto Angkatan',    'Memperbarui biodata pelengkap & pas foto buku angkatan'],
+                ['buku_angkatan.biodata.delete',    'Hapus Data Buku Angkatan',        'Menghapus data pelengkap buku angkatan siswa'],
+                ['buku_angkatan.pendidikan.view',   'Lihat Riwayat Kelas & Wali',      'Melihat rekam jejak kelas & wali kelas siswa setiap tahun ajaran'],
+                ['buku_angkatan.pendidikan.update', 'Edit Riwayat Pendidikan Siswa',   'Memperbarui catatan riwayat kelas & wali kelas siswa'],
+                ['buku_angkatan.nilai.view',        'Lihat Rekap Nilai & Prestasi',    'Melihat rekap nilai per mata pelajaran & prestasi siswa'],
+                ['buku_angkatan.nilai.export',      'Cetak 4 Lembar Resmi',            'Mencetak buku angkatan 4 lembar resmi siswa'],
+            ],
+
+            // 17. Kelola Ujian
+            'kelola-ujian' => [
+                ['ujian.dashboard',             'Dashboard Kelola Ujian',          'Melihat statistik sesi ujian aktif, peserta & ujian Qur\'an'],
+                ['ujian.grup.view',             'Lihat Grup Ujian',                'Melihat daftar grup ujian (Ujian Sekolah, Qur\'an, STS/SAS)'],
+                ['ujian.grup.create',           'Buat Grup Ujian Baru',            'Membuat wadah grup ujian baru beserta unit & periode'],
+                ['ujian.grup.update',           'Edit Grup Ujian',                 'Mengubah detail & status grup ujian'],
+                ['ujian.grup.delete',           'Hapus Grup Ujian',                'Menghapus grup ujian'],
+                ['ujian.sesi.view',             'Lihat Daftar Ujian & Peserta',    'Melihat daftar sesi ujian, link portal siswa & token akses'],
+                ['ujian.sesi.create',           'Buat Ujian & Sinkron Peserta',    'Membuat sesi ujian baru (CBT/Link/Qur\'an) & sinkron peserta'],
+                ['ujian.sesi.update',           'Edit Ujian, Token & Penilai',     'Mengubah pengaturan ujian, refresh token & memilih penilai Qur\'an'],
+                ['ujian.sesi.delete',           'Hapus Sesi Ujian',                'Menghapus sesi ujian beserta soalnya'],
+                ['ujian.sesi.reset',            'Reset Password & Login Peserta',  'Mereset password siswa & membuka kunci sesi login ujian peserta'],
+                ['ujian.penilai_quran.view',    'Lihat Penilaian Ujian Qur\'an',   'Melihat daftar peserta ujian Qur\'an yang ditugaskan'],
+                ['ujian.penilai_quran.create',  'Input Nilai Ujian Qur\'an',       'Menginput skor penilaian tahfidz/tahsin/tajwid peserta ujian Qur\'an'],
+                ['ujian.penilai_quran.update',  'Edit Nilai Ujian Qur\'an',        'Memperbarui nilai & catatan penguji ujian Qur\'an'],
+                ['ujian.penilai_quran.approve', 'Verifikasi & Pengesahan Nilai Qur\'an', 'Memverifikasi dan mengesahkan hasil penilaian ujian Qur\'an'],
+                ['ujian.nilai.view',            'Lihat Data & Rekap Nilai Ujian',  'Melihat rekap hasil ujian seluruh peserta'],
+                ['ujian.nilai.update',          'Koreksi Nilai Ujian',             'Mengoreksi nilai peserta ujian secara manual'],
+                ['ujian.nilai.approve',         'Verifikasi & Publikasi Nilai',    'Memverifikasi dan mengesahkan nilai akhir ujian'],
+                ['ujian.nilai.export',          'Cetak Kartu Peserta & Export Nilai','Mencetak kartu peserta ujian & mengunduh rekap nilai Excel'],
+            ],
+
+            // 18. Kelola Raport
+            'kelola-raport' => [
+                ['raport.dashboard',         'Dashboard Raport',                  'Melihat ringkasan progres pengisian & pengesahan raport'],
+                ['raport.data.view',         'Lihat Leger & Raport Siswa',        'Melihat leger nilai dan pratinjau raport siswa'],
+                ['raport.data.create',       'Generate Raport Semester',          'Men-generate draf raport siswa per kelas/semester'],
+                ['raport.data.update',       'Edit Catatan & Deskripsi Raport',   'Mengedit catatan wali kelas, sikap & capaian kompetensi'],
+                ['raport.data.delete',       'Hapus Draf Raport',                 'Menghapus draf raport yang belum disahkan'],
+                ['raport.data.export',       'Cetak & Export Raport',             'Mencetak lembaran raport resmi & mengekspor leger'],
+                ['raport.pengesahan.view',   'Lihat Antrean Pengesahan Raport',   'Melihat daftar raport yang menunggu verifikasi/pengesahan'],
+                ['raport.pengesahan.approve','Verifikasi & Pengesahan Raport',    'Wewenang resmi mengesahkan raport oleh Kepala Sekolah/Waka'],
+            ],
+
+            // 19. Pusat Notifikasi
+            'pusat-notifikasi' => [
+                ['notifikasi.dashboard',     'Dashboard Pusat Notifikasi',        'Melihat statistik pengiriman notifikasi Web, Push & WhatsApp'],
+                ['notifikasi.pesan.view',    'Lihat Daftar & Riwayat Notifikasi', 'Melihat seluruh pengumuman & riwayat log notifikasi'],
+                ['notifikasi.pesan.create',  'Buat Pengumuman / Notifikasi',      'Membuat draf pengumuman & target penerima notifikasi'],
+                ['notifikasi.pesan.update',  'Edit Pengumuman / Notifikasi',      'Mengedit isi, prioritas & target pengumuman'],
+                ['notifikasi.pesan.delete',  'Hapus Pengumuman / Notifikasi',     'Menghapus pengumuman atau riwayat notifikasi'],
+                ['notifikasi.pesan.send',    'Kirim Broadcast Push & WA',         'Menjalankan pengiriman notifikasi ke lonceng, Push & WhatsApp'],
+            ],
+
+            // 20. Tambahan verifikasi pada Pembayaran Siswa (Surat Tagihan & Panggilan)
+            'pembayaran-siswa' => [
+                ['pembayaran_siswa.surat.approve', 'Verifikasi & Pengesahan Surat Tagihan', 'Memverifikasi dan mengesahkan surat tagihan & surat panggilan orang tua'],
+            ],
+        ];
+
+        $stmtCheck    = $pdo->prepare("SELECT id FROM `permissions` WHERE `slug` = ? LIMIT 1");
+        $stmtInsert   = $pdo->prepare("INSERT INTO `permissions` (`module_id`, `name`, `slug`, `description`) VALUES (?, ?, ?, ?)");
+        $stmtUpdate   = $pdo->prepare("UPDATE `permissions` SET `module_id` = ?, `name` = ?, `description` = ? WHERE `id` = ?");
+        $hasMp        = self::hasTable($pdo, 'module_permissions');
+        $stmtCheckMp  = $hasMp ? $pdo->prepare("SELECT 1 FROM `module_permissions` WHERE `module_id` = ? AND `permission_id` = ? LIMIT 1") : null;
+        $stmtInsertMp = $hasMp ? $pdo->prepare("INSERT INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)") : null;
+
+        $newSlugToId = [];
+        foreach ($granularDefs as $modSlug => $perms) {
+            if (!isset($modMap[$modSlug])) {
+                continue;
+            }
+            $modId = $modMap[$modSlug];
+            foreach ($perms as [$slug, $name, $desc]) {
+                $stmtCheck->execute([$slug]);
+                $permId = $stmtCheck->fetchColumn();
+                if ($permId) {
+                    $stmtUpdate->execute([$modId, $name, $desc, $permId]);
+                } else {
+                    $stmtInsert->execute([$modId, $name, $slug, $desc]);
+                    $permId = $pdo->lastInsertId();
+                }
+                $permId = (int)$permId;
+                $newSlugToId[$slug] = $permId;
+
+                if ($hasMp && $permId > 0) {
+                    $stmtCheckMp->execute([$modId, $permId]);
+                    if (!$stmtCheckMp->fetchColumn()) {
+                        $stmtInsertMp->execute([$modId, $permId]);
+                    }
+                }
+            }
+        }
+
+        // Migrasi role_permissions dari izin 2-part lama ke izin granular 3-part agar peran existing tidak kehilangan akses
+        $legacyMigrationMap = [
+            // Absen Pegawai
+            'absen_pegawai.view'    => ['absen_pegawai.dashboard', 'absen_pegawai.pegawai.view', 'absen_pegawai.rekap.view', 'absen_pegawai.perbaikan.view', 'absen_pegawai.unit.view', 'absen_pegawai.pengaturan.view', 'absen_pegawai.libur.view'],
+            'absen_pegawai.create'  => ['absen_pegawai.rekap.create', 'absen_pegawai.perbaikan.create', 'absen_pegawai.libur.create'],
+            'absen_pegawai.update'  => ['absen_pegawai.pegawai.update', 'absen_pegawai.rekap.update', 'absen_pegawai.unit.update', 'absen_pegawai.pengaturan.update', 'absen_pegawai.libur.update'],
+            'absen_pegawai.delete'  => ['absen_pegawai.rekap.delete', 'absen_pegawai.libur.delete'],
+            'absen_pegawai.approve' => ['absen_pegawai.perbaikan.approve', 'absen_pegawai.rekap.export'],
+
+            // Cuti (upgrade dari partial granular ke full granular)
+            'cuti.approve'          => ['cuti.verifikasi.view', 'cuti.verifikasi.approve'],
+            'cuti.master.update'    => ['cuti.pegawai.update', 'cuti.jenis.view', 'cuti.jenis.create', 'cuti.jenis.update', 'cuti.jenis.delete', 'cuti.hierarki.view', 'cuti.hierarki.update'],
+            'cuti.export'           => ['cuti.pengajuan.export'],
+            'cuti.view'             => ['cuti.pegawai.view', 'cuti.pengajuan.view', 'cuti.log.view'],
+            'cuti.create'           => ['cuti.pengajuan.create'],
+            'cuti.update'           => ['cuti.pengajuan.update'],
+            'cuti.delete'           => ['cuti.pengajuan.delete'],
+
+            // Izin Pegawai
+            'izin_guru.view'        => ['izin_guru.dashboard', 'izin_guru.pengajuan.view', 'izin_guru.riwayat.view'],
+            'izin_guru.create'      => ['izin_guru.pengajuan.create'],
+            'izin_guru.update'      => ['izin_guru.pengajuan.update', 'izin_guru.hierarki.view', 'izin_guru.hierarki.update'],
+            'izin_guru.delete'      => ['izin_guru.pengajuan.delete'],
+            'izin_guru.approve'     => ['izin_guru.verifikasi.view', 'izin_guru.verifikasi.approve'],
+
+            // Ibadah Pegawai
+            'ibadah_guru.view'      => ['ibadah_guru.dashboard', 'ibadah_guru.harian.view', 'ibadah_guru.rekap.view', 'ibadah_guru.pengingat.view'],
+            'ibadah_guru.create'    => ['ibadah_guru.harian.create'],
+            'ibadah_guru.update'    => ['ibadah_guru.harian.update', 'ibadah_guru.pengingat.update', 'ibadah_guru.pengingat.send'],
+            'ibadah_guru.delete'    => ['ibadah_guru.harian.delete'],
+            'ibadah_guru.approve'   => ['ibadah_guru.rekap.approve', 'ibadah_guru.rekap.export'],
+
+            // BPI Guru
+            'bpi_guru.view'         => ['bpi_guru.dashboard', 'bpi_guru.absen.view', 'bpi_guru.upa.view'],
+            'bpi_guru.create'       => ['bpi_guru.absen.create', 'bpi_guru.upa.create'],
+            'bpi_guru.update'       => ['bpi_guru.absen.update', 'bpi_guru.upa.update', 'bpi_guru.absen.approve'],
+            'bpi_guru.delete'       => ['bpi_guru.absen.delete', 'bpi_guru.upa.delete'],
+            'bpi_guru.cetak'        => ['bpi_guru.absen.export'],
+
+            // Jurnal Guru
+            'jurnal.view'           => ['jurnal.dashboard', 'jurnal.jurnal_saya.view', 'jurnal.data.view', 'jurnal.rekap.view', 'jurnal.matrix.view', 'jurnal.kosong.view'],
+            'jurnal.manage'         => ['jurnal.jurnal_saya.create', 'jurnal.data.create', 'jurnal.data.update', 'jurnal.data.approve', 'jurnal.rekap.export'],
+            'jurnal.delete'         => ['jurnal.data.delete'],
+
+            // Jurnal Staff
+            'jurnal_staff.view'     => ['jurnal_staff.dashboard', 'jurnal_staff.data.view', 'jurnal_staff.jam.view', 'jurnal_staff.tugas.view', 'jurnal_staff.pengingat.view'],
+            'jurnal_staff.manage'   => ['jurnal_staff.data.create', 'jurnal_staff.data.update', 'jurnal_staff.data.approve', 'jurnal_staff.data.export', 'jurnal_staff.jam.create', 'jurnal_staff.jam.update', 'jurnal_staff.tugas.create', 'jurnal_staff.tugas.update', 'jurnal_staff.pengingat.update', 'jurnal_staff.pengingat.send'],
+            'jurnal_staff.delete'   => ['jurnal_staff.data.delete', 'jurnal_staff.jam.delete', 'jurnal_staff.tugas.delete'],
+
+            // Data KPI
+            'kpi.view'              => ['kpi.dashboard', 'kpi.folder.view', 'kpi.data.view', 'kpi.riwayat.view'],
+            'kpi.create'            => ['kpi.data.create'],
+            'kpi.update'            => ['kpi.data.update'],
+            'kpi.delete'            => ['kpi.data.delete'],
+            'kpi.folder.manage'     => ['kpi.folder.view', 'kpi.folder.create', 'kpi.folder.update', 'kpi.folder.delete'],
+            'kpi.submit'            => ['kpi.data.view', 'kpi.data.create', 'kpi.data.update'],
+            'kpi.nilai'             => ['kpi.penilaian.view', 'kpi.penilaian.create', 'kpi.penilaian.update'],
+            'kpi.approve'           => ['kpi.penilaian.view', 'kpi.penilaian.approve'],
+            'kpi.broadcast'         => ['kpi.data.broadcast'],
+
+            // Qur'an Pegawai
+            'quran_pegawai.view'    => ['quran_pegawai.dashboard', 'quran_pegawai.target.view', 'quran_pegawai.grup.view', 'quran_pegawai.data.view', 'quran_pegawai.riwayat.view', 'quran_pegawai.laporan.view'],
+            'quran_pegawai.create'  => ['quran_pegawai.target.create', 'quran_pegawai.grup.create', 'quran_pegawai.data.create'],
+            'quran_pegawai.update'  => ['quran_pegawai.target.update', 'quran_pegawai.grup.update', 'quran_pegawai.data.update', 'quran_pegawai.data.approve', 'quran_pegawai.laporan.export'],
+            'quran_pegawai.delete'  => ['quran_pegawai.target.delete', 'quran_pegawai.grup.delete', 'quran_pegawai.data.delete'],
+
+            // Panitia
+            'panitia.view'          => ['panitia.dashboard', 'panitia.daftar.view', 'panitia.absensi.view', 'panitia.template.view', 'panitia.sk.view', 'panitia.sinkron.view'],
+            'panitia.create'        => ['panitia.daftar.create', 'panitia.absensi.create', 'panitia.template.create'],
+            'panitia.update'        => ['panitia.daftar.update', 'panitia.daftar.approve', 'panitia.absensi.update', 'panitia.absensi.approve', 'panitia.template.update', 'panitia.sk.update', 'panitia.sinkron.update', 'panitia.sinkron.approve'],
+            'panitia.delete'        => ['panitia.daftar.delete', 'panitia.template.delete'],
+            'panitia.cetak'         => ['panitia.sk.export'],
+
+            // Proker Support System
+            'proker.view'           => ['proker.dashboard', 'proker.matrix.view', 'proker.program.view'],
+            'proker.create'         => ['proker.program.create'],
+            'proker.update'         => ['proker.matrix.update', 'proker.program.update', 'proker.program.approve'],
+            'proker.delete'         => ['proker.program.delete'],
+            'proker.export'         => ['proker.matrix.export'],
+
+            // Persuratan Yayasan
+            'persuratan_yayasan.view'   => ['persuratan_yayasan.dashboard', 'persuratan_yayasan.masuk.view', 'persuratan_yayasan.keluar.view', 'persuratan_yayasan.template.view', 'persuratan_yayasan.data.view', 'persuratan_yayasan.pengaturan.view'],
+            'persuratan_yayasan.manage' => ['persuratan_yayasan.masuk.create', 'persuratan_yayasan.masuk.update', 'persuratan_yayasan.masuk.delete', 'persuratan_yayasan.masuk.approve', 'persuratan_yayasan.keluar.create', 'persuratan_yayasan.keluar.update', 'persuratan_yayasan.keluar.delete', 'persuratan_yayasan.keluar.approve', 'persuratan_yayasan.keluar.export', 'persuratan_yayasan.template.create', 'persuratan_yayasan.template.update', 'persuratan_yayasan.template.delete', 'persuratan_yayasan.data.export', 'persuratan_yayasan.pengaturan.update'],
+
+            // Persuratan Sekolah
+            'persuratan_sekolah.view'   => ['persuratan_sekolah.dashboard', 'persuratan_sekolah.masuk.view', 'persuratan_sekolah.keluar.view', 'persuratan_sekolah.template.view', 'persuratan_sekolah.data.view', 'persuratan_sekolah.pengaturan.view', 'persuratan_sekolah.keluar.approve'],
+            'persuratan_sekolah.manage' => ['persuratan_sekolah.masuk.create', 'persuratan_sekolah.masuk.update', 'persuratan_sekolah.masuk.delete', 'persuratan_sekolah.masuk.approve', 'persuratan_sekolah.keluar.create', 'persuratan_sekolah.keluar.update', 'persuratan_sekolah.keluar.delete', 'persuratan_sekolah.keluar.approve', 'persuratan_sekolah.keluar.export', 'persuratan_sekolah.template.create', 'persuratan_sekolah.template.update', 'persuratan_sekolah.template.delete', 'persuratan_sekolah.data.export', 'persuratan_sekolah.pengaturan.update'],
+
+            // Keterlambatan Siswa
+            'keterlambatan_siswa.view'   => ['keterlambatan_siswa.dashboard', 'keterlambatan_siswa.data.view', 'keterlambatan_siswa.rekap.view'],
+            'keterlambatan_siswa.create' => ['keterlambatan_siswa.data.create'],
+            'keterlambatan_siswa.update' => ['keterlambatan_siswa.data.update', 'keterlambatan_siswa.data.approve'],
+            'keterlambatan_siswa.delete' => ['keterlambatan_siswa.data.delete'],
+            'keterlambatan_siswa.export' => ['keterlambatan_siswa.rekap.export'],
+
+            // Pelanggaran Siswa
+            'pelanggaran_siswa.view'     => ['pelanggaran_siswa.dashboard', 'pelanggaran_siswa.riwayat.view', 'pelanggaran_siswa.rekap.view'],
+            'pelanggaran_siswa.create'   => ['pelanggaran_siswa.riwayat.create'],
+            'pelanggaran_siswa.update'   => ['pelanggaran_siswa.riwayat.update', 'pelanggaran_siswa.riwayat.approve'],
+            'pelanggaran_siswa.delete'   => ['pelanggaran_siswa.riwayat.delete'],
+            'pelanggaran_siswa.export'   => ['pelanggaran_siswa.rekap.export'],
+
+            // Buku Angkatan Siswa
+            'buku_angkatan.view'         => ['buku_angkatan.dashboard', 'buku_angkatan.biodata.view', 'buku_angkatan.pendidikan.view', 'buku_angkatan.nilai.view'],
+            'buku_angkatan.create'       => ['buku_angkatan.biodata.create'],
+            'buku_angkatan.update'       => ['buku_angkatan.biodata.update', 'buku_angkatan.pendidikan.update', 'buku_angkatan.nilai.export'],
+            'buku_angkatan.delete'       => ['buku_angkatan.biodata.delete'],
+
+            // Kelola Ujian
+            'ujian.view'                 => ['ujian.dashboard', 'ujian.grup.view', 'ujian.sesi.view', 'ujian.penilai_quran.view', 'ujian.nilai.view'],
+            'ujian.create'               => ['ujian.grup.create', 'ujian.sesi.create'],
+            'ujian.update'               => ['ujian.grup.update', 'ujian.sesi.update', 'ujian.sesi.reset', 'ujian.nilai.update', 'ujian.nilai.approve'],
+            'ujian.delete'               => ['ujian.grup.delete', 'ujian.sesi.delete'],
+            'ujian.nilai'                => ['ujian.penilai_quran.view', 'ujian.penilai_quran.create', 'ujian.penilai_quran.update', 'ujian.penilai_quran.approve', 'ujian.nilai.view'],
+            'ujian.cetak'                => ['ujian.nilai.export'],
+
+            // Kelola Raport
+            'raport.view'                => ['raport.dashboard', 'raport.data.view'],
+            'raport.create'              => ['raport.data.create'],
+            'raport.update'              => ['raport.data.update', 'raport.data.export'],
+            'raport.delete'              => ['raport.data.delete'],
+            'raport.approve'             => ['raport.pengesahan.view', 'raport.pengesahan.approve'],
+
+            // Pusat Notifikasi
+            'notifikasi.view'            => ['notifikasi.dashboard', 'notifikasi.pesan.view'],
+            'notifikasi.create'          => ['notifikasi.pesan.create'],
+            'notifikasi.update'          => ['notifikasi.pesan.update'],
+            'notifikasi.delete'          => ['notifikasi.pesan.delete'],
+            'notifikasi.send'            => ['notifikasi.pesan.send'],
+        ];
+
+        $stmtCheckRp  = $pdo->prepare("SELECT 1 FROM `role_permissions` WHERE `role_id` = ? AND `permission_id` = ? LIMIT 1");
+        $stmtInsertRp = $pdo->prepare("INSERT INTO `role_permissions` (`role_id`, `permission_id`) VALUES (?, ?)");
+        $stmtGetRoleIdsByPerm = $pdo->prepare("SELECT rp.role_id FROM `role_permissions` rp JOIN `permissions` p ON rp.permission_id = p.id WHERE p.slug = ?");
+
+        foreach ($legacyMigrationMap as $oldSlug => $targetSlugs) {
+            $stmtGetRoleIdsByPerm->execute([$oldSlug]);
+            $rIds = $stmtGetRoleIdsByPerm->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rIds as $rId) {
+                foreach ($targetSlugs as $ts) {
+                    if (isset($newSlugToId[$ts])) {
+                        $stmtCheckRp->execute([$rId, $newSlugToId[$ts]]);
+                        if (!$stmtCheckRp->fetchColumn()) {
+                            $stmtInsertRp->execute([$rId, $newSlugToId[$ts]]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pastikan pemegang cuti.pengajuan.view juga otomatis mendapat cuti.pegawai.view & cuti.log.view
+        $extraCopyMap = [
+            'cuti.pengajuan.view' => ['cuti.pegawai.view', 'cuti.log.view'],
+        ];
+        foreach ($extraCopyMap as $srcSlug => $dstSlugs) {
+            $stmtGetRoleIdsByPerm->execute([$srcSlug]);
+            $rIds = $stmtGetRoleIdsByPerm->fetchAll(PDO::FETCH_COLUMN);
+            foreach ($rIds as $rId) {
+                foreach ($dstSlugs as $ds) {
+                    if (isset($newSlugToId[$ds])) {
+                        $stmtCheckRp->execute([$rId, $newSlugToId[$ds]]);
+                        if (!$stmtCheckRp->fetchColumn()) {
+                            $stmtInsertRp->execute([$rId, $newSlugToId[$ds]]);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Hapus izin legacy 2-part yang sudah digantikan versi granular
+        $obsoleteSlugs = array_keys($legacyMigrationMap);
+        if (!empty($obsoleteSlugs)) {
+            $placeholders = implode(',', array_fill(0, count($obsoleteSlugs), '?'));
+            $stmtOldIds = $pdo->prepare("SELECT id FROM `permissions` WHERE `slug` IN ($placeholders)");
+            $stmtOldIds->execute($obsoleteSlugs);
+            $oldIds = $stmtOldIds->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($oldIds)) {
+                $idPlaceholders = implode(',', array_fill(0, count($oldIds), '?'));
+                $pdo->prepare("DELETE FROM `role_permissions` WHERE `permission_id` IN ($idPlaceholders)")->execute($oldIds);
+                if ($hasMp) {
+                    $pdo->prepare("DELETE FROM `module_permissions` WHERE `permission_id` IN ($idPlaceholders)")->execute($oldIds);
+                }
+                $pdo->prepare("DELETE FROM `permissions` WHERE `id` IN ($idPlaceholders)")->execute($oldIds);
+            }
+        }
+
+        // Perbaiki izin yatim yang module_id-nya masih NULL berdasarkan tabel module_permissions
+        if ($hasMp) {
+            try {
+                $pdo->exec("
+                    UPDATE `permissions` p
+                    INNER JOIN `module_permissions` mp ON mp.permission_id = p.id
+                    SET p.module_id = mp.module_id
+                    WHERE p.module_id IS NULL OR p.module_id = 0
+                ");
+            } catch (Throwable $e) {}
+        }
+
+        // Pastikan Super Admin & Admin mendapatkan seluruh permission baru
+        $stmtRoles = $pdo->query("SELECT id FROM `roles` WHERE LOWER(`slug`) IN ('super_admin', 'admin', 'super-admin')");
+        $adminRoleIds = $stmtRoles->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($adminRoleIds as $rId) {
+            foreach ($newSlugToId as $pId) {
+                $stmtCheckRp->execute([$rId, $pId]);
+                if (!$stmtCheckRp->fetchColumn()) {
+                    $stmtInsertRp->execute([$rId, $pId]);
+                }
+            }
+        }
+
+        if (class_exists('RBAC')) {
+            RBAC::clearCache();
         }
     }
 }

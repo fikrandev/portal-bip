@@ -32,28 +32,44 @@ class RBAC
 
         $parts = explode('.', $permissionSlug);
 
-        // 2-part legacy check (e.g. 'siswa.view', 'spmb.siswa_baru', 'sarpras.create')
+        // 2-part legacy check (e.g. 'siswa.view', 'spmb.siswa_baru', 'sarpras.create', 'jurnal.manage')
         if (count($parts) === 2) {
             [$prefix, $actionOrFeature] = $parts;
 
-            // Cek jika ini merupakan slug fitur SPMB tanpa .view (misal 'spmb.siswa_baru' -> 'spmb.siswa_baru.view')
+            // Cek jika ini merupakan slug fitur tanpa .view (misal 'spmb.siswa_baru' -> 'spmb.siswa_baru.view')
             if (in_array($prefix . '.' . $actionOrFeature . '.view', $permissions, true)) {
                 return true;
             }
 
-            // Cek jika user memiliki izin granular '<prefix>.<fitur>.<action>' untuk aksi umum
             $dotPrefix = $prefix . '.';
-            $dotAction = '.' . $actionOrFeature;
-            foreach ($permissions as $p) {
-                if (str_starts_with($p, $dotPrefix) && str_ends_with($p, $dotAction)) {
-                    return true;
+
+            // Jika cek '<prefix>.view', cukup punya salah satu akses di modul tersebut (dashboard / sub-fitur view / rekap)
+            if ($actionOrFeature === 'view') {
+                foreach ($permissions as $p) {
+                    if (str_starts_with($p, $dotPrefix)) {
+                        return true;
+                    }
                 }
             }
 
-            // Jika cek 'spmb.view', cukup punya akses dashboard/fitur spmb
-            if ($permissionSlug === 'spmb.view') {
-                foreach ($permissions as $p) {
-                    if (str_starts_with($p, 'spmb.')) {
+            // Pemetaan alias aksi legacy 2-part -> granular 3-part
+            $matchSuffixes = ['.' . $actionOrFeature];
+            if ($actionOrFeature === 'manage') {
+                $matchSuffixes = ['.manage', '.create', '.update', '.delete', '.approve', '.verify', '.send'];
+            } elseif ($actionOrFeature === 'cetak' || $actionOrFeature === 'export') {
+                $matchSuffixes = ['.cetak', '.export'];
+            } elseif ($actionOrFeature === 'approve' || $actionOrFeature === 'verify') {
+                $matchSuffixes = ['.approve', '.verify'];
+            } elseif ($actionOrFeature === 'submit') {
+                $matchSuffixes = ['.submit', '.create', '.update'];
+            }
+
+            foreach ($permissions as $p) {
+                if (!str_starts_with($p, $dotPrefix)) {
+                    continue;
+                }
+                foreach ($matchSuffixes as $sfx) {
+                    if (str_ends_with($p, $sfx)) {
                         return true;
                     }
                 }
@@ -66,6 +82,21 @@ class RBAC
                 return true;
             }
             if ($action === 'view' && in_array($prefix . '.' . $feature, $permissions, true)) {
+                return true;
+            }
+            if ($action === 'manage') {
+                foreach (['create', 'update', 'delete'] as $subAct) {
+                    if (in_array($prefix . '.' . $feature . '.' . $subAct, $permissions, true)) {
+                        return true;
+                    }
+                }
+            }
+            if (($action === 'approve' && in_array($prefix . '.' . $feature . '.verify', $permissions, true))
+                || ($action === 'verify' && in_array($prefix . '.' . $feature . '.approve', $permissions, true))) {
+                return true;
+            }
+            if (($action === 'export' && in_array($prefix . '.' . $feature . '.cetak', $permissions, true))
+                || ($action === 'cetak' && in_array($prefix . '.' . $feature . '.export', $permissions, true))) {
                 return true;
             }
         }

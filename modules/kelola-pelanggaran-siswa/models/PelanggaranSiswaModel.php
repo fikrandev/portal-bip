@@ -211,11 +211,14 @@ class PelanggaranSiswaModel
             }
 
             $perms = [
-                ['pelanggaran_siswa.view',   'Lihat Data Pelanggaran Siswa', 'Melihat riwayat, rekap poin, dan statistik pelanggaran siswa'],
-                ['pelanggaran_siswa.create', 'Catat Pelanggaran Siswa', 'Mencatat pelanggaran tata tertib siswa baru'],
-                ['pelanggaran_siswa.update', 'Edit & Tindak Lanjut Pelanggaran', 'Memperbarui status pembinaan, poin, dan catatan pelanggaran siswa'],
-                ['pelanggaran_siswa.delete', 'Hapus Data Pelanggaran Siswa', 'Menghapus catatan pelanggaran siswa'],
-                ['pelanggaran_siswa.export', 'Cetak & Export Pelanggaran Siswa', 'Mencetak laporan resmi dan export Excel pelanggaran siswa'],
+                ['pelanggaran_siswa.dashboard',       'Dashboard & Statistik Pelanggaran',    'Melihat statistik & sebaran kategori pelanggaran siswa'],
+                ['pelanggaran_siswa.riwayat.view',    'Lihat Riwayat Pelanggaran',            'Melihat daftar catatan pelanggaran tata tertib siswa'],
+                ['pelanggaran_siswa.riwayat.create',  'Catat Pelanggaran Siswa',              'Menginput pelanggaran siswa baru beserta poin'],
+                ['pelanggaran_siswa.riwayat.update',  'Edit & Tindak Lanjut Pelanggaran',     'Memperbarui sanksi, pembinaan & catatan pelanggaran'],
+                ['pelanggaran_siswa.riwayat.delete',  'Hapus Catatan Pelanggaran',            'Menghapus catatan pelanggaran siswa'],
+                ['pelanggaran_siswa.riwayat.approve', 'Verifikasi Pembinaan & Sanksi',        'Memverifikasi penyelesaian pembinaan & tindak lanjut pelanggaran'],
+                ['pelanggaran_siswa.rekap.view',      'Lihat Rekap & Poin Siswa',             'Melihat akumulasi poin kedisiplinan per siswa & kelas'],
+                ['pelanggaran_siswa.rekap.export',    'Cetak & Export Laporan Pelanggaran',   'Mencetak laporan resmi & export Excel pelanggaran siswa'],
             ];
 
             $permIds = [];
@@ -235,11 +238,14 @@ class PelanggaranSiswaModel
                 }
                 if ($pid > 0) {
                     $permIds[] = $pid;
+                    try {
+                        self::db()->query("INSERT IGNORE INTO `module_permissions` (`module_id`, `permission_id`) VALUES (?, ?)", [$moduleId, $pid]);
+                    } catch (Throwable $e) {}
                 }
             }
 
             if (!empty($permIds)) {
-                $viewPermRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = 'pelanggaran_siswa.view' LIMIT 1");
+                $viewPermRow = self::db()->find("SELECT id FROM `permissions` WHERE `slug` = 'pelanggaran_siswa.riwayat.view' LIMIT 1");
                 $viewPermId = (int)($viewPermRow['id'] ?? 0);
 
                 $adminRoles = self::db()->findAll("SELECT id FROM `roles` WHERE slug IN ('super_admin','super-admin','admin','kesiswaan','bk')");

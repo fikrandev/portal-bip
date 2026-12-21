@@ -21,12 +21,12 @@ class KpiController
             }
         }
 
-        $canView         = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.view', 'kpi.folder.manage', 'kpi.submit', 'kpi.nilai', 'kpi.approve', 'kpi.broadcast']);
-        $canManageFolder = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.folder.manage'));
-        $canSubmit       = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.submit', 'kpi.folder.manage', 'kpi.approve']);
-        $canNilai        = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.nilai'));
-        $canApprove      = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.approve'));
-        $canBroadcast    = !$isPersonal && ($isSuper || RBAC::hasPermission('kpi.broadcast'));
+        $canView         = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.dashboard', 'kpi.view', 'kpi.folder.view', 'kpi.data.view', 'kpi.penilaian.view', 'kpi.riwayat.view', 'kpi.penilaian.approve', 'kpi.data.broadcast']);
+        $canManageFolder = !$isPersonal && ($isSuper || RBAC::hasAnyPermission(['kpi.folder.create', 'kpi.folder.update', 'kpi.folder.delete', 'kpi.folder.manage']));
+        $canSubmit       = $isPersonal || $isSuper || RBAC::hasAnyPermission(['kpi.data.create', 'kpi.data.update', 'kpi.submit', 'kpi.folder.manage', 'kpi.penilaian.approve']);
+        $canNilai        = !$isPersonal && ($isSuper || RBAC::hasAnyPermission(['kpi.penilaian.create', 'kpi.penilaian.update', 'kpi.penilaian.view', 'kpi.nilai']));
+        $canApprove      = !$isPersonal && ($isSuper || RBAC::hasAnyPermission(['kpi.penilaian.approve', 'kpi.approve']));
+        $canBroadcast    = !$isPersonal && ($isSuper || RBAC::hasAnyPermission(['kpi.data.broadcast', 'kpi.broadcast']));
 
         return [
             'is_super'          => $isSuper,

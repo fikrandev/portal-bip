@@ -306,8 +306,26 @@ class PersuratanModel
                     'route' => '/persuratan-yayasan',
                     'sort' => 24,
                     'perms' => [
-                        ['persuratan_yayasan.view', 'Lihat Modul Persuratan Yayasan'],
-                        ['persuratan_yayasan.manage', 'Kelola Surat & Pengaturan Persuratan Yayasan'],
+                        ['persuratan_yayasan.dashboard',        'Dashboard Persuratan Yayasan'],
+                        ['persuratan_yayasan.masuk.view',       'Lihat Surat Masuk Yayasan'],
+                        ['persuratan_yayasan.masuk.create',     'Input Surat Masuk Yayasan'],
+                        ['persuratan_yayasan.masuk.update',     'Edit Surat Masuk & Disposisi'],
+                        ['persuratan_yayasan.masuk.delete',     'Hapus Surat Masuk Yayasan'],
+                        ['persuratan_yayasan.masuk.approve',    'Verifikasi & Disposisi Masuk'],
+                        ['persuratan_yayasan.keluar.view',      'Lihat Surat Keluar Yayasan'],
+                        ['persuratan_yayasan.keluar.create',    'Buat Surat Keluar Yayasan'],
+                        ['persuratan_yayasan.keluar.update',    'Edit Surat Keluar Yayasan'],
+                        ['persuratan_yayasan.keluar.delete',    'Hapus Surat Keluar Yayasan'],
+                        ['persuratan_yayasan.keluar.approve',   'Verifikasi & Approve Surat Keluar'],
+                        ['persuratan_yayasan.keluar.export',    'Cetak Surat Keluar Yayasan'],
+                        ['persuratan_yayasan.template.view',    'Lihat Template Surat Yayasan'],
+                        ['persuratan_yayasan.template.create',  'Tambah Template Surat Yayasan'],
+                        ['persuratan_yayasan.template.update',  'Edit Template Surat Yayasan'],
+                        ['persuratan_yayasan.template.delete',  'Hapus Template Surat Yayasan'],
+                        ['persuratan_yayasan.data.view',        'Lihat Arsip Data Surat Yayasan'],
+                        ['persuratan_yayasan.data.export',      'Ekspor Buku Agenda Surat'],
+                        ['persuratan_yayasan.pengaturan.view',  'Lihat Pengaturan Persuratan'],
+                        ['persuratan_yayasan.pengaturan.update','Ubah Pengaturan KOP & Kode Surat'],
                     ]
                 ],
                 [
@@ -319,8 +337,26 @@ class PersuratanModel
                     'route' => '/persuratan-sekolah',
                     'sort' => 25,
                     'perms' => [
-                        ['persuratan_sekolah.view', 'Lihat Modul Persuratan Sekolah'],
-                        ['persuratan_sekolah.manage', 'Kelola Surat & Pengaturan Persuratan Sekolah'],
+                        ['persuratan_sekolah.dashboard',        'Dashboard Persuratan Sekolah'],
+                        ['persuratan_sekolah.masuk.view',       'Lihat Surat Masuk Sekolah'],
+                        ['persuratan_sekolah.masuk.create',     'Input Surat Masuk Sekolah'],
+                        ['persuratan_sekolah.masuk.update',     'Edit Surat Masuk & Disposisi'],
+                        ['persuratan_sekolah.masuk.delete',     'Hapus Surat Masuk Sekolah'],
+                        ['persuratan_sekolah.masuk.approve',    'Verifikasi & Disposisi Masuk'],
+                        ['persuratan_sekolah.keluar.view',      'Lihat Surat Keluar Sekolah'],
+                        ['persuratan_sekolah.keluar.create',    'Buat Surat Keluar Sekolah'],
+                        ['persuratan_sekolah.keluar.update',    'Edit Surat Keluar Sekolah'],
+                        ['persuratan_sekolah.keluar.delete',    'Hapus Surat Keluar Sekolah'],
+                        ['persuratan_sekolah.keluar.approve',   'Verifikasi & Approve Surat Keluar'],
+                        ['persuratan_sekolah.keluar.export',    'Cetak Surat Keluar Sekolah'],
+                        ['persuratan_sekolah.template.view',    'Lihat Template Surat Sekolah'],
+                        ['persuratan_sekolah.template.create',  'Tambah Template Surat Sekolah'],
+                        ['persuratan_sekolah.template.update',  'Edit Template Surat Sekolah'],
+                        ['persuratan_sekolah.template.delete',  'Hapus Template Surat Sekolah'],
+                        ['persuratan_sekolah.data.view',        'Lihat Arsip Data Surat Sekolah'],
+                        ['persuratan_sekolah.data.export',      'Ekspor Buku Agenda Surat'],
+                        ['persuratan_sekolah.pengaturan.view',  'Lihat Pengaturan Persuratan'],
+                        ['persuratan_sekolah.pengaturan.update','Ubah Pengaturan KOP & Kode Surat'],
                     ]
                 ],
             ];
@@ -344,7 +380,7 @@ class PersuratanModel
                 }
 
                 foreach ($m['perms'] as [$permSlug, $permName]) {
-                    $pRow = self::db()->find("SELECT id FROM permissions WHERE slug = ? LIMIT 1", [$permSlug]);
+                    $pRow = self::db()->find("SELECT id, module_id FROM permissions WHERE slug = ? LIMIT 1", [$permSlug]);
                     if (!$pRow) {
                         self::db()->query(
                             "INSERT INTO permissions (name, slug, description, module_id, created_at) VALUES (?, ?, ?, ?, NOW())",
@@ -353,7 +389,14 @@ class PersuratanModel
                         $permId = (int)self::db()->lastInsertId();
                     } else {
                         $permId = (int)$pRow['id'];
+                        if ((int)($pRow['module_id'] ?? 0) !== $modId) {
+                            self::db()->query("UPDATE permissions SET module_id = ? WHERE id = ?", [$modId, $permId]);
+                        }
                     }
+
+                    try {
+                        self::db()->query("INSERT IGNORE INTO module_permissions (module_id, permission_id) VALUES (?, ?)", [$modId, $permId]);
+                    } catch (Throwable $e) {}
 
                     foreach ($adminRoleIds as $rid) {
                         self::db()->query(
@@ -364,21 +407,23 @@ class PersuratanModel
                 }
             }
 
-            // Sekali saja: berikan akses melihat Persuratan Sekolah kepada peran Kepala Sekolah agar bisa melihat & approve surat di Portal
+            // Sekali saja: berikan akses melihat & approve Persuratan Sekolah kepada peran Kepala Sekolah
             $cfgSekolah = self::db()->find("SELECT kepsek_perm_seeded FROM `persuratan_pengaturan` WHERE scope = 'sekolah' LIMIT 1");
             if (!$cfgSekolah || (int)($cfgSekolah['kepsek_perm_seeded'] ?? 0) === 0) {
-                $pView = self::db()->find("SELECT id FROM permissions WHERE slug = 'persuratan_sekolah.view' LIMIT 1");
-                if ($pView) {
+                $kepsekPermRows = self::db()->findAll("SELECT id FROM permissions WHERE slug IN ('persuratan_sekolah.dashboard','persuratan_sekolah.masuk.view','persuratan_sekolah.keluar.view','persuratan_sekolah.keluar.approve','persuratan_sekolah.data.view')");
+                if (!empty($kepsekPermRows)) {
                     $kepsekRoleIds = $pdo->query("
                         SELECT id FROM roles
                         WHERE (LOWER(slug) LIKE '%kepala%' OR LOWER(slug) LIKE '%kepsek%' OR LOWER(name) LIKE '%kepala sekolah%' OR LOWER(name) LIKE '%kepala paud%' OR LOWER(name) LIKE '%kepsek%')
                           AND LOWER(slug) NOT LIKE '%wakil%' AND LOWER(name) NOT LIKE '%wakil%'
                     ")->fetchAll(PDO::FETCH_COLUMN);
                     foreach ($kepsekRoleIds as $krid) {
-                        self::db()->query(
-                            "INSERT IGNORE INTO role_permissions (role_id, permission_id, granted_at) VALUES (?, ?, NOW())",
-                            [(int)$krid, (int)$pView['id']]
-                        );
+                        foreach ($kepsekPermRows as $kpr) {
+                            self::db()->query(
+                                "INSERT IGNORE INTO role_permissions (role_id, permission_id, granted_at) VALUES (?, ?, NOW())",
+                                [(int)$krid, (int)$kpr['id']]
+                            );
+                        }
                     }
                     self::db()->query("UPDATE `persuratan_pengaturan` SET kepsek_perm_seeded = 1 WHERE scope = 'sekolah'");
                 }
