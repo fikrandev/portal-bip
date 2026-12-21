@@ -71,14 +71,15 @@ self.addEventListener('push', (event) => {
   const sentAt = String(payload.sent_at || '');
   const seenKey = notifId > 0 ? (String(notifId) + '_' + sentAt) : String(payload.tag || 'pusat-notif-web');
 
+  const isSilent = (payload.pakai_suara === false || payload.pakai_suara === 0 || payload.pakai_suara === '0');
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
-    tag: payload.tag || 'pusat-notif-web',
+    tag: payload.tag || ('pusat-notif-web-' + Date.now()),
     renotify: true,
-    silent: payload.pakai_suara === false,
-    vibrate: [200, 100, 200],
+    silent: isSilent,
+    vibrate: isSilent ? [] : [200, 100, 200],
     requireInteraction: false,
     data: {
       url: payload.url || '/dashboard',
@@ -88,6 +89,23 @@ self.addEventListener('push', (event) => {
     }
   };
 
+  const pushMsg = {
+    type: 'BIP_PUSH_RECEIVED',
+    notif_id: notifId,
+    sent_at: sentAt,
+    seen_key: seenKey,
+    tag: options.tag,
+    pakai_suara: !isSilent
+  };
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const bc = new BroadcastChannel('bip_notif_push');
+      bc.postMessage(pushMsg);
+      bc.close();
+    }
+  } catch (err) {}
+
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(payload.title || 'Portal BIP', options),
@@ -95,13 +113,7 @@ self.addEventListener('push', (event) => {
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
         clients.forEach((client) => {
           try {
-            client.postMessage({
-              type: 'BIP_PUSH_RECEIVED',
-              notif_id: notifId,
-              sent_at: sentAt,
-              seen_key: seenKey,
-              tag: options.tag
-            });
+            client.postMessage(pushMsg);
           } catch (err) {}
         });
       }).catch(() => {})

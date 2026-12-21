@@ -338,8 +338,8 @@
             return;
         }
 
-        // Bunyikan GrowNotif saat notifikasi masuk di foreground atau perangkat belum subscribe Web Push
-        if (item.pakai_suara && (!document.hidden || !state.pushSubscribed)) {
+        // Bunyikan GrowNotif saat notifikasi masuk (termasuk saat tab di background/minimized)
+        if (item.pakai_suara) {
             playNotifSound();
         }
         // Fallback Notification API bila tab di background & perangkat belum berlangganan Web Push
@@ -1022,29 +1022,41 @@
         rebindTopbar: bindTopbarBell,
     };
 
+    function handleIncomingSwPush(data) {
+        if (!data || data.type !== 'BIP_PUSH_RECEIVED') return;
+        if (data.seen_key && state.userId) {
+            markPushSeenLocal(data.seen_key);
+        }
+        // Mainkan GrowNotif baik saat foreground maupun saat tab terbuka di background/minimized
+        if (data.pakai_suara !== false) {
+            playNotifSound();
+        }
+        fetchFeed(true);
+    }
+
     function init() {
         if ('serviceWorker' in navigator) {
             navigator.serviceWorker.addEventListener('message', function (ev) {
-                if (ev && ev.data && ev.data.type === 'BIP_PUSH_RECEIVED' && ev.data.seen_key) {
-                    if (state.userId) {
-                        markPushSeenLocal(ev.data.seen_key);
-                    }
-                    if (!document.hidden) {
-                        playNotifSound();
-                    }
-                    fetchFeed();
-                }
+                handleIncomingSwPush(ev && ev.data);
             });
+        }
+        if (typeof BroadcastChannel !== 'undefined') {
+            try {
+                const pushBc = new BroadcastChannel('bip_notif_push');
+                pushBc.onmessage = function (ev) {
+                    handleIncomingSwPush(ev && ev.data);
+                };
+            } catch (e) {}
         }
         bindTopbarBell();
         // Tunda fetch notifikasi pertama 1.5 detik agar render halaman & aset utama tidak berebut bandwidth
         setTimeout(function () { fetchFeed(false); }, 1500);
-        // Polling adaptif 45 detik (60 detik jika Web Push sudah aktif) & otomatis pause saat tab tidak aktif
+        // Polling adaptif: tetap jalan ringan (60 detik) di background tab jika Web Push belum aktif agar suara tetap bunyi
         setInterval(function () {
-            if (document.hidden) return;
-            const minGap = state.pushSubscribed ? 58000 : 42000;
+            if (document.hidden && state.pushSubscribed) return;
+            const minGap = document.hidden ? 60000 : (state.pushSubscribed ? 58000 : 42000);
             if (Date.now() - lastFeedAt >= minGap) {
-                fetchFeed(false);
+                fetchFeed(true);
             }
         }, 15000);
         setInterval(function () {
