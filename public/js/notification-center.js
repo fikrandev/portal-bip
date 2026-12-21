@@ -39,56 +39,90 @@
 
     // ── Audio Notifikasi MP3: public/audio/grow-one.mp3 ──
     const NOTIF_AUDIO_URL = apiUrl('public/audio/grow-one.mp3');
+    const UNLOCK_EVENTS = ['click', 'touchstart', 'pointerdown', 'keydown'];
     const GrowOneNotif = {
         audio: null,
         unlocked: false,
+        unlocking: false,
+        playRequested: false,
 
         _ensureAudio: function () {
             if (!this.audio && typeof Audio !== 'undefined') {
                 const a = new Audio(NOTIF_AUDIO_URL);
                 a.preload = 'auto';
                 a.volume = 1.0;
+                const clearReq = () => { this.playRequested = false; };
+                a.addEventListener('ended', clearReq);
+                a.addEventListener('error', clearReq);
                 this.audio = a;
             }
             return this.audio;
         },
 
+        _detachUnlockListeners: function () {
+            UNLOCK_EVENTS.forEach(function (evName) {
+                document.removeEventListener(evName, unlockAudioContext, { passive: true });
+            });
+        },
+
         init: function () {
             try {
+                if (this.unlocked || this.unlocking || this.playRequested) return;
                 const a = this._ensureAudio();
-                if (!a || this.unlocked) return;
+                if (!a) return;
+                this.unlocking = true;
                 a.muted = true;
                 const p = a.play();
                 if (p && typeof p.then === 'function') {
                     p.then(() => {
-                        a.pause();
-                        a.currentTime = 0;
+                        if (!this.playRequested) {
+                            a.pause();
+                            a.currentTime = 0;
+                        }
                         a.muted = false;
                         this.unlocked = true;
+                        this.unlocking = false;
+                        this._detachUnlockListeners();
                     }).catch(() => {
                         a.muted = false;
+                        this.unlocking = false;
                     });
                 } else {
-                    a.pause();
-                    a.currentTime = 0;
+                    if (!this.playRequested) {
+                        a.pause();
+                        a.currentTime = 0;
+                    }
                     a.muted = false;
                     this.unlocked = true;
+                    this.unlocking = false;
+                    this._detachUnlockListeners();
                 }
-            } catch (e) {}
+            } catch (e) {
+                this.unlocking = false;
+            }
         },
 
         play: function () {
             try {
                 const a = this._ensureAudio();
                 if (!a) return;
+                this.playRequested = true;
                 a.muted = false;
                 a.volume = 1.0;
                 a.currentTime = 0;
                 const p = a.play();
-                if (p && typeof p.catch === 'function') {
-                    p.catch(function () {});
+                if (p && typeof p.then === 'function') {
+                    p.then(() => {
+                        this.unlocked = true;
+                        this.unlocking = false;
+                        this._detachUnlockListeners();
+                    }).catch(() => {
+                        this.playRequested = false;
+                    });
                 }
-            } catch (e) {}
+            } catch (e) {
+                this.playRequested = false;
+            }
         }
     };
 
@@ -99,8 +133,8 @@
         GrowOneNotif.init();
     }
 
-    ['click', 'touchstart', 'pointerdown', 'keydown'].forEach(function (evName) {
-        document.addEventListener(evName, unlockAudioContext, { once: true, passive: true });
+    UNLOCK_EVENTS.forEach(function (evName) {
+        document.addEventListener(evName, unlockAudioContext, { passive: true });
     });
 
     let lastSoundPlayedAt = 0;
