@@ -73,15 +73,13 @@ self.addEventListener('push', (event) => {
 
   const isSilent = (payload.pakai_suara === false || payload.pakai_suara === 0 || payload.pakai_suara === '0');
   const uniqueTag = payload.tag
-    ? (sentAt ? `${payload.tag}-${sentAt}` : String(payload.tag))
+    ? (sentAt ? `${payload.tag}-${sentAt}` : `${payload.tag}-${Date.now()}`)
     : ('pusat-notif-web-' + Date.now());
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
     tag: uniqueTag,
-    renotify: true,
-    requireInteraction: false,
     data: {
       url: payload.url || '/dashboard',
       notif_id: notifId,
@@ -163,4 +161,10 @@ self.addEventListener('notificationclick', (event) => {
   });
 
   event.waitUntil(Promise.all([clickTrackPromise, navPromise]));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.action === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });

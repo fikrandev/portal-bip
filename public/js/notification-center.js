@@ -358,6 +358,14 @@
             const res = await postJson('api/notifikasi/push/subscribe', subJson);
             if (res && res.success) {
                 state.pushSubscribed = true;
+                try {
+                    if (state.userId && subJson && subJson.endpoint) {
+                        localStorage.setItem(
+                            `bip_push_synced_ep_${PLATFORM}_${state.userId}`,
+                            JSON.stringify({ ep: subJson.endpoint, ts: Date.now() })
+                        );
+                    }
+                } catch (e) {}
                 const optBanner = document.getElementById('bip-push-optin-banner');
                 if (optBanner) optBanner.remove();
                 renderTopbarDropdown();
@@ -368,8 +376,7 @@
                             body: 'Perangkat ini siap menerima notifikasi background (seperti WhatsApp) meski aplikasi ditutup.',
                             icon: state.iconUrl,
                             badge: state.badgeUrl,
-                            tag: 'bip-push-activated',
-                            silent: false,
+                            tag: 'bip-push-activated-' + Date.now(),
                             vibrate: [200, 100, 200],
                             data: { url: PLATFORM === 'mobile' ? apiUrl('mobile/notifikasi') : apiUrl('dashboard') },
                         }).catch(function () {});
@@ -1073,17 +1080,71 @@
             checkPopupsSchedule(!firstFetchDone);
             firstFetchDone = true;
 
-            // Silent auto-resubscribe bila user sudah granted izin notifikasi namun belum tersimpan di server
-            if (!state.autoSubTried && !state.pushSubscribed && 'Notification' in window && Notification.permission === 'granted') {
+            // Verifikasi langganan Web Push KHUSUS PERANGKAT INI (bukan hanya status global akun dari perangkat lain)
+            if (!state.autoSubTried) {
                 state.autoSubTried = true;
-                enableBrowserPush(false);
-            } else if (!state.pushSubscribed) {
-                maybeShowPushOptInBanner();
+                syncLocalDevicePushStatus();
             }
         } catch (e) {
         } finally {
             feedInFlight = false;
         }
+    }
+
+    async function syncLocalDevicePushStatus() {
+        try {
+            if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                return;
+            }
+            const swScope = PLATFORM === 'mobile'
+                ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
+                : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');
+
+            const reg = await navigator.serviceWorker.getRegistration(swScope);
+            if (reg) {
+                reg.update().catch(function () {});
+            }
+            const localSub = (reg && reg.pushManager) ? await reg.pushManager.getSubscription() : null;
+
+            if (!localSub) {
+                // Perangkat ini belum terdaftar Web Push (meski akun pernah daftar di laptop/HP lain)
+                state.pushSubscribed = false;
+                renderTopbarDropdown();
+                if (Notification.permission === 'granted' && state.vapidPublicKey) {
+                    await enableBrowserPush(false);
+                } else {
+                    maybeShowPushOptInBanner();
+                }
+                return;
+            }
+
+            // Perangkat ini sudah punya local subscription -> pastikan endpoint-nya tersinkron di DB server (tiap 12 jam)
+            const subJson = localSub.toJSON();
+            const syncKey = `bip_push_synced_ep_${PLATFORM}_${state.userId}`;
+            let needSync = !state.pushSubscribed;
+            try {
+                const raw = localStorage.getItem(syncKey);
+                const parsed = raw ? JSON.parse(raw) : null;
+                if (!parsed || parsed.ep !== subJson.endpoint || (Date.now() - Number(parsed.ts || 0)) > 43200000) {
+                    needSync = true;
+                }
+            } catch (e) {
+                needSync = true;
+            }
+
+            if (needSync && subJson && subJson.endpoint) {
+                const res = await postJson('api/notifikasi/push/subscribe', subJson);
+                if (res && res.success) {
+                    state.pushSubscribed = true;
+                    try {
+                        localStorage.setItem(syncKey, JSON.stringify({ ep: subJson.endpoint, ts: Date.now() }));
+                    } catch (e) {}
+                }
+            } else {
+                state.pushSubscribed = true;
+            }
+            renderTopbarDropdown();
+        } catch (e) {}
     }
 
     window.BipNotifCenter = {

@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v18';
+const CACHE_NAME = 'portal-bip-pwa-v19';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -182,15 +182,13 @@ self.addEventListener('push', (event) => {
 
   const isSilent = (payload.pakai_suara === false || payload.pakai_suara === 0 || payload.pakai_suara === '0');
   const uniqueTag = payload.tag
-    ? (sentAt ? `${payload.tag}-${sentAt}` : String(payload.tag))
+    ? (sentAt ? `${payload.tag}-${sentAt}` : `${payload.tag}-${Date.now()}`)
     : ('portal-bip-push-' + Date.now());
   const options = {
     body: payload.body,
     icon: payload.icon || defaultIcon,
     badge: payload.badge || defaultBadge,
     tag: uniqueTag,
-    renotify: true,
-    requireInteraction: false,
     data: {
       url: payload.url || '/mobile/jurnal',
       notif_id: notifId,
@@ -198,7 +196,7 @@ self.addEventListener('push', (event) => {
       platform: 'mobile'
     }
   };
-  // Pada iOS Safari PWA, properti `silent` harus dihilangkan (tidak diset) agar iOS membunyikan nada sistem
+  // Pada iOS Safari & Android PWA, hindari properti `silent: false` agar OS selalu membunyikan notifikasi
   if (isSilent) {
     options.silent = true;
   } else {
@@ -273,5 +271,11 @@ self.addEventListener('notificationclick', (event) => {
   });
 
   event.waitUntil(Promise.all([clickTrackPromise, navPromise]));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.action === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 

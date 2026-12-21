@@ -44,13 +44,17 @@ if ('serviceWorker' in navigator) {
       });
     }).catch(() => {});
 
-    navigator.serviceWorker.register(swPath, { scope: scopePath })
+    navigator.serviceWorker.register(swPath, { scope: scopePath, updateViaCache: 'none' })
       .then((registration) => {
+        registration.update().catch(() => {});
+        if (registration.waiting) {
+          registration.waiting.postMessage({ action: 'SKIP_WAITING' });
+        }
         console.log('[PWA Portal Guru] ServiceWorker registered with scope:', registration.scope);
       })
       .catch((err) => {
         console.warn('[PWA Portal Guru] ServiceWorker registration fallback:', err);
-        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js` : '/public/sw.js', { scope: scopePath })
+        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js` : '/public/sw.js', { scope: scopePath, updateViaCache: 'none' })
           .catch((e) => console.log('[PWA Portal Guru] SW fallback error:', e));
       });
   });
