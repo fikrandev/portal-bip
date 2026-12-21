@@ -73,47 +73,24 @@
         </a>
     </div>
 
-    <!-- 1B. Push Notification Real-Time Toggle -->
-    <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3">
+    <!-- 1B. Push Notification Toggle -->
+    <div class="bg-white rounded-3xl p-4 shadow-sm border border-slate-100">
         <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-3 min-w-0">
                 <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center shrink-0">
                     <i data-lucide="bell-ring" class="w-5 h-5"></i>
                 </div>
                 <div class="min-w-0">
-                    <h4 class="font-extrabold text-sm text-slate-900 leading-tight">Push Notification Real-Time</h4>
+                    <h4 class="font-extrabold text-sm text-slate-900 leading-tight">Push Notification</h4>
                     <p id="push-status-text" class="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                        Memeriksa status notifikasi perangkat...
+                        Memeriksa...
                     </p>
-                    <p id="push-diag-meta" class="text-[10px] text-slate-400 mt-1 leading-snug hidden"></p>
                 </div>
             </div>
             <label class="relative inline-flex items-center cursor-pointer shrink-0">
                 <input type="checkbox" id="toggle-push-notif" class="sr-only peer" onchange="handlePushToggleChange(this)">
                 <div class="w-12 h-7 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white after:rounded-full after:h-[22px] after:w-[22px] after:shadow-sm after:transition-all peer-checked:bg-emerald-500"></div>
             </label>
-        </div>
-
-        <div id="push-test-bar" class="hidden space-y-2 pt-2.5 border-t border-slate-100">
-            <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" id="btn-test-push" onclick="sendTestPushNotif(this, 0)"
-                        class="flex-1 min-w-[115px] px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs press-bounce">
-                    🔔 Tes Sekarang
-                </button>
-                <button type="button" id="btn-test-push-bg" onclick="sendTestPushNotif(this, 5)"
-                        class="flex-1 min-w-[140px] px-2.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs press-bounce">
-                    ⏱️ Tes Background (5 dtk)
-                </button>
-                <button type="button" id="btn-download-wav" onclick="downloadGrowOneWav(this)"
-                        class="w-full sm:w-auto px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold border border-slate-200 press-bounce">
-                    🎵 Nada Grow One (.wav)
-                </button>
-            </div>
-            <p class="text-[10.5px] text-slate-500 leading-relaxed bg-slate-50 rounded-xl p-2.5 border border-slate-100">
-                <strong>Catatan Suara Notifikasi:</strong> Saat aplikasi dibuka, nada &amp; suara <strong>"Grow One"</strong> diputar otomatis. Saat aplikasi ditutup, Android &amp; iOS hanya mengizinkan nada notifikasi sistem HP.<br>
-                &bull; <strong>Android:</strong> Unduh <em>GrowOne-Notif.wav</em> di atas, lalu pilih di <em>Pengaturan HP &rarr; Aplikasi &rarr; Chrome/Portal BIP &rarr; Notifikasi &rarr; Suara</em>.<br>
-                &bull; <strong>iPhone:</strong> Wajib dibuka dari ikon <strong>Layar Utama (Home Screen)</strong> &amp; pastikan <em>Pengaturan &rarr; Pemberitahuan &rarr; Portal BIP &rarr; Bunyi</em> aktif (tidak mode Senyap/Fokus).
-            </p>
         </div>
     </div>
 
@@ -433,15 +410,6 @@
         }
     }
 
-    function detectEndpointProvider(endpoint) {
-        const ep = String(endpoint || '').toLowerCase();
-        if (ep.includes('web.push.apple.com')) return 'iPhone/Safari (APNs)';
-        if (ep.includes('fcm.googleapis.com') || ep.includes('android.googleapis.com')) return 'Android/Chrome (FCM)';
-        if (ep.includes('updates.push.services.mozilla.com')) return 'Firefox (Mozilla)';
-        if (ep.includes('notify.windows.com')) return 'Edge/Windows (WNS)';
-        return ep ? 'Web Push' : '-';
-    }
-
     function waitForSwActive(reg) {
         return new Promise((resolve, reject) => {
             if (reg.active) {
@@ -469,17 +437,6 @@
         });
     }
 
-    function getActiveSwVersionLabel(reg) {
-        try {
-            const urlStr = (reg && reg.active && reg.active.scriptURL) ? String(reg.active.scriptURL) : '';
-            const m = urlStr.match(/[?&]v=([a-zA-Z0-9._-]+)/);
-            if (m && m[1]) return 'SW: v' + m[1];
-            return urlStr ? 'SW: lama' : 'SW: -';
-        } catch (e) {
-            return 'SW: -';
-        }
-    }
-
     async function ensureMobileSwRegistration() {
         if (!('serviceWorker' in navigator)) {
             throw new Error('Browser perangkat ini belum mendukung Service Worker.');
@@ -496,37 +453,20 @@
         return await waitForSwActive(reg);
     }
 
-    function setPushDiagMeta(text) {
-        const el = document.getElementById('push-diag-meta');
-        if (!el) return;
-        if (!text) {
-            el.textContent = '';
-            el.classList.add('hidden');
-        } else {
-            el.textContent = text;
-            el.classList.remove('hidden');
-        }
-    }
-
     function setPushUiState(isOn, statusMsg, isError) {
         const toggle = document.getElementById('toggle-push-notif');
         const statusEl = document.getElementById('push-status-text');
-        const testBar = document.getElementById('push-test-bar');
 
         if (toggle) toggle.checked = Boolean(isOn);
         if (statusEl) {
             statusEl.textContent = statusMsg;
             statusEl.className = 'text-[11px] mt-0.5 leading-snug ' + (isError ? 'text-rose-600 font-semibold' : (isOn ? 'text-emerald-600 font-semibold' : 'text-slate-500'));
         }
-        if (testBar) {
-            testBar.classList.toggle('hidden', !isOn);
-        }
     }
 
     async function initPushNotificationToggle() {
         const toggle = document.getElementById('toggle-push-notif');
 
-        // Ambil konfigurasi VAPID
         try {
             const cfgRes = await fetch('<?= url("mobile/api/push/config") ?>', { credentials: 'same-origin', cache: 'no-store' });
             const cfg = await cfgRes.json();
@@ -535,38 +475,22 @@
             }
         } catch (e) {}
 
-        const isIOS = window.isIOSDevice && window.isIOSDevice();
-        const isStandalone = window.isInStandaloneMode && window.isInStandaloneMode();
-
         if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
             if (toggle) toggle.disabled = true;
-            if (isIOS && !isStandalone) {
-                setPushUiState(false, 'Di iPhone, pasang dulu ke Layar Utama (Add to Home Screen) agar Push Notification aktif.', true);
-                setPushDiagMeta('Mode: Safari Biasa (belum Home Screen)');
-            } else {
-                setPushUiState(false, 'Browser perangkat ini belum mendukung Push Notification.', true);
-                setPushDiagMeta('');
-            }
+            setPushUiState(false, 'Tidak didukung', true);
             return;
         }
 
-        const permLabel = Notification.permission === 'granted'
-            ? 'Diizinkan'
-            : (Notification.permission === 'denied' ? 'Diblokir' : 'Belum Diminta');
-
         if (Notification.permission === 'denied') {
-            setPushUiState(false, 'Izin notifikasi diblokir browser. Aktifkan di pengaturan situs browser Anda.', true);
-            setPushDiagMeta(`Izin: ${permLabel}`);
+            setPushUiState(false, 'Diblokir browser', true);
             return;
         }
 
         try {
             const reg = await ensureMobileSwRegistration();
             let sub = await reg.pushManager.getSubscription();
-            let syncedServer = false;
 
             if (sub && Notification.permission === 'granted') {
-                // Jika VAPID key berubah, perbarui otomatis langganan lama
                 if (window._pushVapidPublicKey && !isSameVapidKey(sub, window._pushVapidPublicKey)) {
                     try { await sub.unsubscribe(); } catch (e) {}
                     sub = await reg.pushManager.subscribe({
@@ -575,10 +499,8 @@
                     });
                 }
 
-                // Pastikan endpoint perangkat ini benar-benar terdaftar aktif di DB server
-                const subJson = sub.toJSON();
                 try {
-                    const syncRes = await fetch('<?= url("mobile/api/push/subscribe") ?>', {
+                    await fetch('<?= url("mobile/api/push/subscribe") ?>', {
                         method: 'POST',
                         credentials: 'same-origin',
                         headers: {
@@ -586,30 +508,16 @@
                             'X-Requested-With': 'XMLHttpRequest',
                             'X-CSRF-TOKEN': getMobileCsrfToken()
                         },
-                        body: JSON.stringify(subJson)
+                        body: JSON.stringify(sub.toJSON())
                     });
-                    const syncData = await syncRes.json();
-                    syncedServer = Boolean(syncRes.ok && syncData && syncData.success);
-                } catch (e) {
-                    syncedServer = false;
-                }
+                } catch (e) {}
 
-                const provider = detectEndpointProvider(sub.endpoint);
-                const swTag = getActiveSwVersionLabel(reg);
-                if (syncedServer) {
-                    setPushUiState(true, 'Aktif & tersinkron ke server pada perangkat ini.', false);
-                    setPushDiagMeta(`${swTag} • Izin: ${permLabel} • Jalur: ${provider} • Server: Tersinkron`);
-                } else {
-                    setPushUiState(true, 'Aktif di perangkat, namun gagal sinkron ke server. Coba muat ulang.', true);
-                    setPushDiagMeta(`${swTag} • Izin: ${permLabel} • Jalur: ${provider} • Server: Gagal Sinkron`);
-                }
+                setPushUiState(true, 'Aktif', false);
             } else {
-                setPushUiState(false, 'Nonaktif — nyalakan tombol untuk menerima pengingat real-time.', false);
-                setPushDiagMeta(`${getActiveSwVersionLabel(reg)} • Izin: ${permLabel} • Jalur: Belum Terdaftar`);
+                setPushUiState(false, 'Nonaktif', false);
             }
         } catch (err) {
-            setPushUiState(false, 'Nonaktif — ketuk tombol untuk mengaktifkan notifikasi.', false);
-            setPushDiagMeta(`Izin: ${permLabel}`);
+            setPushUiState(false, 'Nonaktif', false);
         }
     }
 
@@ -620,12 +528,12 @@
 
         try {
             if (wantEnable) {
-                setPushUiState(true, 'Mengaktifkan Push Notification...', false);
+                setPushUiState(true, 'Mengaktifkan...', false);
 
                 if (Notification.permission !== 'granted') {
                     const perm = await Notification.requestPermission();
                     if (perm !== 'granted') {
-                        throw new Error('Izin notifikasi ditolak. Silakan izinkan notifikasi pada browser/HP Anda.');
+                        throw new Error('Izin notifikasi ditolak.');
                     }
                 }
 
@@ -651,7 +559,6 @@
                     });
                 }
 
-                const subJson = sub.toJSON();
                 const saveRes = await fetch('<?= url("mobile/api/push/subscribe") ?>', {
                     method: 'POST',
                     credentials: 'same-origin',
@@ -660,20 +567,19 @@
                         'X-Requested-With': 'XMLHttpRequest',
                         'X-CSRF-TOKEN': getMobileCsrfToken()
                     },
-                    body: JSON.stringify(subJson)
+                    body: JSON.stringify(sub.toJSON())
                 });
                 const saveData = await saveRes.json();
                 if (!saveRes.ok || !saveData || !saveData.success) {
-                    throw new Error((saveData && saveData.message) ? saveData.message : 'Gagal menyimpan langganan push di server.');
+                    throw new Error((saveData && saveData.message) ? saveData.message : 'Gagal mengaktifkan push.');
                 }
 
-                setPushUiState(true, 'Aktif & tersinkron ke server pada perangkat ini.', false);
-                setPushDiagMeta(`${getActiveSwVersionLabel(reg)} • Izin: Diizinkan • Jalur: ${detectEndpointProvider(sub.endpoint)} • Server: Tersinkron`);
+                setPushUiState(true, 'Aktif', false);
                 if (window.AndroidUI && AndroidUI.toast) {
-                    AndroidUI.toast('Push Notification real-time aktif!', 'success');
+                    AndroidUI.toast('Push Notification aktif!', 'success');
                 }
             } else {
-                setPushUiState(false, 'Menonaktifkan Push Notification...', false);
+                setPushUiState(false, 'Menonaktifkan...', false);
                 let endpoint = '';
                 try {
                     const reg = await ensureMobileSwRegistration();
@@ -695,165 +601,18 @@
                     body: JSON.stringify({ endpoint: endpoint })
                 });
 
-                setPushUiState(false, 'Nonaktif — nyalakan tombol untuk menerima pengingat real-time.', false);
-                setPushDiagMeta('Izin: ' + (Notification.permission === 'granted' ? 'Diizinkan' : Notification.permission) + ' • Jalur: Nonaktif');
+                setPushUiState(false, 'Nonaktif', false);
                 if (window.AndroidUI && AndroidUI.toast) {
                     AndroidUI.toast('Push Notification dinonaktifkan.', 'info');
                 }
             }
         } catch (err) {
-            setPushUiState(!wantEnable, err.message || 'Gagal mengubah pengaturan notifikasi.', true);
+            setPushUiState(!wantEnable, err.message || 'Gagal mengubah pengaturan.', true);
             if (window.AndroidUI && AndroidUI.toast) {
                 AndroidUI.toast(err.message || 'Gagal mengubah Push Notification', 'error');
             }
         } finally {
             toggleEl.disabled = false;
-        }
-    }
-
-    async function sendTestPushNotif(btnEl, delaySec) {
-        const delay = Number(delaySec || 0);
-        const orig = btnEl ? btnEl.innerHTML : '';
-        if (btnEl) {
-            btnEl.disabled = true;
-            btnEl.innerHTML = delay > 0 ? `⏳ Menunggu ${delay} dtk...` : '⏳ Mengirim...';
-        }
-        if (delay > 0 && window.AndroidUI && AndroidUI.toast) {
-            AndroidUI.toast(`Kunci layar / tutup aplikasi sekarang! Tes push dikirim dalam ${delay} detik...`, 'info');
-        }
-        try {
-            const res = await fetch('<?= url("mobile/api/push/test") ?>', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'X-CSRF-TOKEN': getMobileCsrfToken()
-                },
-                body: JSON.stringify({ delay: delay })
-            });
-            const data = await res.json();
-            let detail = data.message || (data.success ? 'Tes notifikasi terkirim!' : 'Gagal mengirim tes notifikasi.');
-            if (Array.isArray(data.devices) && data.devices.length > 0) {
-                const summary = data.devices.map(d => `${d.provider}: HTTP ${d.http_code || 0}`).join(', ');
-                detail = `${detail} (${summary})`;
-                setPushDiagMeta(`Hasil Tes: ${summary}`);
-            }
-            if (window.AndroidUI && AndroidUI.toast) {
-                AndroidUI.toast(detail, data.success ? 'success' : 'error');
-            } else {
-                alert(detail);
-            }
-        } catch (err) {
-            if (window.AndroidUI && AndroidUI.toast) {
-                AndroidUI.toast('Gagal mengirim tes push: ' + err.message, 'error');
-            }
-        } finally {
-            if (btnEl) {
-                btnEl.disabled = false;
-                btnEl.innerHTML = orig;
-            }
-        }
-    }
-
-    function encodeMonoWav16Bit(audioBuffer) {
-        const samples = audioBuffer.getChannelData(0);
-        const sampleRate = audioBuffer.sampleRate;
-        const buffer = new ArrayBuffer(44 + samples.length * 2);
-        const view = new DataView(buffer);
-
-        function writeStr(offset, str) {
-            for (let i = 0; i < str.length; i++) {
-                view.setUint8(offset + i, str.charCodeAt(i));
-            }
-        }
-
-        writeStr(0, 'RIFF');
-        view.setUint32(4, 36 + samples.length * 2, true);
-        writeStr(8, 'WAVE');
-        writeStr(12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-        view.setUint32(24, sampleRate, true);
-        view.setUint32(28, sampleRate * 2, true);
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-        writeStr(36, 'data');
-        view.setUint32(40, samples.length * 2, true);
-
-        let offset = 44;
-        for (let i = 0; i < samples.length; i++, offset += 2) {
-            const s = Math.max(-1, Math.min(1, samples[i]));
-            view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-        }
-        return new Blob([buffer], { type: 'audio/wav' });
-    }
-
-    async function downloadGrowOneWav(btnEl) {
-        const orig = btnEl ? btnEl.innerHTML : '';
-        if (btnEl) {
-            btnEl.disabled = true;
-            btnEl.innerHTML = '⏳ Membuat WAV...';
-        }
-        try {
-            const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-            if (!OfflineCtx) {
-                throw new Error('Browser ini belum mendukung pembuatan file audio offline.');
-            }
-            const sampleRate = 44100;
-            const duration = 1.0;
-            const ctx = new OfflineCtx(1, Math.ceil(sampleRate * duration), sampleRate);
-            const tonePitch = 1.35;
-            const volume = 1.5;
-
-            function addTone(freq, start, attack, decay, gainVal) {
-                const osc = ctx.createOscillator();
-                const gainNode = ctx.createGain();
-                const peak = Math.min(gainVal * volume, 0.32);
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(freq * tonePitch, start);
-                gainNode.gain.setValueAtTime(0.0001, start);
-                gainNode.gain.linearRampToValueAtTime(peak, start + attack);
-                gainNode.gain.exponentialRampToValueAtTime(0.0001, start + attack + decay);
-                osc.connect(gainNode);
-                gainNode.connect(ctx.destination);
-                osc.start(start);
-                osc.stop(start + attack + decay + 0.03);
-            }
-
-            // Ketukan 1 ("Grow")
-            addTone(659.25, 0.00, 0.02, 0.16, 0.13);
-            addTone(987.77, 0.01, 0.02, 0.15, 0.08);
-            // Ketukan 2 ("One!")
-            const beat2 = 0.18;
-            addTone(880.00,  beat2 + 0.000, 0.04, 0.55, 0.16);
-            addTone(1318.51, beat2 + 0.025, 0.04, 0.55, 0.14);
-            addTone(1975.53, beat2 + 0.050, 0.04, 0.55, 0.10);
-
-            const rendered = await ctx.startRendering();
-            const wavBlob = encodeMonoWav16Bit(rendered);
-            const dlUrl = URL.createObjectURL(wavBlob);
-            const a = document.createElement('a');
-            a.href = dlUrl;
-            a.download = 'GrowOne-Notif.wav';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
-
-            if (window.AndroidUI && AndroidUI.toast) {
-                AndroidUI.toast('GrowOne-Notif.wav diunduh! Atur sebagai suara notifikasi Chrome/Portal BIP di Pengaturan Android.', 'success');
-            }
-        } catch (err) {
-            if (window.AndroidUI && AndroidUI.toast) {
-                AndroidUI.toast('Gagal membuat audio WAV: ' + (err.message || err), 'error');
-            }
-        } finally {
-            if (btnEl) {
-                btnEl.disabled = false;
-                btnEl.innerHTML = orig;
-            }
         }
     }
 </script>
