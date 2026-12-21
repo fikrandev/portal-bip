@@ -24,4 +24,3 @@ mobile-android/android/.gradle/
 mobile-android/android/build/
 mobile-android/android/app/build/
 mobile-android/android/local.properties
-public/downloads/*.apk
