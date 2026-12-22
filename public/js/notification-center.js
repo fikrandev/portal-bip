@@ -1115,6 +1115,10 @@
     let _capPushInFlight = false;
     let _capTokenRegistered = false;
     let _capCurrentToken = '';
+    let _capLastPerm = 'prompt';
+    function getCapacitorPushPermission() {
+        return _capLastPerm;
+    }
     async function initCapacitorNativePush(forceRegister) {
         if (!isCapacitorNative()) return false;
         if (_capTokenRegistered && !forceRegister) return true;
@@ -1143,10 +1147,12 @@
             }
 
             let perm = await PushNotifications.checkPermissions();
-            if (!perm || perm.receive !== 'granted') {
+            _capLastPerm = (perm && perm.receive) ? String(perm.receive) : 'prompt';
+            if (_capLastPerm !== 'granted') {
                 perm = await PushNotifications.requestPermissions();
+                _capLastPerm = (perm && perm.receive) ? String(perm.receive) : 'denied';
             }
-            if (!perm || perm.receive !== 'granted') {
+            if (_capLastPerm !== 'granted') {
                 state.pushSubscribed = false;
                 renderTopbarDropdown();
                 return false;
@@ -1286,6 +1292,7 @@
         isCapacitorNative: isCapacitorNative,
         initCapacitorNativePush: initCapacitorNativePush,
         unregisterCapacitorNativePush: unregisterCapacitorNativePush,
+        getCapacitorPushPermission: getCapacitorPushPermission,
         markAllRead: markAllRead,
         playNotifSound: playNotifSound,
         markClick: function (id) {

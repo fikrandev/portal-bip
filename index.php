@@ -1345,6 +1345,7 @@ $router->post('/pusat-notifikasi/send/{id}', [PusatNotifikasiController::class, 
 $router->post('/pusat-notifikasi/toggle/{id}', [PusatNotifikasiController::class, 'toggleStatus'], [Middleware::permissionRequired('notifikasi.update')]);
 $router->post('/pusat-notifikasi/delete/{id}', [PusatNotifikasiController::class, 'delete'], [Middleware::permissionRequired('notifikasi.delete')]);
 $router->get('/pusat-notifikasi/readers/{id}', [PusatNotifikasiController::class, 'readers'], [Middleware::permissionRequired('notifikasi.view')]);
+$router->post('/pusat-notifikasi/fcm-config', [PusatNotifikasiController::class, 'saveFcmConfig'], [Middleware::roleRequired('super_admin')]);
 
 // -- API Notifikasi Realtime (Web & Mobile) --
 $router->get('/api/notifikasi/feed', [PusatNotifikasiController::class, 'apiFeed'], [[PortalGuruAuthController::class, 'authRequired']]);

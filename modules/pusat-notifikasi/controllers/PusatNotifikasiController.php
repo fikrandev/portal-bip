@@ -38,6 +38,21 @@ class PusatNotifikasiController
         $canSend   = RBAC::hasPermission('notifikasi.send');
         $canDelete = RBAC::hasPermission('notifikasi.delete');
 
+        $fcmStatus = ['configured' => false, 'project_id' => '', 'active_tokens' => 0];
+        if (Auth::isSuperAdmin()) {
+            try {
+                require_once BASE_PATH . '/core/FcmNativeService.php';
+                FcmNativeService::ensureTablesExist();
+                $sa = FcmNativeService::getServiceAccountConfig();
+                $cntRow = Database::getInstance()->find("SELECT COUNT(*) AS c FROM `native_push_tokens` WHERE is_active = 1");
+                $fcmStatus = [
+                    'configured'    => ($sa !== null),
+                    'project_id'    => (string)($sa['project_id'] ?? ''),
+                    'active_tokens' => (int)($cntRow['c'] ?? 0),
+                ];
+            } catch (Throwable $e) {}
+        }
+
         $pageTitle = 'Pusat Notifikasi';
         $breadcrumbs = [
             ['label' => 'Pengaturan'],
@@ -615,6 +630,78 @@ class PusatNotifikasiController
             http_response_code(500);
             echo json_encode(['success' => false, 'message' => 'Gagal menonaktifkan token FCM: ' . $e->getMessage()]);
             exit;
+        }
+    }
+
+    /**
+     * Super Admin: Upload & simpan kunci Firebase Service Account (.json) untuk Push Native Android (Grow-One)
+     */
+    public static function saveFcmConfig(): void
+    {
+        CSRF::validate();
+        $redirect = url('pusat-notifikasi');
+        if (!Auth::isSuperAdmin()) {
+            Response::redirect($redirect, 'Hanya Super Admin yang dapat mengatur kunci Firebase.', 'error');
+        }
+
+        if (empty($_FILES['fcm_json_file']['tmp_name']) || ($_FILES['fcm_json_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            Response::redirect($redirect, 'Silakan pilih file JSON Firebase Service Account terlebih dahulu.', 'error');
+        }
+
+        $size = (int)($_FILES['fcm_json_file']['size'] ?? 0);
+        if ($size <= 0 || $size > 102400) {
+            Response::redirect($redirect, 'Ukuran file JSON tidak valid (maksimal 100 KB).', 'error');
+        }
+
+        $raw = (string)@file_get_contents((string)$_FILES['fcm_json_file']['tmp_name']);
+        $json = json_decode($raw, true);
+        if (
+            !is_array($json)
+            || ($json['type'] ?? '') !== 'service_account'
+            || empty($json['project_id'])
+            || empty($json['client_email'])
+            || empty($json['private_key'])
+        ) {
+            Response::redirect($redirect, 'Format file bukan Firebase Service Account JSON yang valid.', 'error');
+        }
+
+        try {
+            require_once BASE_PATH . '/core/FcmNativeService.php';
+            FcmNativeService::ensureTablesExist();
+            $parsedSa = [
+                'project_id'   => trim((string)$json['project_id']),
+                'client_email' => trim((string)$json['client_email']),
+                'private_key'  => trim((string)$json['private_key']),
+                'token_uri'    => trim((string)($json['token_uri'] ?? 'https://oauth2.googleapis.com/token')) ?: 'https://oauth2.googleapis.com/token',
+            ];
+            // Verifikasi langsung ke Google OAuth2 agar yakin kunci valid & aktif
+            FcmNativeService::getAccessToken($parsedSa);
+
+            $storageDir = BASE_PATH . '/storage';
+            if (!is_dir($storageDir)) {
+                @mkdir($storageDir, 0775, true);
+            }
+            $destPath = $storageDir . '/firebase-service-account.json';
+            if (@file_put_contents($destPath, $raw) !== false) {
+                @chmod($destPath, 0640);
+            }
+
+            // Backup tersimpan di tabel settings agar tetap aktif meski file dipindah
+            $db = Database::getInstance();
+            $existing = $db->find("SELECT id FROM settings WHERE setting_key = 'fcm_service_account_json' LIMIT 1");
+            if ($existing) {
+                $db->query("UPDATE settings SET setting_value = ? WHERE id = ?", [$raw, (int)$existing['id']]);
+            } else {
+                $db->query("INSERT INTO settings (setting_key, setting_value) VALUES ('fcm_service_account_json', ?)", [$raw]);
+            }
+
+            Response::redirect(
+                $redirect,
+                "Kunci Firebase ({$parsedSa['project_id']}) berhasil diverifikasi & diaktifkan! Push Native Grow-One siap dikirim.",
+                'success'
+            );
+        } catch (Throwable $e) {
+            Response::redirect($redirect, 'Gagal memverifikasi kunci Firebase: ' . $e->getMessage(), 'error');
         }
     }
 }

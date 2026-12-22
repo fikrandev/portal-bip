@@ -73,6 +73,42 @@ $prioritasColors = [
         </div>
     </div>
 
+    <?php if (Auth::isSuperAdmin() && isset($fcmStatus)): ?>
+        <?php if (empty($fcmStatus['configured'])): ?>
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="text-xs sm:text-sm font-extrabold text-amber-900">🔑 Kunci Firebase APK Belum Diaktifkan (Suara Grow-One Saat Tertutup)</div>
+                    <p class="text-[11px] sm:text-xs text-amber-800 mt-0.5">
+                        Terdeteksi <strong><?= number_format((int)($fcmStatus['active_tokens'] ?? 0)) ?> perangkat APK Android</strong> siap menerima push. Unggah file <code>portal-bip-firebase-adminsdk.json</code> sekali saja untuk mengaktifkan kirim push FCM.
+                    </p>
+                </div>
+                <form method="POST" action="<?= url('pusat-notifikasi/fcm-config') ?>" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2 shrink-0">
+                    <?= CSRF::field() ?>
+                    <input type="file" name="fcm_json_file" accept=".json,application/json" required
+                           class="text-xs text-slate-700 bg-white border border-amber-300 rounded-xl px-2.5 py-1.5 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-amber-100 file:text-amber-900 file:text-xs file:font-bold cursor-pointer">
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs cursor-pointer">
+                        Upload &amp; Aktifkan
+                    </button>
+                </form>
+            </div>
+        <?php else: ?>
+            <div class="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="text-xs text-emerald-900 font-semibold">
+                    ✅ <strong>FCM Native Android Aktif</strong> (Project: <code><?= e($fcmStatus['project_id'] ?: '-') ?></code> &bull; <strong><?= number_format((int)($fcmStatus['active_tokens'] ?? 0)) ?></strong> perangkat APK terdaftar)
+                </div>
+                <details class="text-xs">
+                    <summary class="cursor-pointer font-bold text-emerald-800 hover:underline select-none">Ganti Kunci Firebase</summary>
+                    <form method="POST" action="<?= url('pusat-notifikasi/fcm-config') ?>" enctype="multipart/form-data" class="mt-2 flex flex-wrap items-center gap-2">
+                        <?= CSRF::field() ?>
+                        <input type="file" name="fcm_json_file" accept=".json,application/json" required
+                               class="text-xs bg-white border border-emerald-300 rounded-lg px-2 py-1">
+                        <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">Simpan</button>
+                    </form>
+                </details>
+            </div>
+        <?php endif; ?>
+    <?php endif; ?>
+
     <!-- 4 KPI Summary Cards -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs">

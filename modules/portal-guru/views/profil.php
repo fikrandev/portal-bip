@@ -581,7 +581,14 @@
                         ok = await window.BipNotifCenter.initCapacitorNativePush(true);
                     }
                     if (!ok) {
-                        throw new Error('Izin notifikasi ditolak.');
+                        const permState = (window.BipNotifCenter && typeof window.BipNotifCenter.getCapacitorPushPermission === 'function')
+                            ? window.BipNotifCenter.getCapacitorPushPermission()
+                            : 'denied';
+                        throw new Error(
+                            permState === 'denied'
+                                ? 'Izin notifikasi diblokir HP. Buka Pengaturan HP → Aplikasi → Portal BIP → Notifikasi → Izinkan.'
+                                : 'Izin notifikasi belum diberikan.'
+                        );
                     }
                     setPushUiState(true, 'Aktif', false);
                     if (window.AndroidUI && AndroidUI.toast) {
