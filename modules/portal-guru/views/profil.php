@@ -490,6 +490,28 @@
     async function initPushNotificationToggle() {
         const toggle = document.getElementById('toggle-push-notif');
 
+        // Mode APK Native (Capacitor Android/iOS) -> gunakan PushNotifications native (FCM) bukan Web PushManager
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+            const PushPlugins = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+            if (!PushPlugins) {
+                setPushUiState(false, 'Nonaktif', false);
+                return;
+            }
+            try {
+                let ok = false;
+                if (window.BipNotifCenter && typeof window.BipNotifCenter.initCapacitorNativePush === 'function') {
+                    ok = await window.BipNotifCenter.initCapacitorNativePush(false);
+                } else {
+                    const perm = await PushPlugins.checkPermissions();
+                    ok = Boolean(perm && perm.receive === 'granted');
+                }
+                setPushUiState(ok, ok ? 'Aktif' : 'Nonaktif', false);
+            } catch (e) {
+                setPushUiState(false, 'Nonaktif', false);
+            }
+            return;
+        }
+
         try {
             const cfgRes = await fetch('<?= url("mobile/api/push/config") ?>', { credentials: 'same-origin', cache: 'no-store' });
             const cfg = await cfgRes.json();
@@ -550,6 +572,34 @@
         toggleEl.disabled = true;
 
         try {
+            // Mode APK Native (Capacitor Android/iOS)
+            if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+                if (wantEnable) {
+                    setPushUiState(true, 'Mengaktifkan...', false);
+                    let ok = false;
+                    if (window.BipNotifCenter && typeof window.BipNotifCenter.initCapacitorNativePush === 'function') {
+                        ok = await window.BipNotifCenter.initCapacitorNativePush(true);
+                    }
+                    if (!ok) {
+                        throw new Error('Izin notifikasi ditolak.');
+                    }
+                    setPushUiState(true, 'Aktif', false);
+                    if (window.AndroidUI && AndroidUI.toast) {
+                        AndroidUI.toast('Push Notification aktif!', 'success');
+                    }
+                } else {
+                    setPushUiState(false, 'Menonaktifkan...', false);
+                    if (window.BipNotifCenter && typeof window.BipNotifCenter.unregisterCapacitorNativePush === 'function') {
+                        await window.BipNotifCenter.unregisterCapacitorNativePush();
+                    }
+                    setPushUiState(false, 'Nonaktif', false);
+                    if (window.AndroidUI && AndroidUI.toast) {
+                        AndroidUI.toast('Push Notification dinonaktifkan.', 'info');
+                    }
+                }
+                return;
+            }
+
             if (wantEnable) {
                 setPushUiState(true, 'Mengaktifkan...', false);
 

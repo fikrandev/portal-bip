@@ -1112,13 +1112,16 @@
         }
     }
 
-    let _capPushInitialized = false;
-    async function initCapacitorNativePush() {
-        if (_capPushInitialized) return true;
+    let _capPushInFlight = false;
+    let _capTokenRegistered = false;
+    let _capCurrentToken = '';
+    async function initCapacitorNativePush(forceRegister) {
         if (!isCapacitorNative()) return false;
+        if (_capTokenRegistered && !forceRegister) return true;
+        if (_capPushInFlight) return true;
         const PushNotifications = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
         if (!PushNotifications) return false;
-        _capPushInitialized = true;
+        _capPushInFlight = true;
 
         try {
             const platformName = (typeof window.Capacitor.getPlatform === 'function')
@@ -1144,25 +1147,43 @@
                 perm = await PushNotifications.requestPermissions();
             }
             if (!perm || perm.receive !== 'granted') {
+                state.pushSubscribed = false;
+                renderTopbarDropdown();
                 return false;
             }
 
-            PushNotifications.addListener('registration', function (tokenObj) {
+            // Lepaskan listener lama agar tidak dobel, lalu WAJIB await semua addListener SEBELUM register()
+            if (typeof PushNotifications.removeAllListeners === 'function') {
+                try { await PushNotifications.removeAllListeners(); } catch (eRm) {}
+            }
+
+            await PushNotifications.addListener('registration', function (tokenObj) {
                 const tokenVal = tokenObj && tokenObj.value ? String(tokenObj.value) : '';
                 if (!tokenVal) return;
+                _capCurrentToken = tokenVal;
                 postJson('api/notifikasi/native/register', {
                     token: tokenVal,
                     platform: platformName,
                     device_info: navigator.userAgent || '',
+                }).then(function (res) {
+                    if (res && res.success) {
+                        _capTokenRegistered = true;
+                        state.pushSubscribed = true;
+                        renderTopbarDropdown();
+                    }
                 }).catch(function () {});
             });
 
-            PushNotifications.addListener('pushNotificationReceived', function () {
+            await PushNotifications.addListener('registrationError', function () {
+                _capTokenRegistered = false;
+            });
+
+            await PushNotifications.addListener('pushNotificationReceived', function () {
                 playNotifSound();
                 fetchFeed(true);
             });
 
-            PushNotifications.addListener('pushNotificationActionPerformed', function (action) {
+            await PushNotifications.addListener('pushNotificationActionPerformed', function (action) {
                 try {
                     const data = (action && action.notification && action.notification.data) ? action.notification.data : {};
                     if (data && data.url) {
@@ -1174,6 +1195,22 @@
             await PushNotifications.register();
             state.pushSubscribed = true;
             renderTopbarDropdown();
+            return true;
+        } catch (e) {
+            return false;
+        } finally {
+            _capPushInFlight = false;
+        }
+    }
+
+    async function unregisterCapacitorNativePush() {
+        if (!isCapacitorNative()) return false;
+        try {
+            const tokenToDrop = _capCurrentToken;
+            _capTokenRegistered = false;
+            _capCurrentToken = '';
+            state.pushSubscribed = false;
+            await postJson('api/notifikasi/native/unregister', { token: tokenToDrop });
             return true;
         } catch (e) {
             return false;
@@ -1246,6 +1283,9 @@
         enableBrowserPush: enableBrowserPush,
         ensureSwRegistration: ensureSwRegistration,
         isVapidKeyMatching: isVapidKeyMatching,
+        isCapacitorNative: isCapacitorNative,
+        initCapacitorNativePush: initCapacitorNativePush,
+        unregisterCapacitorNativePush: unregisterCapacitorNativePush,
         markAllRead: markAllRead,
         playNotifSound: playNotifSound,
         markClick: function (id) {
@@ -1286,6 +1326,10 @@
             } catch (e) {}
         }
         bindTopbarBell();
+        // Jika berjalan di dalam APK Native (Capacitor), langsung daftarkan FCM & channel grow_one_channel seketika
+        if (isCapacitorNative()) {
+            initCapacitorNativePush(true);
+        }
         // Tunda fetch notifikasi pertama 1.5 detik agar render halaman & aset utama tidak berebut bandwidth
         setTimeout(function () { fetchFeed(false); }, 1500);
         // Polling adaptif: tetap jalan ringan (60 detik) di background tab jika Web Push belum aktif agar suara tetap bunyi

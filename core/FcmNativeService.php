@@ -285,11 +285,12 @@ class FcmNativeService
             'channel_id'            => $isSilent ? 'silent_channel' : 'grow_one_channel',
             'notification_priority' => 'PRIORITY_MAX',
             'visibility'            => 'PUBLIC',
-            'default_sound'         => false,
             'tag'                   => $tag,
         ];
         if (!$isSilent) {
             $androidNotif['sound'] = 'grow_one';
+        } else {
+            $androidNotif['default_sound'] = false;
         }
 
         $aps = [
