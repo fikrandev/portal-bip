@@ -1864,24 +1864,6 @@ JS;
     exit;
 });
 
-// -- Unduh Aplikasi Android (.APK) Portal BIP --
-$router->get('/download/portal-bip.apk', function() {
-    $apkPath = PUBLIC_PATH . '/downloads/portal-bip.apk';
-    if (!is_file($apkPath)) {
-        http_response_code(404);
-        header('Content-Type: text/plain; charset=utf-8');
-        echo 'File APK Portal BIP belum tersedia di server.';
-        exit;
-    }
-    $size = filesize($apkPath);
-    header('Content-Type: application/vnd.android.package-archive');
-    header('Content-Disposition: attachment; filename="Portal-BIP.apk"');
-    header('Content-Length: ' . $size);
-    header('Cache-Control: no-cache, must-revalidate');
-    readfile($apkPath);
-    exit;
-});
-
 // -- Database Migration Routes (Restricted to Super Admin) --
 $router->get('/desktop-migrate', function() {
     require_once BASE_PATH . '/desktop-migrate/migrate.php';
