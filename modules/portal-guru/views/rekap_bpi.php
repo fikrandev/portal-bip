@@ -173,12 +173,13 @@ $pctColorCls = $persen >= 80 ? 'text-emerald-300' : ($persen >= 60 ? 'text-amber
                     <div class="rounded-2xl p-3 bg-emerald-50/50 border border-emerald-100 space-y-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <div class="text-xs font-extrabold text-slate-800 truncate"><?= e($kel['nama_kelompok'] ?? '-') ?></div>
-                            <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold shrink-0 <?= ($kel['peran'] ?? '') === 'Pembina UPA' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700' ?>">
+                            <span class="px-2 py-0.5 rounded-full text-[9.5px] font-extrabold shrink-0 <?= in_array(($kel['peran'] ?? ''), ['Ketua UPA', 'Pembina UPA'], true) ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700' ?>">
                                 <?= e($kel['peran'] ?? 'Anggota') ?>
                             </span>
                         </div>
                         <div class="text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
-                            <span>👤 Pembina: <strong><?= e($kel['pembina_display'] ?? '-') ?></strong></span>
+                            <span>🕌 Pembina: <strong><?= e($kel['pembina_display'] ?? '-') ?></strong></span>
+                            <span>👑 Ketua: <strong><?= e($kel['ketua_display'] ?? 'Belum ditentukan') ?></strong></span>
                             <?php if (!empty($kel['jadwal_hari']) || !empty($kel['jadwal_waktu'])): ?>
                                 <span>🗓️ <?= e(trim(($kel['jadwal_hari'] ?? '') . ' ' . ($kel['jadwal_waktu'] ?? ''))) ?></span>
                             <?php endif; ?>

@@ -24,7 +24,8 @@ foreach ($pegawaiAll as $pa) {
                 <span>🕌</span> Pengaturan Kelompok UPA (Drag &amp; Drop)
             </div>
             <p class="text-emerald-900/85">
-                Tarik (<strong>drag &amp; drop</strong>) nama guru/pegawai dari daftar sebelah kiri ke kotak <strong>Pembina UPA</strong> atau <strong>Anggota UPA</strong> di sebelah kanan.
+                Tarik (<strong>drag &amp; drop</strong>) nama guru/pegawai dari daftar sebelah kiri ke kotak <strong>Ketua Kelompok UPA</strong> atau <strong>Anggota UPA</strong> di sebelah kanan.
+                Untuk nama <strong>Pembina / Murabbi</strong> dapat ditulis manual melalui form Buat/Edit Kelompok UPA.
                 Untuk mengeluarkan atau membatalkan, cukup <strong>tarik kembali ke panel kiri</strong> atau klik tombol <strong>&times;</strong>.
             </p>
         </div>
@@ -91,9 +92,9 @@ foreach ($pegawaiAll as $pa) {
         <div class="px-6 py-4 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between shrink-0">
             <div>
                 <h3 id="modalBpiUpaTitle" class="text-sm font-extrabold text-slate-900">🕌 Buat Kelompok UPA Baru</h3>
-                <p class="text-[11px] text-slate-500">Atur nama kelompok UPA, pembina/murabbi, dan jadwal pertemuan BPI.</p>
+                <p class="text-[11px] text-slate-500">Atur nama kelompok UPA, ketua (dari data pegawai), pembina (tulis manual), dan jadwal pertemuan BPI.</p>
             </div>
-            <button type="button" onclick="document.getElementById('modalBpiUpaForm').classList.add('hidden')" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold text-lg cursor-pointer">&times;</button>
+            <button type="button" onclick="closeModalUpaForm()" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold text-lg cursor-pointer">&times;</button>
         </div>
 
         <form method="POST" action="<?= url('kelola-bpi-guru/upa/store') ?>" class="p-6 space-y-3.5 text-xs overflow-y-auto">
@@ -106,22 +107,30 @@ foreach ($pegawaiAll as $pa) {
                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-bold">
             </div>
 
-            <div class="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
-                <label class="block font-extrabold text-amber-900">👑 Pembina / Ketua UPA (Dari Pegawai — Opsional)</label>
-                <input type="text" id="bpiUpaPembinaFilter" oninput="bpiFilterPembinaSelect(this.value)" placeholder="Cari nama pembina dari data pegawai..."
-                       class="w-full px-3 py-1.5 rounded-xl border border-amber-200 bg-white text-[11px]">
-                <select name="pembina_pegawai_id" id="bpiUpaFormPembina"
-                        class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white font-bold text-slate-900">
-                    <option value="">— Pilih dari Data Pegawai (atau drag &amp; drop nanti) —</option>
+            <div class="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-1.5">
+                <label for="bpiUpaFormKetua" class="block font-extrabold text-emerald-950">👑 Ketua Kelompok UPA (Dari Data Pegawai)</label>
+                <select name="ketua_pegawai_id" id="bpiUpaFormKetua"
+                        class="searchable-select w-full text-xs"
+                        data-size="sm"
+                        data-allow-clear="true"
+                        data-placeholder="— Cari &amp; pilih Ketua dari data pegawai —"
+                        data-search-placeholder="Ketik nama, NIY, atau unit pegawai...">
+                    <option value="">— Pilih Ketua dari Data Pegawai (Opsional) —</option>
                     <?php foreach ($pegawaiAll as $pa): ?>
-                        <option value="<?= (int)$pa['id'] ?>"><?= e($pa['nama_tampil']) ?> — <?= e($pa['unit_tugas'] ?? 'Yayasan') ?></option>
+                        <option value="<?= (int)$pa['id'] ?>"
+                                data-unit="<?= e($pa['unit_tugas'] ?? 'Yayasan') ?>"
+                                data-subtext="<?= e(($pa['jabatan'] ?? 'Pegawai') . (!empty($pa['niy']) ? ' • ' . $pa['niy'] : '')) ?>"><?= e($pa['nama_tampil']) ?></option>
                     <?php endforeach; ?>
                 </select>
-                <div>
-                    <label class="block text-[10.5px] font-bold text-amber-900 mb-0.5">Atau Nama Pembina Eksternal (jika bukan pegawai sekolah)</label>
-                    <input type="text" name="pembina_nama_manual" id="bpiUpaFormPembinaManual" placeholder="Contoh: Ust. H. Ahmad, Lc."
-                           class="w-full px-3 py-1.5 rounded-xl border border-amber-200 bg-white text-[11px]">
-                </div>
+                <p class="text-[10.5px] text-emerald-800/80">Opsional — bisa juga ditentukan dengan drag &amp; drop pegawai ke kotak Ketua.</p>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1.5">
+                <label for="bpiUpaFormPembinaManual" class="block font-extrabold text-amber-950">🕌 Pembina / Murabbi UPA (Tulis Manual)</label>
+                <input type="text" name="pembina_nama_manual" id="bpiUpaFormPembinaManual"
+                       placeholder="Tulis nama pembina, contoh: Ust. H. Ahmad, Lc."
+                       class="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <p class="text-[10.5px] text-amber-800/80">Ketik nama pembina/murabbi secara manual (bisa dari internal maupun eksternal).</p>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -164,7 +173,7 @@ foreach ($pegawaiAll as $pa) {
             </div>
 
             <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button type="button" onclick="document.getElementById('modalBpiUpaForm').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="button" onclick="closeModalUpaForm()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
                 <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer">💾 Simpan Kelompok UPA</button>
             </div>
         </form>
@@ -196,19 +205,19 @@ function bpiShowToast(msg, isError) {
 }
 
 function bpiGetRoleMap() {
-    const pembinaOf = {};
+    const ketuaOf = {};
     const memberOf = {};
     BPI_GROUPS.forEach(g => {
-        if (g.pembina && g.pembina.pegawai_id) {
-            if (!pembinaOf[g.pembina.pegawai_id]) pembinaOf[g.pembina.pegawai_id] = [];
-            pembinaOf[g.pembina.pegawai_id].push(g.nama_kelompok);
+        if (g.ketua && g.ketua.pegawai_id) {
+            if (!ketuaOf[g.ketua.pegawai_id]) ketuaOf[g.ketua.pegawai_id] = [];
+            ketuaOf[g.ketua.pegawai_id].push(g.nama_kelompok);
         }
         (g.anggota || []).forEach(a => {
             if (!memberOf[a.pegawai_id]) memberOf[a.pegawai_id] = [];
             memberOf[a.pegawai_id].push(g.nama_kelompok);
         });
     });
-    return { pembinaOf, memberOf };
+    return { ketuaOf, memberOf };
 }
 
 function bpiSetPoolMode(mode) {
@@ -234,9 +243,9 @@ function bpiRenderPool() {
     const uFlt   = (document.getElementById('bpiPoolUnit')?.value || '').toLowerCase().trim();
     if (!listEl) return;
 
-    const { pembinaOf, memberOf } = bpiGetRoleMap();
+    const { ketuaOf, memberOf } = bpiGetRoleMap();
     const filtered = BPI_POOL_ALL.filter(p => {
-        const isAssigned = Boolean(pembinaOf[p.id] || memberOf[p.id]);
+        const isAssigned = Boolean(ketuaOf[p.id] || memberOf[p.id]);
         if (bpiPoolMode === 'unassigned' && isAssigned) return false;
         if (uFlt && !p.unit_tugas.toLowerCase().includes(uFlt)) return false;
         if (q) {
@@ -254,7 +263,7 @@ function bpiRenderPool() {
     }
 
     listEl.innerHTML = filtered.map(p => {
-        const pBadges = (pembinaOf[p.id] || []).map(gn => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">👑 ${bpiEsc(gn)}</span>`).join('');
+        const kBadges = (ketuaOf[p.id] || []).map(gn => `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9.5px] font-bold">👑 Ketua: ${bpiEsc(gn)}</span>`).join('');
         const mBadges = (memberOf[p.id] || []).map(gn => `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">👤 ${bpiEsc(gn)}</span>`).join('');
         return `
             <div draggable="${BPI_CAN_UPDATE ? 'true' : 'false'}"
@@ -265,7 +274,7 @@ function bpiRenderPool() {
                 <div class="min-w-0 flex-1">
                     <div class="text-xs font-bold text-slate-900 truncate">${bpiEsc(p.nama)}</div>
                     <div class="text-[10px] text-slate-500 truncate">${bpiEsc(p.unit_tugas)} • ${bpiEsc(p.jabatan)}</div>
-                    ${(pBadges || mBadges) ? `<div class="flex flex-wrap gap-1 mt-1">${pBadges}${mBadges}</div>` : ''}
+                    ${(kBadges || mBadges) ? `<div class="flex flex-wrap gap-1 mt-1">${kBadges}${mBadges}</div>` : ''}
                 </div>
             </div>
         `;
@@ -282,7 +291,7 @@ function bpiRenderGroups() {
                 <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl">🕌</div>
                 <h3 class="text-sm font-extrabold text-slate-800">Belum Ada Kelompok UPA</h3>
                 <p class="text-xs text-slate-500 max-w-md mx-auto">
-                    Klik <strong>+ Buat Kelompok UPA Baru</strong> di atas, lalu tarik (drag &amp; drop) nama guru/pegawai ke kotak <strong>Pembina</strong> dan <strong>Anggota UPA</strong>.
+                    Klik <strong>+ Buat Kelompok UPA Baru</strong> di atas untuk mengisi nama Pembina secara manual, lalu pilih atau tarik (drag &amp; drop) nama guru/pegawai ke kotak <strong>Ketua</strong> dan <strong>Anggota UPA</strong>.
                 </p>
             </div>
         `;
@@ -290,39 +299,43 @@ function bpiRenderGroups() {
     }
 
     grid.innerHTML = BPI_GROUPS.map(g => {
-        const pembinaHtml = g.pembina ? `
-            <div draggable="${BPI_CAN_UPDATE ? 'true' : 'false'}"
-                 ondragstart="bpiOnDragStart(event, { source: 'pembina', pegawai_id: ${g.pembina.pegawai_id}, from_kelompok_id: ${g.id} })"
-                 ondragend="bpiOnDragEnd()"
-                 class="p-2.5 rounded-xl bg-amber-100/80 border border-amber-300 flex items-center justify-between gap-2 ${BPI_CAN_UPDATE ? 'cursor-grab active:cursor-grabbing' : ''}">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-7 h-7 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xs font-bold shrink-0">👑</span>
-                    <div class="min-w-0">
-                        <div class="text-xs font-extrabold text-amber-950 truncate">${bpiEsc(g.pembina.nama)}</div>
-                        <div class="text-[10px] text-amber-800 truncate">${bpiEsc(g.pembina.unit_tugas)} • Pembina / Murabbi UPA</div>
-                    </div>
-                </div>
-                ${BPI_CAN_UPDATE ? `<button type="button" onclick="bpiAssignAction('remove_pembina', ${g.id}, 0, 0)" title="Batalkan Pembina" class="w-6 h-6 rounded-lg bg-white/80 hover:bg-rose-100 text-slate-500 hover:text-rose-600 font-bold text-sm shrink-0 cursor-pointer">&times;</button>` : ''}
-            </div>
-        ` : (g.pembina_nama_manual ? `
-            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-7 h-7 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xs font-bold shrink-0">👑</span>
-                    <div class="min-w-0">
-                        <div class="text-xs font-extrabold text-amber-950 truncate">${bpiEsc(g.pembina_nama_manual)}</div>
-                        <div class="text-[10px] text-amber-700 truncate">Pembina Eksternal (atau drag pegawai ke sini untuk mengganti)</div>
-                    </div>
+        const pembinaInfoHtml = g.pembina_nama_manual ? `
+            <div class="px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xs font-bold shrink-0">🕌</span>
+                <div class="min-w-0 flex-1">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">Pembina / Murabbi UPA</div>
+                    <div class="text-xs font-extrabold text-amber-950 truncate">${bpiEsc(g.pembina_nama_manual)}</div>
                 </div>
             </div>
         ` : `
-            <div class="p-3 rounded-xl border-2 border-dashed border-amber-300/80 bg-amber-50/40 text-center text-[11px] font-semibold text-amber-800/80">
-                👑 Tarik nama pegawai ke sini untuk dijadikan <strong>Pembina / Ketua UPA</strong>
+            <div class="px-3 py-2 rounded-xl bg-amber-50/40 border border-dashed border-amber-200 flex items-center justify-between gap-2 text-[11px] text-amber-800/80">
+                <span>🕌 <strong>Pembina / Murabbi:</strong> Belum diisi (klik <em>Edit</em> untuk menulis nama pembina)</span>
             </div>
-        `);
+        `;
+
+        const ketuaHtml = g.ketua ? `
+            <div draggable="${BPI_CAN_UPDATE ? 'true' : 'false'}"
+                 ondragstart="bpiOnDragStart(event, { source: 'ketua', pegawai_id: ${g.ketua.pegawai_id}, from_kelompok_id: ${g.id} })"
+                 ondragend="bpiOnDragEnd()"
+                 class="p-2.5 rounded-xl bg-emerald-100/70 border border-emerald-300 flex items-center justify-between gap-2 ${BPI_CAN_UPDATE ? 'cursor-grab active:cursor-grabbing' : ''}">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-7 h-7 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shrink-0">👑</span>
+                    <div class="min-w-0">
+                        <div class="text-xs font-extrabold text-emerald-950 truncate">${bpiEsc(g.ketua.nama)}</div>
+                        <div class="text-[10px] text-emerald-800 truncate">${bpiEsc(g.ketua.unit_tugas)} • Ketua Kelompok UPA</div>
+                    </div>
+                </div>
+                ${BPI_CAN_UPDATE ? `<button type="button" onclick="bpiAssignAction('remove_ketua', ${g.id}, 0, 0)" title="Batalkan Ketua" class="w-6 h-6 rounded-lg bg-white/80 hover:bg-rose-100 text-slate-500 hover:text-rose-600 font-bold text-sm shrink-0 cursor-pointer">&times;</button>` : ''}
+            </div>
+        ` : `
+            <div class="p-3 rounded-xl border-2 border-dashed border-emerald-300/80 bg-emerald-50/40 text-center text-[11px] font-semibold text-emerald-800/80">
+                👑 Tarik nama pegawai ke sini untuk dijadikan <strong>Ketua Kelompok UPA</strong> (atau pilih lewat tombol Edit)
+            </div>
+        `;
 
         const anggotaList = g.anggota || [];
         const existingIds = new Set(anggotaList.map(a => Number(a.pegawai_id)));
-        if (g.pembina && g.pembina.pegawai_id) existingIds.add(Number(g.pembina.pegawai_id));
+        if (g.ketua && g.ketua.pegawai_id) existingIds.add(Number(g.ketua.pegawai_id));
         const availMemberOpts = BPI_POOL_ALL
             .filter(p => !existingIds.has(Number(p.id)))
             .map(p => `<option value="${p.id}">${bpiEsc(p.nama)} (${bpiEsc(p.unit_tugas)})</option>`)
@@ -351,7 +364,7 @@ function bpiRenderGroups() {
         const editPayload = JSON.stringify({
             id: g.id,
             nama_kelompok: g.nama_kelompok,
-            pembina_pegawai_id: g.pembina ? g.pembina.pegawai_id : '',
+            ketua_pegawai_id: g.ketua ? g.ketua.pegawai_id : '',
             pembina_nama_manual: g.pembina_nama_manual || '',
             unit: g.unit || '',
             jadwal_hari: g.jadwal_hari || '',
@@ -387,13 +400,16 @@ function bpiRenderGroups() {
                 </div>
 
                 <div class="p-4 space-y-3.5">
-                    <!-- DROP ZONE PEMBINA -->
+                    <!-- INFO PEMBINA MANUAL -->
+                    ${pembinaInfoHtml}
+
+                    <!-- DROP ZONE KETUA -->
                     <div class="rounded-2xl p-2 transition-all bpi-dropzone"
-                         ondragover="bpiOnZoneDragOver(event, this, 'pembina')"
+                         ondragover="bpiOnZoneDragOver(event, this, 'ketua')"
                          ondragleave="bpiOnZoneDragLeave(this)"
-                         ondrop="bpiOnZoneDrop(event, this, 'pembina', ${g.id})">
-                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 mb-1.5">Pembina / Ketua Kelompok UPA</div>
-                        ${pembinaHtml}
+                         ondrop="bpiOnZoneDrop(event, this, 'ketua', ${g.id})">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-1.5">Ketua Kelompok UPA (Pegawai)</div>
+                        ${ketuaHtml}
                     </div>
 
                     <!-- DROP ZONE ANGGOTA -->
@@ -426,7 +442,7 @@ function bpiOnDragStart(e, payload) {
     bpiDragPayload = payload;
     e.dataTransfer.effectAllowed = 'move';
     try { e.dataTransfer.setData('text/plain', JSON.stringify(payload)); } catch (_) {}
-    if (payload.source === 'pembina' || payload.source === 'anggota') {
+    if (payload.source === 'ketua' || payload.source === 'anggota') {
         document.getElementById('bpiPoolRemoveBanner')?.classList.remove('hidden');
     }
 }
@@ -444,15 +460,15 @@ function bpiOnZoneDragOver(e, el, targetType) {
     if (!BPI_CAN_UPDATE) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (targetType === 'pembina') {
-        el.classList.add('ring-2', 'ring-amber-400', 'bg-amber-50/70');
+    if (targetType === 'ketua') {
+        el.classList.add('ring-2', 'ring-emerald-400', 'bg-emerald-50/70');
     } else {
         el.classList.add('ring-2', 'ring-emerald-500', 'bg-emerald-50/70');
     }
 }
 
 function bpiOnZoneDragLeave(el) {
-    el.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-50/70', 'ring-emerald-500', 'bg-emerald-50/70');
+    el.classList.remove('ring-2', 'ring-amber-400', 'bg-amber-50/70', 'ring-emerald-400', 'ring-emerald-500', 'bg-emerald-50/70');
 }
 
 function bpiOnZoneDrop(e, el, targetType, targetKelompokId) {
@@ -464,8 +480,8 @@ function bpiOnZoneDrop(e, el, targetType, targetKelompokId) {
     }
     if (!payload || !payload.pegawai_id) return;
 
-    if (targetType === 'pembina') {
-        bpiAssignAction('set_pembina', targetKelompokId, payload.pegawai_id, payload.source === 'anggota' ? payload.from_kelompok_id : 0);
+    if (targetType === 'ketua') {
+        bpiAssignAction('set_ketua', targetKelompokId, payload.pegawai_id, payload.source === 'anggota' ? payload.from_kelompok_id : 0);
     } else {
         bpiAssignAction('add_anggota', targetKelompokId, payload.pegawai_id, payload.source === 'anggota' ? payload.from_kelompok_id : 0);
     }
@@ -473,7 +489,7 @@ function bpiOnZoneDrop(e, el, targetType, targetKelompokId) {
 
 function bpiOnPoolDragOver(e) {
     if (!BPI_CAN_UPDATE || !bpiDragPayload) return;
-    if (bpiDragPayload.source === 'pembina' || bpiDragPayload.source === 'anggota') {
+    if (bpiDragPayload.source === 'ketua' || bpiDragPayload.source === 'anggota') {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         document.getElementById('bpiPoolDropZone')?.classList.add('ring-2', 'ring-rose-500', 'bg-rose-50/40');
@@ -493,8 +509,8 @@ function bpiOnPoolDrop(e) {
     }
     if (!payload || !payload.from_kelompok_id) return;
 
-    if (payload.source === 'pembina') {
-        bpiAssignAction('remove_pembina', payload.from_kelompok_id, 0, 0);
+    if (payload.source === 'ketua') {
+        bpiAssignAction('remove_ketua', payload.from_kelompok_id, 0, 0);
     } else if (payload.source === 'anggota') {
         bpiAssignAction('remove_anggota', payload.from_kelompok_id, payload.pegawai_id, 0);
     }
@@ -537,14 +553,12 @@ async function bpiAssignAction(action, kelompokId, pegawaiId, fromKelompokId) {
     }
 }
 
-function bpiFilterPembinaSelect(q) {
-    const sel = document.getElementById('bpiUpaFormPembina');
-    if (!sel) return;
-    const kw = (q || '').toLowerCase().trim();
-    Array.from(sel.options).forEach((opt, i) => {
-        if (i === 0) return;
-        opt.hidden = kw !== '' && !opt.textContent.toLowerCase().includes(kw);
-    });
+function closeModalUpaForm() {
+    if (window.SearchableSelect && typeof window.SearchableSelect.closeAll === 'function') {
+        window.SearchableSelect.closeAll();
+    }
+    const m = document.getElementById('modalBpiUpaForm');
+    if (m) m.classList.add('hidden');
 }
 
 function openModalUpaForm(existing) {
@@ -553,16 +567,24 @@ function openModalUpaForm(existing) {
     document.getElementById('modalBpiUpaTitle').textContent = existing ? '✏️ Edit Kelompok UPA' : '🕌 Buat Kelompok UPA Baru';
     document.getElementById('bpiUpaFormId').value = existing ? (existing.id || '') : '';
     document.getElementById('bpiUpaFormNama').value = existing ? (existing.nama_kelompok || '') : '';
-    document.getElementById('bpiUpaFormPembina').value = existing ? (existing.pembina_pegawai_id || '') : '';
     document.getElementById('bpiUpaFormPembinaManual').value = existing ? (existing.pembina_nama_manual || '') : '';
     document.getElementById('bpiUpaFormUnit').value = existing ? (existing.unit || '') : '';
     document.getElementById('bpiUpaFormHari').value = existing ? (existing.jadwal_hari || '') : '';
     document.getElementById('bpiUpaFormWaktu').value = existing ? (existing.jadwal_waktu || '') : '';
     document.getElementById('bpiUpaFormLokasi').value = existing ? (existing.lokasi || '') : '';
     document.getElementById('bpiUpaFormKet').value = existing ? (existing.keterangan || '') : '';
-    const f = document.getElementById('bpiUpaPembinaFilter');
-    if (f) { f.value = ''; bpiFilterPembinaSelect(''); }
     m.classList.remove('hidden');
+
+    const ketuaSel = document.getElementById('bpiUpaFormKetua');
+    const ketuaVal = existing && existing.ketua_pegawai_id ? String(existing.ketua_pegawai_id) : '';
+    if (ketuaSel) {
+        if (window.SearchableSelect) {
+            window.SearchableSelect.init(m);
+            window.SearchableSelect.setValue(ketuaSel, ketuaVal);
+        } else {
+            ketuaSel.value = ketuaVal;
+        }
+    }
 }
 
 // Render initial Drag & Drop workspace

@@ -153,16 +153,18 @@ class BpiGuruController
         try {
             $msg = 'Perubahan Kelompok UPA tersimpan.';
             switch ($action) {
+                case 'set_ketua':
                 case 'set_pembina':
                     if ($fromKelompok > 0 && $fromKelompok !== $kelompokId) {
                         BpiGuruModel::removeAnggotaUpa($fromKelompok, $pegawaiId);
                     }
-                    BpiGuruModel::setPembinaUpa($kelompokId, $pegawaiId);
-                    $msg = 'Pembina / Ketua UPA berhasil diperbarui.';
+                    BpiGuruModel::setKetuaUpa($kelompokId, $pegawaiId);
+                    $msg = 'Ketua Kelompok UPA berhasil diperbarui.';
                     break;
+                case 'remove_ketua':
                 case 'remove_pembina':
-                    BpiGuruModel::setPembinaUpa($kelompokId, null);
-                    $msg = 'Pembina UPA dibatalkan.';
+                    BpiGuruModel::setKetuaUpa($kelompokId, null);
+                    $msg = 'Ketua Kelompok UPA dibatalkan.';
                     break;
                 case 'add_anggota':
                     if ($fromKelompok > 0 && $fromKelompok !== $kelompokId) {
@@ -264,7 +266,7 @@ class BpiGuruController
         $search     = trim((string)($_GET['q'] ?? ''));
 
         $rekap = BpiGuruModel::getRekapAbsensiPegawai($startDate, $endDate, $kelompokId, $unit, $search);
-        $headers = ['No', 'Nama Guru / Pegawai', 'NIY', 'Unit', 'Kelompok UPA', 'Pembina UPA', 'Total Pertemuan', 'Hadir', 'Izin', 'Sakit', 'Alpa', 'Persentase Hadir (%)', 'Periode'];
+        $headers = ['No', 'Nama Guru / Pegawai', 'NIY', 'Unit', 'Kelompok UPA', 'Ketua UPA', 'Pembina UPA', 'Total Pertemuan', 'Hadir', 'Izin', 'Sakit', 'Alpa', 'Persentase Hadir (%)', 'Periode'];
         $periodeStr = BpiGuruModel::formatTanggalIndo($startDate) . ' s.d. ' . BpiGuruModel::formatTanggalIndo($endDate);
         $rows = [];
         foreach ($rekap['rows'] as $i => $r) {
@@ -274,6 +276,7 @@ class BpiGuruController
                 $r['niy'] ?: '-',
                 $r['unit_tugas'],
                 $r['nama_kelompok'],
+                $r['ketua_display'] ?? '-',
                 $r['pembina_display'],
                 (int)$r['total_pertemuan'],
                 (int)$r['hadir'],

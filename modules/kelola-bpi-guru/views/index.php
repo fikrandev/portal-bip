@@ -159,7 +159,7 @@ $pctColor = static function (float $pct): array {
                                             <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600"><?= e($pk['unit']) ?></span>
                                         </div>
                                         <div class="text-[10.5px] text-slate-500 mt-0.5">
-                                            👑 <?= e($pk['pembina_display']) ?> &bull; 👥 <?= (int)$pk['jumlah_anggota'] ?> anggota &bull; 🗓️ <?= (int)$pk['total_pertemuan'] ?> pertemuan
+                                            🕌 Pembina: <?= e($pk['pembina_display']) ?> &bull; 👑 Ketua: <?= e($pk['ketua_display'] ?? 'Belum ditentukan') ?> &bull; 👥 <?= (int)$pk['jumlah_anggota'] ?> anggota &bull; 🗓️ <?= (int)$pk['total_pertemuan'] ?> pertemuan
                                         </div>
                                     </div>
                                     <span class="px-2.5 py-1 rounded-full border text-xs font-mono font-black shrink-0 <?= $c['badge'] ?>">
@@ -313,7 +313,7 @@ $pctColor = static function (float $pct): array {
                         <tr class="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600 uppercase">
                             <th class="py-2.5 px-3 w-10 text-center">No</th>
                             <th class="py-2.5 px-3">Nama Guru / Pegawai</th>
-                            <th class="py-2.5 px-3">Kelompok UPA &amp; Pembina</th>
+                            <th class="py-2.5 px-3">Kelompok UPA, Pembina &amp; Ketua</th>
                             <th class="py-2.5 px-3 text-center">Pertemuan</th>
                             <th class="py-2.5 px-3 text-center">Hadir</th>
                             <th class="py-2.5 px-3 text-center">Izin</th>
@@ -340,7 +340,8 @@ $pctColor = static function (float $pct): array {
                                 </td>
                                 <td class="py-2.5 px-3">
                                     <div class="font-bold text-slate-800"><?= e($r['nama_kelompok']) ?></div>
-                                    <div class="text-[10.5px] text-slate-500">👑 <?= e($r['pembina_display']) ?></div>
+                                    <div class="text-[10.5px] text-slate-500">🕌 <?= e($r['pembina_display']) ?></div>
+                                    <div class="text-[10.5px] text-emerald-700">👑 Ketua: <?= e($r['ketua_display'] ?? 'Belum ditentukan') ?></div>
                                 </td>
                                 <td class="py-2.5 px-3 text-center font-mono font-bold text-slate-700"><?= (int)$r['total_pertemuan'] ?></td>
                                 <td class="py-2.5 px-3 text-center font-mono font-extrabold text-emerald-700"><?= (int)$r['hadir'] ?></td>
@@ -395,7 +396,8 @@ $pctColor = static function (float $pct): array {
                                 <td class="py-2.5 px-3 whitespace-nowrap font-bold text-slate-800"><?= e(BpiGuruModel::formatTanggalIndo($pt['tanggal'])) ?></td>
                                 <td class="py-2.5 px-3">
                                     <div class="font-extrabold text-slate-900"><?= e($pt['nama_kelompok']) ?></div>
-                                    <div class="text-[10.5px] text-slate-500">👑 <?= e($pt['pembina_display']) ?></div>
+                                    <div class="text-[10.5px] text-slate-500">🕌 <?= e($pt['pembina_display']) ?></div>
+                                    <div class="text-[10.5px] text-emerald-700">👑 Ketua: <?= e($pt['ketua_display'] ?? '-') ?></div>
                                 </td>
                                 <td class="py-2.5 px-3">
                                     <div class="font-semibold text-slate-800"><?= e($pt['materi'] ?: '-') ?></div>
@@ -568,8 +570,12 @@ function renderModalAbsenMembers(fillDefaultMeta) {
     if (fillDefaultMeta) {
         const pemEl = document.getElementById('mab_pemateri');
         const lokEl = document.getElementById('mab_lokasi');
-        if (pemEl && !pemEl.value && kel.pembina_display && kel.pembina_display !== 'Belum ditentukan') {
-            pemEl.value = kel.pembina_display;
+        if (pemEl && !pemEl.value) {
+            if (kel.pembina_display && kel.pembina_display !== 'Belum ditentukan') {
+                pemEl.value = kel.pembina_display;
+            } else if (kel.ketua_display && kel.ketua_display !== 'Belum ditentukan') {
+                pemEl.value = kel.ketua_display;
+            }
         }
         if (lokEl && !lokEl.value && kel.lokasi) {
             lokEl.value = kel.lokasi;

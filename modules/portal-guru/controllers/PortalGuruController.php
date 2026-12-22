@@ -3008,50 +3008,59 @@ class PortalGuruController
 
         if ($pegawaiId > 0) {
             try {
+                require_once MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+                BpiGuruModel::init();
                 $db = Database::getInstance();
 
-                // 1. Kelompok UPA tempat pegawai ini menjadi Anggota atau Pembina
+                // 1. Kelompok UPA tempat pegawai ini menjadi Anggota atau Ketua UPA
                 $kelAnggota = $db->findAll("
                     SELECT k.id, k.nama_kelompok, k.unit, k.jadwal_hari, k.jadwal_waktu, k.lokasi,
-                           k.pembina_pegawai_id, k.pembina_nama_manual,
+                           k.ketua_pegawai_id, k.pembina_pegawai_id, k.pembina_nama_manual,
+                           kp.nama AS ketua_nama, kp.gelar AS ketua_gelar,
                            p.nama AS pembina_nama, p.gelar AS pembina_gelar,
                            'Anggota' AS peran
                     FROM bpi_kelompok_upa_anggota a
                     INNER JOIN bpi_kelompok_upa k ON k.id = a.kelompok_id AND k.is_active = 1
+                    LEFT JOIN pegawai kp ON kp.id = k.ketua_pegawai_id
                     LEFT JOIN pegawai p ON p.id = k.pembina_pegawai_id
                     WHERE a.pegawai_id = ?
                     ORDER BY k.id ASC
                 ", [$pegawaiId]);
 
-                $kelPembina = $db->findAll("
+                $kelKetua = $db->findAll("
                     SELECT k.id, k.nama_kelompok, k.unit, k.jadwal_hari, k.jadwal_waktu, k.lokasi,
-                           k.pembina_pegawai_id, k.pembina_nama_manual,
+                           k.ketua_pegawai_id, k.pembina_pegawai_id, k.pembina_nama_manual,
+                           kp.nama AS ketua_nama, kp.gelar AS ketua_gelar,
                            p.nama AS pembina_nama, p.gelar AS pembina_gelar,
-                           'Pembina UPA' AS peran
+                           'Ketua UPA' AS peran
                     FROM bpi_kelompok_upa k
+                    LEFT JOIN pegawai kp ON kp.id = k.ketua_pegawai_id
                     LEFT JOIN pegawai p ON p.id = k.pembina_pegawai_id
-                    WHERE k.is_active = 1 AND k.pembina_pegawai_id = ?
+                    WHERE k.is_active = 1 AND (k.ketua_pegawai_id = ? OR k.pembina_pegawai_id = ?)
                     ORDER BY k.id ASC
-                ", [$pegawaiId]);
+                ", [$pegawaiId, $pegawaiId]);
 
                 $seenKel = [];
-                foreach (array_merge($kelPembina, $kelAnggota) as $k) {
+                foreach (array_merge($kelKetua, $kelAnggota) as $k) {
                     $kid = (int)$k['id'];
                     if (isset($seenKel[$kid])) {
                         continue;
                     }
                     $seenKel[$kid] = true;
-                    $pembinaDisplay = trim((string)($k['pembina_nama'] ?? ''));
-                    $gelar = trim((string)($k['pembina_gelar'] ?? ''));
-                    if ($pembinaDisplay !== '' && $gelar !== '' && stripos($pembinaDisplay, $gelar) === false) {
-                        $pembinaDisplay .= ', ' . $gelar;
+                    $ketuaNama = trim((string)($k['ketua_nama'] ?? ''));
+                    $ketuaGelar = trim((string)($k['ketua_gelar'] ?? ''));
+                    if ($ketuaNama === '') {
+                        $ketuaNama = trim((string)($k['pembina_nama'] ?? ''));
+                        $ketuaGelar = trim((string)($k['pembina_gelar'] ?? ''));
                     }
-                    if ($pembinaDisplay === '') {
-                        $pembinaDisplay = trim((string)($k['pembina_nama_manual'] ?? '')) ?: 'Belum ditentukan';
+                    if ($ketuaNama !== '' && $ketuaGelar !== '' && stripos($ketuaNama, $ketuaGelar) === false) {
+                        $ketuaNama .= ', ' . $ketuaGelar;
                     }
-                    $k['pembina_display'] = $pembinaDisplay;
+                    $k['ketua_display'] = $ketuaNama !== '' ? $ketuaNama : 'Belum ditentukan';
+                    $pembinaManual = trim((string)($k['pembina_nama_manual'] ?? ''));
+                    $k['pembina_display'] = $pembinaManual !== '' ? $pembinaManual : 'Belum ditentukan';
                     $myKelompokList[] = $k;
-                    if ($k['peran'] === 'Pembina UPA') {
+                    if ($k['peran'] === 'Ketua UPA' || $k['peran'] === 'Pembina UPA') {
                         $pembinaKelompok[] = $k;
                     }
                 }

@@ -41,6 +41,7 @@ class BpiGuruModel
                 CREATE TABLE IF NOT EXISTS `bpi_kelompok_upa` (
                     `id` INT(11) NOT NULL AUTO_INCREMENT,
                     `nama_kelompok` VARCHAR(150) NOT NULL,
+                    `ketua_pegawai_id` INT(11) DEFAULT NULL,
                     `pembina_pegawai_id` INT(11) DEFAULT NULL,
                     `pembina_nama_manual` VARCHAR(150) DEFAULT NULL,
                     `unit` VARCHAR(60) DEFAULT NULL,
@@ -53,6 +54,7 @@ class BpiGuruModel
                     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     PRIMARY KEY (`id`),
+                    KEY `idx_bpi_upa_ketua` (`ketua_pegawai_id`),
                     KEY `idx_bpi_upa_pembina` (`pembina_pegawai_id`),
                     KEY `idx_bpi_upa_active` (`is_active`, `unit`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -108,6 +110,31 @@ class BpiGuruModel
 
             if (class_exists('SecurityHelper')) {
                 SecurityHelper::markSchemaStamp('kelola_bpi_guru', 'v1');
+            }
+        }
+
+        // Migrasi v2_ketua: pisahkan Ketua (pegawai) dan Pembina (input manual)
+        $needsKetuaCol = true;
+        if (class_exists('SecurityHelper') && SecurityHelper::hasSchemaStamp('kelola_bpi_guru', 'v2_ketua')) {
+            $needsKetuaCol = false;
+        }
+        if ($needsKetuaCol) {
+            $pdo = self::db()->getConnection();
+            $colCheck = $pdo->query("SHOW COLUMNS FROM `bpi_kelompok_upa` LIKE 'ketua_pegawai_id'");
+            if (!$colCheck || !$colCheck->fetch()) {
+                $pdo->exec("
+                    ALTER TABLE `bpi_kelompok_upa`
+                    ADD COLUMN `ketua_pegawai_id` INT(11) DEFAULT NULL AFTER `nama_kelompok`,
+                    ADD KEY `idx_bpi_upa_ketua` (`ketua_pegawai_id`)
+                ");
+                $pdo->exec("
+                    UPDATE `bpi_kelompok_upa`
+                    SET `ketua_pegawai_id` = `pembina_pegawai_id`
+                    WHERE `ketua_pegawai_id` IS NULL AND `pembina_pegawai_id` IS NOT NULL
+                ");
+            }
+            if (class_exists('SecurityHelper')) {
+                SecurityHelper::markSchemaStamp('kelola_bpi_guru', 'v2_ketua');
             }
         }
 
@@ -274,21 +301,25 @@ class BpiGuruModel
     }
 
     /* =========================================================================
-       KELOMPOK UPA (DRAG & DROP PEMBINA & ANGGOTA)
+       KELOMPOK UPA (DRAG & DROP KETUA & ANGGOTA, PEMBINA MANUAL)
        ========================================================================= */
 
     /**
-     * Ambil seluruh Kelompok UPA aktif beserta Pembina & daftar Anggotanya
+     * Ambil seluruh Kelompok UPA aktif beserta Ketua, Pembina (manual) & daftar Anggotanya
      */
     public static function getKelompokUpaList(): array
     {
         self::init();
         $groups = self::db()->findAll("
             SELECT k.*,
+                   kp.nama AS ketua_nama, kp.gelar AS ketua_gelar, kp.niy AS ketua_niy,
+                   COALESCE(NULLIF(TRIM(kp.unit_tugas), ''), 'Yayasan') AS ketua_unit,
+                   COALESCE(NULLIF(TRIM(kp.jabatan), ''), 'Pegawai') AS ketua_jabatan,
                    p.nama AS pembina_nama, p.gelar AS pembina_gelar, p.niy AS pembina_niy,
                    COALESCE(NULLIF(TRIM(p.unit_tugas), ''), 'Yayasan') AS pembina_unit,
                    COALESCE(NULLIF(TRIM(p.jabatan), ''), 'Pegawai') AS pembina_jabatan
             FROM `bpi_kelompok_upa` k
+            LEFT JOIN `pegawai` kp ON kp.id = k.ketua_pegawai_id
             LEFT JOIN `pegawai` p ON p.id = k.pembina_pegawai_id
             WHERE k.is_active = 1
             ORDER BY k.id ASC
@@ -329,9 +360,18 @@ class BpiGuruModel
         $out = [];
         foreach ($groups as $g) {
             $gid = (int)$g['id'];
-            $pembina = null;
-            if (!empty($g['pembina_pegawai_id']) && !empty($g['pembina_nama'])) {
-                $pembina = [
+            $ketua = null;
+            if (!empty($g['ketua_pegawai_id']) && !empty($g['ketua_nama'])) {
+                $ketua = [
+                    'pegawai_id' => (int)$g['ketua_pegawai_id'],
+                    'nama'       => self::formatNamaLengkap((string)$g['ketua_nama'], $g['ketua_gelar'] ?? ''),
+                    'niy'        => (string)($g['ketua_niy'] ?? ''),
+                    'unit_tugas' => (string)($g['ketua_unit'] ?? 'Yayasan'),
+                    'jabatan'    => (string)($g['ketua_jabatan'] ?? 'Pegawai'),
+                ];
+            } elseif (!empty($g['pembina_pegawai_id']) && !empty($g['pembina_nama'])) {
+                // Fallback untuk data lama sebelum migrasi terisi
+                $ketua = [
                     'pegawai_id' => (int)$g['pembina_pegawai_id'],
                     'nama'       => self::formatNamaLengkap((string)$g['pembina_nama'], $g['pembina_gelar'] ?? ''),
                     'niy'        => (string)($g['pembina_niy'] ?? ''),
@@ -339,16 +379,19 @@ class BpiGuruModel
                     'jabatan'    => (string)($g['pembina_jabatan'] ?? 'Pegawai'),
                 ];
             }
-            $pembinaDisplay = $pembina
-                ? $pembina['nama']
-                : (trim((string)($g['pembina_nama_manual'] ?? '')) ?: 'Belum ditentukan');
+            $ketuaDisplay = $ketua ? $ketua['nama'] : 'Belum ditentukan';
+            $pembinaManual = trim((string)($g['pembina_nama_manual'] ?? ''));
+            $pembinaDisplay = $pembinaManual !== '' ? $pembinaManual : 'Belum ditentukan';
 
             $out[] = [
                 'id'                  => $gid,
                 'nama_kelompok'       => (string)$g['nama_kelompok'],
-                'pembina_pegawai_id'  => !empty($g['pembina_pegawai_id']) ? (int)$g['pembina_pegawai_id'] : null,
-                'pembina_nama_manual' => (string)($g['pembina_nama_manual'] ?? ''),
-                'pembina'             => $pembina,
+                'ketua_pegawai_id'    => $ketua ? $ketua['pegawai_id'] : null,
+                'ketua'               => $ketua,
+                'ketua_display'       => $ketuaDisplay,
+                'pembina_pegawai_id'  => null,
+                'pembina_nama_manual' => $pembinaManual,
+                'pembina'             => null,
                 'pembina_display'     => $pembinaDisplay,
                 'unit'                => (string)($g['unit'] ?? ''),
                 'jadwal_hari'         => (string)($g['jadwal_hari'] ?? ''),
@@ -367,7 +410,7 @@ class BpiGuruModel
         self::init();
         $id            = (int)($data['id'] ?? 0);
         $namaKelompok  = trim((string)($data['nama_kelompok'] ?? ''));
-        $pembinaPegId  = !empty($data['pembina_pegawai_id']) ? (int)$data['pembina_pegawai_id'] : null;
+        $ketuaPegId    = !empty($data['ketua_pegawai_id']) ? (int)$data['ketua_pegawai_id'] : null;
         $pembinaManual = trim((string)($data['pembina_nama_manual'] ?? '')) ?: null;
         $unit          = trim((string)($data['unit'] ?? '')) ?: null;
         $hari          = trim((string)($data['jadwal_hari'] ?? '')) ?: null;
@@ -382,24 +425,28 @@ class BpiGuruModel
         if ($id > 0) {
             self::db()->query("
                 UPDATE `bpi_kelompok_upa`
-                SET `nama_kelompok` = ?, `pembina_pegawai_id` = ?, `pembina_nama_manual` = ?,
+                SET `nama_kelompok` = ?, `ketua_pegawai_id` = ?, `pembina_pegawai_id` = NULL, `pembina_nama_manual` = ?,
                     `unit` = ?, `jadwal_hari` = ?, `jadwal_waktu` = ?, `lokasi` = ?, `keterangan` = ?,
                     `updated_at` = NOW()
                 WHERE `id` = ?
-            ", [$namaKelompok, $pembinaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $id]);
-            if ($pembinaPegId !== null) {
-                self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$id, $pembinaPegId]);
+            ", [$namaKelompok, $ketuaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $id]);
+            if ($ketuaPegId !== null) {
+                self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$id, $ketuaPegId]);
             }
             return $id;
         }
 
         self::db()->query("
             INSERT INTO `bpi_kelompok_upa` (
-                `nama_kelompok`, `pembina_pegawai_id`, `pembina_nama_manual`,
+                `nama_kelompok`, `ketua_pegawai_id`, `pembina_pegawai_id`, `pembina_nama_manual`,
                 `unit`, `jadwal_hari`, `jadwal_waktu`, `lokasi`, `keterangan`, `is_active`, `created_by`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-        ", [$namaKelompok, $pembinaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $userId]);
-        return (int)self::db()->lastInsertId();
+            ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 1, ?)
+        ", [$namaKelompok, $ketuaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $userId]);
+        $newId = (int)self::db()->lastInsertId();
+        if ($newId > 0 && $ketuaPegId !== null) {
+            self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$newId, $ketuaPegId]);
+        }
+        return $newId;
     }
 
     public static function deleteKelompokUpa(int $id): bool
@@ -415,19 +462,24 @@ class BpiGuruModel
         return true;
     }
 
-    public static function setPembinaUpa(int $kelompokId, ?int $pegawaiId): bool
+    public static function setKetuaUpa(int $kelompokId, ?int $pegawaiId): bool
     {
         self::init();
         if ($kelompokId <= 0) {
             return false;
         }
         $pid = ($pegawaiId !== null && $pegawaiId > 0) ? $pegawaiId : null;
-        self::db()->query("UPDATE `bpi_kelompok_upa` SET `pembina_pegawai_id` = ?, `updated_at` = NOW() WHERE `id` = ?", [$pid, $kelompokId]);
+        self::db()->query("UPDATE `bpi_kelompok_upa` SET `ketua_pegawai_id` = ?, `pembina_pegawai_id` = NULL, `updated_at` = NOW() WHERE `id` = ?", [$pid, $kelompokId]);
         if ($pid !== null) {
             // Keluarkan dari anggota kelompok yang sama agar tidak dobel
             self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$kelompokId, $pid]);
         }
         return true;
+    }
+
+    public static function setPembinaUpa(int $kelompokId, ?int $pegawaiId): bool
+    {
+        return self::setKetuaUpa($kelompokId, $pegawaiId);
     }
 
     public static function addAnggotaUpa(int $kelompokId, int $pegawaiId): bool
@@ -436,9 +488,12 @@ class BpiGuruModel
         if ($kelompokId <= 0 || $pegawaiId <= 0) {
             return false;
         }
-        $k = self::db()->find("SELECT pembina_pegawai_id FROM `bpi_kelompok_upa` WHERE `id` = ? LIMIT 1", [$kelompokId]);
+        $k = self::db()->find("SELECT ketua_pegawai_id, pembina_pegawai_id FROM `bpi_kelompok_upa` WHERE `id` = ? LIMIT 1", [$kelompokId]);
         if (!$k) {
             return false;
+        }
+        if ((int)($k['ketua_pegawai_id'] ?? 0) === $pegawaiId) {
+            self::db()->query("UPDATE `bpi_kelompok_upa` SET `ketua_pegawai_id` = NULL WHERE `id` = ?", [$kelompokId]);
         }
         if ((int)($k['pembina_pegawai_id'] ?? 0) === $pegawaiId) {
             self::db()->query("UPDATE `bpi_kelompok_upa` SET `pembina_pegawai_id` = NULL WHERE `id` = ?", [$kelompokId]);
@@ -585,6 +640,7 @@ class BpiGuruModel
         $rows = self::db()->findAll("
             SELECT p.*,
                    k.nama_kelompok, k.unit AS kelompok_unit, k.pembina_nama_manual,
+                   kp.nama AS ketua_nama, kp.gelar AS ketua_gelar,
                    pb.nama AS pembina_nama, pb.gelar AS pembina_gelar,
                    COALESCE(a.total_tercatat, 0) AS total_tercatat,
                    COALESCE(a.hadir_cnt, 0) AS hadir_cnt,
@@ -593,6 +649,7 @@ class BpiGuruModel
                    COALESCE(a.alpa_cnt, 0) AS alpa_cnt
             FROM `bpi_pertemuan` p
             INNER JOIN `bpi_kelompok_upa` k ON k.id = p.kelompok_id
+            LEFT JOIN `pegawai` kp ON kp.id = k.ketua_pegawai_id
             LEFT JOIN `pegawai` pb ON pb.id = k.pembina_pegawai_id
             LEFT JOIN (
                 SELECT pertemuan_id,
@@ -626,9 +683,10 @@ class BpiGuruModel
             $tot = (int)$r['total_tercatat'];
             $hadir = (int)$r['hadir_cnt'];
             $r['persen_hadir'] = $tot > 0 ? round(($hadir / $tot) * 100, 1) : 0.0;
-            $r['pembina_display'] = !empty($r['pembina_nama'])
-                ? self::formatNamaLengkap((string)$r['pembina_nama'], $r['pembina_gelar'] ?? '')
-                : (trim((string)($r['pembina_nama_manual'] ?? '')) ?: '-');
+            $r['ketua_display'] = !empty($r['ketua_nama'])
+                ? self::formatNamaLengkap((string)$r['ketua_nama'], $r['ketua_gelar'] ?? '')
+                : (!empty($r['pembina_nama']) ? self::formatNamaLengkap((string)$r['pembina_nama'], $r['pembina_gelar'] ?? '') : '-');
+            $r['pembina_display'] = trim((string)($r['pembina_nama_manual'] ?? '')) ?: '-';
             $r['absensi_map'] = $detByPert[(int)$r['id']] ?? [];
         }
         unset($r);
@@ -713,7 +771,7 @@ class BpiGuruModel
                     continue;
                 }
                 if ($qLow !== '') {
-                    $hay = strtolower($ang['nama'] . ' ' . $ang['niy'] . ' ' . $ang['unit_tugas'] . ' ' . $kel['nama_kelompok'] . ' ' . $kel['pembina_display']);
+                    $hay = strtolower($ang['nama'] . ' ' . $ang['niy'] . ' ' . $ang['unit_tugas'] . ' ' . $kel['nama_kelompok'] . ' ' . $kel['ketua_display'] . ' ' . $kel['pembina_display']);
                     if (!str_contains($hay, $qLow)) {
                         continue;
                     }
@@ -738,6 +796,7 @@ class BpiGuruModel
                 $rows[] = [
                     'kelompok_id'     => $kid,
                     'nama_kelompok'   => $kel['nama_kelompok'],
+                    'ketua_display'   => $kel['ketua_display'],
                     'pembina_display' => $kel['pembina_display'],
                     'kelompok_unit'   => $kel['unit'] ?: 'Lintas Unit',
                     'pegawai_id'      => $pid,
@@ -795,8 +854,8 @@ class BpiGuruModel
         // Hitung anggota unik yang sudah masuk UPA vs belum
         $assignedIds = [];
         foreach ($kelompokList as $k) {
-            if (!empty($k['pembina_pegawai_id'])) {
-                $assignedIds[(int)$k['pembina_pegawai_id']] = true;
+            if (!empty($k['ketua_pegawai_id'])) {
+                $assignedIds[(int)$k['ketua_pegawai_id']] = true;
             }
             foreach ($k['anggota'] as $a) {
                 $assignedIds[(int)$a['pegawai_id']] = true;
@@ -817,6 +876,7 @@ class BpiGuruModel
                 'id'              => $kid,
                 'nama_kelompok'   => $k['nama_kelompok'],
                 'unit'            => $k['unit'] ?: 'Lintas Unit',
+                'ketua_display'   => $k['ketua_display'],
                 'pembina_display' => $k['pembina_display'],
                 'jadwal'          => trim(($k['jadwal_hari'] ? $k['jadwal_hari'] . ' ' : '') . ($k['jadwal_waktu'] ?? '')),
                 'jumlah_anggota'  => $k['jumlah_anggota'],
