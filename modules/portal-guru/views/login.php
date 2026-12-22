@@ -7,9 +7,9 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <title><?= htmlspecialchars($pageTitle ?? 'Portal BIP') ?></title>
-    <meta name="application-name" content="Portal BIP">
-    <meta name="apple-mobile-web-app-title" content="Portal BIP">
+    <title><?= htmlspecialchars($pageTitle ?? 'GrowOne') ?></title>
+    <meta name="application-name" content="GrowOne">
+    <meta name="apple-mobile-web-app-title" content="GrowOne">
     
     <!-- Favicon -->
     <?= function_exists('renderFaviconTags') ? renderFaviconTags() : '' ?>
@@ -141,7 +141,7 @@
 
         <!-- Greeting & Title -->
         <div class="text-center mb-6">
-            <h1 class="text-xl font-black text-slate-900 tracking-tight">Portal Guru BIP</h1>
+            <h1 class="text-xl font-black text-slate-900 tracking-tight">GrowOne</h1>
             <p class="text-slate-500 text-xs mt-1">Presensi, Jurnal & Pembelajaran Digital</p>
         </div>
 
@@ -243,7 +243,7 @@
             <button type="submit" 
                     id="btn-login-submit"
                     class="w-full py-3.5 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-2xl shadow-lg shadow-primary-600/30 press-bounce flex items-center justify-center gap-2 transition-all text-sm tracking-wide">
-                <span>Masuk ke Portal Guru</span>
+                <span>Masuk ke GrowOne</span>
                 <i data-lucide="arrow-right" class="w-4 h-4 stroke-[2.5]"></i>
             </button>
             
@@ -254,7 +254,7 @@
             <!-- Install PWA on Home Screen -->
             <div id="login-pwa-install-wrapper" class="mt-4 pt-4 border-t border-slate-100 text-center hidden">
                 <button type="button" id="btn-login-install" class="w-full py-2.5 px-4 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold rounded-2xl text-xs flex items-center justify-center gap-2 transition-all press-bounce">
-                    <i data-lucide="download" class="w-4 h-4 text-primary-600"></i> Pasang Aplikasi Portal BIP
+                    <i data-lucide="download" class="w-4 h-4 text-primary-600"></i> Pasang Aplikasi GrowOne
                 </button>
             </div>
         </form>
@@ -410,7 +410,7 @@
         // Register Portal Guru SW strictly within mobile scope
         if ('serviceWorker' in navigator) {
             const guruScope = '<?= url('mobile/') ?>';
-            navigator.serviceWorker.register('<?= url('sw.js?v=22') ?>', { scope: guruScope, updateViaCache: 'none' })
+            navigator.serviceWorker.register('<?= url('sw.js?v=23') ?>', { scope: guruScope, updateViaCache: 'none' })
                 .then(function(reg) {
                     console.log('[PWA Portal Guru] SW registered OK on login, scope:', reg.scope);
                 })

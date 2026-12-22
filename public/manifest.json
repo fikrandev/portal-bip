@@ -1,8 +1,8 @@
 {
   "id": "portal-bip-guru-mobile",
-  "name": "Portal BIP Mobile",
-  "short_name": "Portal BIP",
-  "description": "Aplikasi Resmi Portal BIP untuk Presensi Geolokasi GPS, Jurnal Mengajar, Izin, Cuti, dan Layanan Akademik.",
+  "name": "GrowOne",
+  "short_name": "GrowOne",
+  "description": "Aplikasi Resmi GrowOne untuk Presensi Geolokasi GPS, Jurnal Mengajar, Izin, Cuti, dan Layanan Akademik.",
   "start_url": "mobile/?utm_source=pwa_portal",
   "scope": "mobile/",
   "display": "standalone",

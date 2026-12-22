@@ -1752,9 +1752,9 @@ $portalGuruManifestHandler = function() {
         $manifest = json_decode($content, true);
         if (is_array($manifest)) {
             $manifest['id'] = 'portal-bip-guru-mobile';
-            $manifest['name'] = 'Portal BIP Mobile';
-            $manifest['short_name'] = 'Portal BIP';
-            $manifest['description'] = 'Aplikasi Resmi Portal BIP untuk Presensi GPS, Jurnal Mengajar, Izin, Cuti, dan Layanan Akademik.';
+            $manifest['name'] = 'GrowOne';
+            $manifest['short_name'] = 'GrowOne';
+            $manifest['description'] = 'Aplikasi Resmi GrowOne untuk Presensi GPS, Jurnal Mengajar, Izin, Cuti, dan Layanan Akademik.';
             $manifest['start_url'] = url('mobile/') . '?utm_source=pwa_portal';
             $manifest['scope'] = url('mobile/');
             $manifest['launch_handler'] = ['client_mode' => 'auto'];

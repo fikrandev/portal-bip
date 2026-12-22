@@ -229,7 +229,7 @@
     }
 
     async function ensureSwRegistration() {
-        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js?v=22') : apiUrl('sw-web.js?v=22');
+        const swFile = PLATFORM === 'mobile' ? apiUrl('sw.js?v=23') : apiUrl('sw-web.js?v=23');
         const swScope = PLATFORM === 'mobile'
             ? (PATH_PREFIX ? `${PATH_PREFIX}/mobile/` : '/mobile/')
             : (PATH_PREFIX ? `${PATH_PREFIX}/web-push/` : '/web-push/');

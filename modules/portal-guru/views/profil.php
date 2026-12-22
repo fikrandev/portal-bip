@@ -105,7 +105,7 @@
                 <img src="<?= $pwaInstallerIcon ?>" alt="App Icon" loading="lazy" class="w-12 h-12 rounded-2xl shadow-md border-2 border-white/30 shrink-0 bg-white/90 p-1 object-contain">
                 <div>
                     <h4 class="font-bold text-sm leading-tight">Aplikasi PWA & WebAPK</h4>
-                    <p class="text-xs text-primary-100 mt-0.5">Paket Resmi Portal Guru BIP</p>
+                    <p class="text-xs text-primary-100 mt-0.5">Paket Resmi GrowOne</p>
                 </div>
             </div>
             <span class="px-2 py-0.5 bg-primary-400 text-slate-900 text-[10px] font-black rounded-lg">v1.2.0</span>
@@ -135,7 +135,7 @@
         <div class="space-y-2 pt-1">
             <button type="button" onclick="window.triggerPWAInstall()" class="w-full py-3 bg-white hover:bg-primary-50 text-primary-700 font-bold text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 press-bounce">
                 <i data-lucide="download" class="w-4 h-4"></i>
-                Pasang Aplikasi Portal BIP ke Smartphone
+                Pasang Aplikasi GrowOne ke Smartphone
             </button>
 
             <div class="grid grid-cols-2 gap-2">
@@ -294,7 +294,7 @@
     </div>
 
     <div class="text-center py-2">
-        <p class="text-[11px] text-slate-400">Portal BIP Guru Mobile PWA • Versi 1.0.0</p>
+        <p class="text-[11px] text-slate-400">GrowOne Mobile PWA • Versi 1.0.0</p>
     </div>
 
 </div>
@@ -307,7 +307,7 @@
             icon: '🚪',
             iconBg: 'bg-rose-100 text-rose-600',
             type: 'danger',
-            message: 'Apakah Anda yakin ingin keluar dari akun Portal Guru pada perangkat ini?',
+            message: 'Apakah Anda yakin ingin keluar dari akun GrowOne pada perangkat ini?',
             confirmText: 'Ya, Keluar',
             cancelText: 'Batal',
             onConfirm: () => {
@@ -442,7 +442,7 @@
             throw new Error('Browser perangkat ini belum mendukung Service Worker.');
         }
         const baseUrl = window.APP_BASE_URL || '';
-        const swPath = baseUrl ? `${baseUrl}/sw.js?v=22` : '/sw.js?v=22';
+        const swPath = baseUrl ? `${baseUrl}/sw.js?v=23` : '/sw.js?v=23';
         const scopePath = baseUrl ? `${baseUrl}/mobile/` : '/mobile/';
 
         const reg = await navigator.serviceWorker.register(swPath, { scope: scopePath, updateViaCache: 'none' });
@@ -563,7 +563,7 @@
                             : 'denied';
                         throw new Error(
                             permState === 'denied'
-                                ? 'Izin notifikasi diblokir HP. Buka Pengaturan HP → Aplikasi → Portal BIP → Notifikasi → Izinkan.'
+                                ? 'Izin notifikasi diblokir HP. Buka Pengaturan HP → Aplikasi → GrowOne → Notifikasi → Izinkan.'
                                 : 'Izin notifikasi belum diberikan.'
                         );
                     }

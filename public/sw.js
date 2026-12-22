@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v22';
+const CACHE_NAME = 'portal-bip-pwa-v23';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -167,7 +167,7 @@ self.addEventListener('push', (event) => {
   const defaultIcon = new URL('/public/images/pwa/icon-192.png', self.location.origin).href;
   const defaultBadge = new URL('/public/images/pwa/badge-96.png', self.location.origin).href;
   let payload = {
-    title: 'Portal BIP',
+    title: 'GrowOne',
     body: 'Anda memiliki pemberitahuan baru.',
     url: '/mobile/jurnal',
     tag: 'portal-bip-push',
@@ -238,8 +238,8 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title || 'Portal BIP', options).catch(() =>
-        self.registration.showNotification(payload.title || 'Portal BIP', {
+      self.registration.showNotification(payload.title || 'GrowOne', options).catch(() =>
+        self.registration.showNotification(payload.title || 'GrowOne', {
           body: payload.body || 'Anda memiliki pemberitahuan baru.',
           tag: uniqueTag,
           data: options.data

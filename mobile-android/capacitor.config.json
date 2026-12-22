@@ -1,6 +1,6 @@
 {
   "appId": "id.sch.binainsanpalu.eportal",
-  "appName": "Portal BIP",
+  "appName": "GrowOne",
   "webDir": "www",
   "server": {
     "url": "https://eportal.binainsanpalu.sch.id/mobile/",

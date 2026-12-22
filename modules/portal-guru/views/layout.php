@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-    <title><?= e($pageTitle ?? 'Portal Guru') ?> — Portal BIP</title>
+    <title><?= e($pageTitle ?? 'GrowOne') ?> — GrowOne</title>
     
     <!-- PWA Settings -->
     <link rel="manifest" href="<?= url('mobile/manifest.json') ?>">
     <meta name="theme-color" content="#2563eb">
-    <meta name="application-name" content="Portal BIP">
-    <meta name="apple-mobile-web-app-title" content="Portal BIP">
+    <meta name="application-name" content="GrowOne">
+    <meta name="apple-mobile-web-app-title" content="GrowOne">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -320,7 +320,7 @@
         <!-- Main View Content -->
         <main id="mobile-main-view" 
               data-active-tab="<?= e($activeTab ?? 'beranda') ?>" 
-              data-page-title="<?= e($pageTitle ?? 'Portal Guru') ?> — Portal BIP"
+              data-page-title="<?= e($pageTitle ?? 'GrowOne') ?> — GrowOne"
               class="flex-1 pb-24 overflow-y-auto overflow-x-hidden no-scrollbar w-full max-w-full">
             <?= $content ?? '' ?>
         </main>

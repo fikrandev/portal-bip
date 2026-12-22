@@ -29,7 +29,7 @@ window.isInStandaloneMode = function() {
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     const baseUrl = window.APP_BASE_URL || '';
-    const swPath = baseUrl ? `${baseUrl}/sw.js?v=22` : '/sw.js?v=22';
+    const swPath = baseUrl ? `${baseUrl}/sw.js?v=23` : '/sw.js?v=23';
     const scopePath = baseUrl ? `${baseUrl}/mobile/` : '/mobile/';
 
     // Clean up ONLY legacy unpartitioned root-scoped service worker (protecting both /mobile/ and /mobile-sarpras/)
@@ -54,7 +54,7 @@ if ('serviceWorker' in navigator) {
       })
       .catch((err) => {
         console.warn('[PWA Portal Guru] ServiceWorker registration fallback:', err);
-        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js?v=22` : '/public/sw.js?v=22', { scope: scopePath, updateViaCache: 'none' })
+        navigator.serviceWorker.register(baseUrl ? `${baseUrl}/public/sw.js?v=23` : '/public/sw.js?v=23', { scope: scopePath, updateViaCache: 'none' })
           .catch((e) => console.log('[PWA Portal Guru] SW fallback error:', e));
       });
   });
@@ -74,7 +74,7 @@ window.addEventListener('appinstalled', () => {
   window.isPWAInstalled = true;
 
   if (window.AndroidUI && window.AndroidUI.toast) {
-    window.AndroidUI.toast('Aplikasi Portal BIP berhasil dipasang di perangkat Anda!', 'success');
+    window.AndroidUI.toast('Aplikasi GrowOne berhasil dipasang di perangkat Anda!', 'success');
   }
 });
 
