@@ -3,7 +3,7 @@
  * Enables PWA offline capabilities, pre-caching, WebAPK installation compliance, and background sync.
  */
 
-const CACHE_NAME = 'portal-bip-pwa-v23';
+const CACHE_NAME = 'portal-bip-pwa-v24';
 const STATIC_ASSETS = [
   './mobile/manifest.json',
   './manifest.json',
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
   './public/images/pwa/icon-maskable-192.png',
   './public/images/pwa/icon-maskable-512.png',
   './public/images/pwa/apple-touch-icon.png',
+  './public/css/app.css',
   './public/css/mobile/app-animations.css',
   './public/js/mobile/android-ui.js',
   './public/js/mobile/mobile-api.js',
@@ -60,6 +61,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept cross-origin CDN requests (Tailwind CDN, jsDelivr, Google Fonts, etc.)
+  try {
+    if (new URL(request.url).origin !== self.location.origin) {
+      return;
+    }
+  } catch (_) {
+    return;
+  }
+
   // Never intercept requests for Sarpras Mobile, Sarpras icons, SW, or live API endpoints
   if (request.url.includes('/mobile-sarpras') || request.url.includes('sarpras-') || request.url.includes('sw-sarpras') || request.url.includes('/api/')) {
     return;
@@ -73,7 +83,7 @@ self.addEventListener('fetch', (event) => {
     request.destination === 'audio';
 
   if (isCodeAsset) {
-    // Network-First for JS & CSS so updates take effect immediately without stale scripts
+    // Network-First for same-origin JS & CSS so updates take effect immediately without stale scripts
     event.respondWith(
       fetch(request).then((networkResponse) => {
         if (networkResponse && networkResponse.status === 200) {
@@ -81,7 +91,10 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
         }
         return networkResponse;
-      }).catch(() => caches.match(request))
+      }).catch(async () => {
+        const cached = await caches.match(request);
+        return cached || Response.error();
+      })
     );
   } else if (isMediaAsset) {
     // Cache First with Network Fallback & update for images/fonts
