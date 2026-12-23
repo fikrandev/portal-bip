@@ -537,7 +537,7 @@ function openMobHafalanModal(preselectMemberId = 0) {
         `<option value="${m.pegawai_id}" data-status="${hfEsc(m.status)}" ${Number(m.pegawai_id) === targetId ? 'selected' : ''}>${hfEsc(m.nama)} (${hfEsc(m.nama_grup)} • ${hfEsc(m.status)})</option>`
     ).join('');
 
-    AndroidUI.openBottomSheet({
+    AndroidUI.bottomSheet({
         title: 'Input Setoran Hafalan Anggota',
         subtitle: 'Tercatat atas nama Ketua Grup & tersinkron ke Web Admin',
         icon: '📖',
@@ -741,5 +741,8 @@ async function deleteMobHafalan(id, btnEl) {
 
 document.addEventListener('DOMContentLoaded', () => {
     if (window.lucide) window.lucide.createIcons();
+    if (HF_IS_KETUA && HF_KETUA_MEMBERS.length && new URLSearchParams(window.location.search).get('open_input') === '1') {
+        setTimeout(() => openMobHafalanModal(), 200);
+    }
 });
 </script>

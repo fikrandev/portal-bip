@@ -897,6 +897,33 @@ class PortalGuruController
             }
         } catch (Throwable $e) {}
 
+        $ketuaBpiGroups = [];
+        $ketuaQuranGroups = [];
+        if ($guruIdForIbadah > 0) {
+            try {
+                $bpiModelFile = MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+                if (is_file($bpiModelFile)) {
+                    require_once $bpiModelFile;
+                    BpiGuruModel::init();
+                }
+                $ketuaBpiGroups = $db->findAll(
+                    "SELECT id, nama_kelompok, unit FROM `bpi_kelompok_upa` WHERE is_active = 1 AND (ketua_pegawai_id = ? OR pembina_pegawai_id = ?) ORDER BY id ASC",
+                    [$guruIdForIbadah, $guruIdForIbadah]
+                );
+            } catch (Throwable $e) {}
+            try {
+                $quranModelFile = MODULES_PATH . '/kelola-quran-pegawai/models/QuranPegawaiModel.php';
+                if (is_file($quranModelFile)) {
+                    require_once $quranModelFile;
+                    QuranPegawaiModel::init();
+                }
+                $ketuaQuranGroups = $db->findAll(
+                    "SELECT id, nama_grup, unit FROM `quran_pegawai_grup` WHERE is_active = 1 AND ketua_pegawai_id = ? ORDER BY id ASC",
+                    [$guruIdForIbadah]
+                );
+            } catch (Throwable $e) {}
+        }
+
         self::render('beranda', [
             'pageTitle' => $isSupport ? 'Portal Support System' : 'Beranda Guru',
             'activeTab' => 'beranda',
@@ -927,6 +954,8 @@ class PortalGuruController
             'pendingApproveCutiCount' => $pendingApproveCutiCount,
             'hasIzinSubordinates' => $hasIzinSubordinates || $hasCutiSubordinates,
             'hasCutiSubordinates' => $hasCutiSubordinates,
+            'ketuaBpiGroups' => $ketuaBpiGroups,
+            'ketuaQuranGroups' => $ketuaQuranGroups,
         ]);
     }
 
@@ -3204,6 +3233,78 @@ class PortalGuruController
                             'anggota'       => $anggotaRows,
                             'avg_persen'    => $totMeet > 0 ? round(($totHadir / $totMeet) * 100, 1) : 0.0,
                         ];
+
+                        $ketuaGroupsData[] = [
+                            'id'              => $kid,
+                            'nama_kelompok'   => (string)($pk['nama_kelompok'] ?? ''),
+                            'pembina_display' => (string)($pk['pembina_display'] ?? ''),
+                            'ketua_display'   => (string)($pk['ketua_display'] ?? ''),
+                            'lokasi'          => (string)($pk['lokasi'] ?? ''),
+                            'anggota'         => array_map(static function ($a) {
+                                return [
+                                    'pegawai_id'  => (int)$a['pegawai_id'],
+                                    'nama_tampil' => (string)$a['nama_tampil'],
+                                ];
+                            }, $anggotaRows),
+                        ];
+                    }
+
+                    // Ambil riwayat pertemuan kelompok binaan (untuk Edit/Hapus langsung dari Mobile GrowOne)
+                    $kIds = array_map(static fn($g) => (int)$g['id'], $pembinaKelompok);
+                    $kPh = implode(',', array_fill(0, count($kIds), '?'));
+                    $pWhere = "p.kelompok_id IN ({$kPh})";
+                    $pParams = $kIds;
+                    $pLimit = '';
+                    if ($startDate !== '' && $endDate !== '') {
+                        $pWhere .= " AND p.tanggal BETWEEN ? AND ?";
+                        $pParams[] = $startDate;
+                        $pParams[] = $endDate;
+                    } else {
+                        $pLimit = ' LIMIT 25';
+                    }
+                    $ketuaPertemuanList = $db->findAll("
+                        SELECT p.*, k.nama_kelompok,
+                               COALESCE(a.total_tercatat, 0) AS total_tercatat,
+                               COALESCE(a.hadir_cnt, 0) AS hadir_cnt,
+                               COALESCE(a.izin_cnt, 0) AS izin_cnt,
+                               COALESCE(a.sakit_cnt, 0) AS sakit_cnt,
+                               COALESCE(a.alpa_cnt, 0) AS alpa_cnt
+                        FROM `bpi_pertemuan` p
+                        INNER JOIN `bpi_kelompok_upa` k ON k.id = p.kelompok_id
+                        LEFT JOIN (
+                            SELECT pertemuan_id,
+                                   COUNT(*) AS total_tercatat,
+                                   SUM(CASE WHEN status = 'Hadir' THEN 1 ELSE 0 END) AS hadir_cnt,
+                                   SUM(CASE WHEN status = 'Izin'  THEN 1 ELSE 0 END) AS izin_cnt,
+                                   SUM(CASE WHEN status = 'Sakit' THEN 1 ELSE 0 END) AS sakit_cnt,
+                                   SUM(CASE WHEN status = 'Alpa'  THEN 1 ELSE 0 END) AS alpa_cnt
+                            FROM `bpi_absensi`
+                            GROUP BY pertemuan_id
+                        ) a ON a.pertemuan_id = p.id
+                        WHERE {$pWhere}
+                        ORDER BY p.tanggal DESC, p.id DESC{$pLimit}
+                    ", $pParams);
+
+                    if (!empty($ketuaPertemuanList)) {
+                        $pertIds = array_map(static fn($r) => (int)$r['id'], $ketuaPertemuanList);
+                        $pPh = implode(',', array_fill(0, count($pertIds), '?'));
+                        $detRows = $db->findAll(
+                            "SELECT pertemuan_id, pegawai_id, status, catatan FROM `bpi_absensi` WHERE `pertemuan_id` IN ({$pPh})",
+                            $pertIds
+                        );
+                        $detMap = [];
+                        foreach ($detRows as $dr) {
+                            $detMap[(int)$dr['pertemuan_id']][(int)$dr['pegawai_id']] = [
+                                'status'  => (string)$dr['status'],
+                                'catatan' => (string)($dr['catatan'] ?? ''),
+                            ];
+                        }
+                        foreach ($ketuaPertemuanList as &$kp) {
+                            $tot = (int)$kp['total_tercatat'];
+                            $kp['persen_hadir'] = $tot > 0 ? round(((int)$kp['hadir_cnt'] / $tot) * 100, 1) : 0.0;
+                            $kp['absensi_map'] = $detMap[(int)$kp['id']] ?? [];
+                        }
+                        unset($kp);
                     }
                 }
             } catch (Throwable $e) {
@@ -3212,18 +3313,141 @@ class PortalGuruController
         }
 
         self::render('rekap_bpi', [
-            'pageTitle'       => 'Rekap Kehadiran BPI',
-            'activeTab'       => 'beranda',
-            'teacher'         => $teacher,
-            'preset'          => $preset,
-            'startDate'       => $startDate,
-            'endDate'         => $endDate,
-            'myKelompokList'  => $myKelompokList,
-            'absensiLogs'     => $absensiLogs,
-            'stats'           => $stats,
-            'allTimeStats'    => $allTimeStats,
-            'binaanRekap'     => $binaanRekap,
+            'pageTitle'          => 'Rekap Kehadiran BPI',
+            'activeTab'          => 'beranda',
+            'teacher'            => $teacher,
+            'preset'             => $preset,
+            'startDate'          => $startDate,
+            'endDate'            => $endDate,
+            'myKelompokList'     => $myKelompokList,
+            'absensiLogs'        => $absensiLogs,
+            'stats'              => $stats,
+            'allTimeStats'       => $allTimeStats,
+            'binaanRekap'        => $binaanRekap,
+            'isKetuaBpi'         => !empty($pembinaKelompok),
+            'ketuaGroupsData'    => $ketuaGroupsData ?? [],
+            'ketuaPertemuanList' => $ketuaPertemuanList ?? [],
+            'openAbsenModal'     => !empty($_GET['open_absen']),
         ]);
+    }
+
+    /**
+     * API JSON Mobile: Simpan / Edit Pertemuan & Absensi BPI oleh Ketua Kelompok UPA
+     */
+    public static function storeAbsenBpiMobile(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        $userId = (int)($teacher['user_id'] ?? (class_exists('Auth') ? Auth::id() : 0) ?? 0) ?: null;
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+        BpiGuruModel::init();
+
+        try {
+            $kelompokId = (int)($_POST['kelompok_id'] ?? 0);
+            $pertemuanId = (int)($_POST['id'] ?? 0);
+            if ($pegawaiId <= 0 || $kelompokId <= 0) {
+                throw new Exception('Kelompok UPA tidak valid.');
+            }
+
+            $db = Database::getInstance();
+            $owned = $db->find(
+                "SELECT id FROM `bpi_kelompok_upa` WHERE id = ? AND is_active = 1 AND (ketua_pegawai_id = ? OR pembina_pegawai_id = ?) LIMIT 1",
+                [$kelompokId, $pegawaiId, $pegawaiId]
+            );
+            if (!$owned) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Hanya Ketua Kelompok UPA yang dapat menginput absensi BPI kelompok ini.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            if ($pertemuanId > 0) {
+                $pertCheck = $db->find(
+                    "SELECT id FROM `bpi_pertemuan` WHERE id = ? AND kelompok_id = ? LIMIT 1",
+                    [$pertemuanId, $kelompokId]
+                );
+                if (!$pertCheck) {
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'message' => 'Data pertemuan tidak ditemukan pada kelompok ini.'], JSON_UNESCAPED_UNICODE);
+                    exit;
+                }
+            }
+
+            if (empty($_POST['absen_status']) || !is_array($_POST['absen_status'])) {
+                throw new Exception('Daftar kehadiran anggota belum terisi.');
+            }
+
+            $savedId = BpiGuruModel::savePertemuanAndAbsensi($_POST, $userId);
+            echo json_encode([
+                'success'      => true,
+                'message'      => $pertemuanId > 0
+                    ? 'Absensi pertemuan BPI berhasil diperbarui.'
+                    : 'Absensi pertemuan BPI berhasil disimpan & tersinkron ke Portal Web!',
+                'pertemuan_id' => $savedId,
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
+    }
+
+    /**
+     * API JSON Mobile: Hapus Pertemuan BPI oleh Ketua Kelompok UPA
+     */
+    public static function deletePertemuanBpiMobile(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $teacher = self::getLoggedInTeacher();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?: ($teacher['id'] ?? 0));
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
+        BpiGuruModel::init();
+
+        try {
+            $id = (int)($_POST['id'] ?? 0);
+            if ($id <= 0 || $pegawaiId <= 0) {
+                throw new Exception('ID pertemuan tidak valid.');
+            }
+            $db = Database::getInstance();
+            $pert = $db->find("SELECT id, kelompok_id FROM `bpi_pertemuan` WHERE id = ? LIMIT 1", [$id]);
+            if (!$pert) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Data pertemuan tidak ditemukan.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+            $owned = $db->find(
+                "SELECT id FROM `bpi_kelompok_upa` WHERE id = ? AND is_active = 1 AND (ketua_pegawai_id = ? OR pembina_pegawai_id = ?) LIMIT 1",
+                [(int)$pert['kelompok_id'], $pegawaiId, $pegawaiId]
+            );
+            if (!$owned) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'message' => 'Hanya Ketua Kelompok UPA yang dapat menghapus pertemuan ini.'], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            BpiGuruModel::deletePertemuan($id);
+            echo json_encode(['success' => true, 'message' => 'Pertemuan BPI berhasil dihapus.'], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
     }
 
     /**

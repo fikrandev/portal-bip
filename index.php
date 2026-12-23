@@ -1403,6 +1403,8 @@ $router->get('/mobile/bank-soal', [PortalGuruController::class, 'bankSoal'], [[P
 $router->get('/mobile/quran', [PortalGuruController::class, 'quran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/rekap-tilawah', [PortalGuruController::class, 'rekapTilawah'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/rekap-bpi', [PortalGuruController::class, 'rekapBpi'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/rekap-bpi/absen/store', [PortalGuruController::class, 'storeAbsenBpiMobile'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/rekap-bpi/absen/delete', [PortalGuruController::class, 'deletePertemuanBpiMobile'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/hafalan-quran', [PortalGuruController::class, 'hafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/hafalan-quran/submit', [PortalGuruController::class, 'submitHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/hafalan-quran/delete', [PortalGuruController::class, 'deleteHafalanQuran'], [[PortalGuruAuthController::class, 'authRequired']]);

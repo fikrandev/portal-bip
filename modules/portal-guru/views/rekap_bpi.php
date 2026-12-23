@@ -60,12 +60,48 @@ $pctColorCls = $persen >= 80 ? 'text-emerald-300' : ($persen >= 60 ? 'text-amber
             <p class="text-[11px] text-slate-500 truncate"><?= e($teacher['name'] ?? 'Pegawai') ?></p>
         </div>
     </div>
-    <a href="<?= url('mobile/rekap-tilawah') ?>" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 press-bounce shrink-0">
-        <span>📖</span> Tilawah
-    </a>
+    <div class="flex items-center gap-1.5 shrink-0">
+        <?php if (!empty($isKetuaBpi)): ?>
+            <button type="button" onclick="openMobileBpiAbsenModal(null, 0)" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold flex items-center gap-1 press-bounce cursor-pointer shadow-xs">
+                <span>+</span> Absen
+            </button>
+        <?php endif; ?>
+        <a href="<?= url('mobile/rekap-tilawah') ?>" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 press-bounce shrink-0">
+            <span>📖</span> Tilawah
+        </a>
+    </div>
 </div>
 
 <div class="p-4 space-y-4 pb-24">
+
+    <?php if (!empty($isKetuaBpi)):
+        $ketuaKelNames = implode(' • ', array_map(static fn($g) => (string)($g['nama_kelompok'] ?? ''), $ketuaGroupsData ?? []));
+        $totalKetuaAnggota = 0;
+        foreach (($ketuaGroupsData ?? []) as $kg) {
+            $totalKetuaAnggota += count($kg['anggota'] ?? []);
+        }
+    ?>
+        <!-- Panel Khusus Ketua Kelompok UPA (Input Absensi BPI) -->
+        <div class="bg-gradient-to-br from-teal-700 via-emerald-700 to-cyan-800 rounded-3xl p-4 text-white shadow-md space-y-3">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <span class="px-2 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/40 text-amber-100 text-[9.5px] font-extrabold uppercase">
+                        👑 Ketua Kelompok UPA
+                    </span>
+                    <h2 class="text-sm font-black mt-1.5 truncate"><?= e($ketuaKelNames ?: 'Kelompok UPA') ?></h2>
+                    <p class="text-[11px] text-emerald-100/90 mt-0.5">Input absensi pertemuan BPI langsung dari HP &bull; tersinkron ke Portal Web.</p>
+                </div>
+                <div class="bg-white/15 rounded-2xl px-2.5 py-1.5 text-center shrink-0">
+                    <div class="text-base font-black leading-none"><?= $totalKetuaAnggota ?></div>
+                    <div class="text-[9px] text-emerald-100 font-semibold mt-0.5">Anggota</div>
+                </div>
+            </div>
+            <button type="button" onclick="openMobileBpiAbsenModal(null, 0)"
+                    class="w-full py-3 rounded-2xl bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-black shadow-sm flex items-center justify-center gap-2 press-bounce cursor-pointer">
+                <span>✅</span><span>Input Absensi Pertemuan BPI</span>
+            </button>
+        </div>
+    <?php endif; ?>
 
     <!-- Preset Periode & Filter Tanggal Mulai - Selesai -->
     <div class="bg-white rounded-3xl p-3.5 border border-slate-100 shadow-2xs space-y-2.5">
@@ -206,9 +242,17 @@ $pctColorCls = $persen >= 80 ? 'text-emerald-300' : ($persen >= 60 ? 'text-amber
                         <h2 class="text-sm font-extrabold text-slate-800 truncate">📋 Binaan: <?= e($kInfo['nama_kelompok'] ?? '') ?></h2>
                         <p class="text-[11px] text-slate-500"><?= count($anggotaList) ?> anggota • <?= e($periodeLabel) ?></p>
                     </div>
-                    <span class="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                        <?= $fmtPct($avgPct) ?>
-                    </span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <?php if (!empty($isKetuaBpi)): ?>
+                            <button type="button" onclick="openMobileBpiAbsenModal(null, <?= (int)$kInfo['id'] ?>)"
+                                    class="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold press-bounce cursor-pointer">
+                                + Absen
+                            </button>
+                        <?php endif; ?>
+                        <span class="px-2.5 py-1 rounded-full text-xs font-black bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            <?= $fmtPct($avgPct) ?>
+                        </span>
+                    </div>
                 </div>
 
                 <?php if (empty($anggotaList)): ?>
@@ -245,6 +289,61 @@ $pctColorCls = $persen >= 80 ? 'text-emerald-300' : ($persen >= 60 ? 'text-amber
                 <?php endif; ?>
             </div>
         <?php endforeach; ?>
+    <?php endif; ?>
+
+    <!-- Khusus Ketua UPA: Riwayat Pertemuan Kelompok (Edit / Hapus Absensi) -->
+    <?php if (!empty($isKetuaBpi)): ?>
+        <div class="bg-white rounded-3xl p-4 border border-teal-100 shadow-2xs space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-sm font-extrabold text-slate-800">🗓️ Riwayat Pertemuan Kelompok</h2>
+                    <p class="text-[11px] text-slate-500"><?= count($ketuaPertemuanList ?? []) ?> sesi &bull; ketuk Edit untuk ubah absen</p>
+                </div>
+                <button type="button" onclick="openMobileBpiAbsenModal(null, 0)" class="px-2.5 py-1.5 rounded-xl bg-teal-600 text-white text-[10.5px] font-extrabold press-bounce cursor-pointer">+ Sesi</button>
+            </div>
+
+            <?php if (empty($ketuaPertemuanList)): ?>
+                <div class="text-center py-6 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-1">
+                    <div class="text-2xl">📝</div>
+                    <p class="text-xs font-bold text-slate-600">Belum ada pertemuan yang diinput</p>
+                    <p class="text-[10.5px] text-slate-400">Ketuk <strong>+ Input Absensi Pertemuan BPI</strong> di atas untuk mencatat kehadiran perdana.</p>
+                </div>
+            <?php else: ?>
+                <div class="divide-y divide-slate-100">
+                    <?php foreach ($ketuaPertemuanList as $kp):
+                        $kpJson = htmlspecialchars(json_encode($kp, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                        $kpPct = (float)($kp['persen_hadir'] ?? 0);
+                        $kpBadge = $kpPct >= 80 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : ($kpPct >= 60 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-rose-50 text-rose-700 border-rose-200');
+                    ?>
+                        <div class="py-3 space-y-1.5" data-pertemuan-row="<?= (int)$kp['id'] ?>">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="text-xs font-extrabold text-slate-900 truncate"><?= e($kp['materi'] ?: 'Pertemuan Rutin BPI') ?></div>
+                                    <div class="text-[10.5px] text-slate-500">
+                                        📅 <?= e($fmtTgl((string)$kp['tanggal'])) ?> &bull; <?= e($kp['nama_kelompok'] ?? '') ?>
+                                    </div>
+                                </div>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold border shrink-0 <?= $kpBadge ?>"><?= $fmtPct($kpPct) ?></span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 text-[10.5px]">
+                                <span class="font-mono text-slate-500">
+                                    H:<strong class="text-emerald-700"><?= (int)$kp['hadir_cnt'] ?></strong>
+                                    I:<strong class="text-sky-700"><?= (int)$kp['izin_cnt'] ?></strong>
+                                    S:<strong class="text-amber-700"><?= (int)$kp['sakit_cnt'] ?></strong>
+                                    A:<strong class="text-rose-700"><?= (int)$kp['alpa_cnt'] ?></strong>
+                                </span>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" onclick="openMobileBpiAbsenModal(<?= $kpJson ?>, <?= (int)$kp['kelompok_id'] ?>)"
+                                            class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer">✏️ Edit</button>
+                                    <button type="button" onclick="deleteMobileBpiPertemuan(<?= (int)$kp['id'] ?>, this)"
+                                            class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold cursor-pointer">🗑️</button>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
     <?php endif; ?>
 
     <!-- Riwayat Pertemuan & Kehadiran BPI Pribadi -->
@@ -310,3 +409,234 @@ $pctColorCls = $persen >= 80 ? 'text-emerald-300' : ($persen >= 60 ? 'text-amber
     </div>
 
 </div>
+
+<?php if (!empty($isKetuaBpi)): ?>
+<!-- MODAL INPUT / EDIT ABSENSI BPI MOBILE -->
+<div id="modalMobileBpiAbsen" class="hidden [&:not(.hidden)]:flex fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs items-end sm:items-center justify-center">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+        <div class="px-5 py-3.5 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between shrink-0">
+            <div class="min-w-0">
+                <h3 id="mmb_title" class="text-sm font-black text-slate-900 truncate">✅ Input Absensi BPI</h3>
+                <p class="text-[10.5px] text-slate-500">Tersinkron langsung ke Modul Kelola BPI Guru</p>
+            </div>
+            <button type="button" onclick="closeMobileBpiAbsenModal()" class="w-8 h-8 rounded-xl bg-white text-slate-500 font-bold text-lg cursor-pointer shrink-0">&times;</button>
+        </div>
+
+        <form id="formMobileBpiAbsen" onsubmit="return submitMobileBpiAbsen(event)" class="p-4 space-y-3 text-xs overflow-y-auto flex-1">
+            <input type="hidden" name="id" id="mmb_id" value="">
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Kelompok UPA <span class="text-rose-500">*</span></label>
+                    <select name="kelompok_id" id="mmb_kelompok" required onchange="renderMobileBpiAbsenMembers(true)"
+                            class="w-full px-3 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50/40 font-bold text-slate-900">
+                        <?php foreach (($ketuaGroupsData ?? []) as $kg): ?>
+                            <option value="<?= (int)$kg['id'] ?>"><?= e($kg['nama_kelompok']) ?> (<?= count($kg['anggota'] ?? []) ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Tanggal Pertemuan <span class="text-rose-500">*</span></label>
+                    <input type="date" name="tanggal" id="mmb_tanggal" value="<?= date('Y-m-d') ?>" required
+                           class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold">
+                </div>
+            </div>
+
+            <div>
+                <label class="block font-bold text-slate-700 mb-1">Materi / Tema BPI (Opsional)</label>
+                <input type="text" name="materi" id="mmb_materi" placeholder="Contoh: Tafsir / Tarbiyah Ruhiyah..."
+                       class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Pemateri / Pembina</label>
+                    <input type="text" name="pemateri" id="mmb_pemateri" placeholder="Nama pembina..."
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+                </div>
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">Lokasi</label>
+                    <input type="text" name="lokasi" id="mmb_lokasi" placeholder="Masjid / Ruang..."
+                           class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white">
+                </div>
+            </div>
+
+            <div class="space-y-2 pt-1">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="font-extrabold text-slate-800">👥 Kehadiran Anggota</div>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="setAllMobileBpiStatus('Hadir')" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold cursor-pointer">✓ Hadir Semua</button>
+                        <button type="button" onclick="setAllMobileBpiStatus('Alpa')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10.5px] font-bold cursor-pointer">Alpa</button>
+                    </div>
+                </div>
+                <div id="mmb_members_wrap" class="space-y-2"></div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 flex items-center gap-2 sticky bottom-0 bg-white pb-1">
+                <button type="button" onclick="closeMobileBpiAbsenModal()" class="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold cursor-pointer">Batal</button>
+                <button type="submit" id="mmb_submit_btn" class="flex-[2] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-md shadow-emerald-600/20 cursor-pointer">💾 Simpan Absensi BPI</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+window.MOB_BPI_GROUPS = <?= json_encode($ketuaGroupsData ?? [], JSON_UNESCAPED_UNICODE) ?>;
+window.MOB_BPI_STORE_URL = <?= json_encode(url('mobile/rekap-bpi/absen/store')) ?>;
+window.MOB_BPI_DELETE_URL = <?= json_encode(url('mobile/rekap-bpi/absen/delete')) ?>;
+window.MOB_BPI_AUTO_OPEN = <?= !empty($openAbsenModal) ? 'true' : 'false' ?>;
+window.mobBpiAbsenMap = {};
+
+function mobBpiEsc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+function mobBpiCsrf() {
+    var m = document.querySelector('meta[name="csrf-token"]');
+    return m ? (m.getAttribute('content') || '') : '';
+}
+
+function closeMobileBpiAbsenModal() {
+    var modal = document.getElementById('modalMobileBpiAbsen');
+    if (modal) modal.classList.add('hidden');
+}
+
+function openMobileBpiAbsenModal(existingPert, presetKelId) {
+    var modal = document.getElementById('modalMobileBpiAbsen');
+    if (!modal) return;
+    document.getElementById('mmb_title').textContent = existingPert ? '✏️ Edit Absensi BPI' : '✅ Input Absensi BPI';
+    document.getElementById('mmb_id').value = existingPert ? (existingPert.id || '') : '';
+    document.getElementById('mmb_tanggal').value = existingPert ? (existingPert.tanggal || new Date().toISOString().slice(0, 10)) : new Date().toISOString().slice(0, 10);
+    document.getElementById('mmb_materi').value = existingPert ? (existingPert.materi || '') : '';
+    document.getElementById('mmb_pemateri').value = existingPert ? (existingPert.pemateri || '') : '';
+    document.getElementById('mmb_lokasi').value = existingPert ? (existingPert.lokasi || '') : '';
+    window.mobBpiAbsenMap = (existingPert && existingPert.absensi_map) ? existingPert.absensi_map : {};
+
+    var sel = document.getElementById('mmb_kelompok');
+    var targetId = existingPert ? Number(existingPert.kelompok_id) : (Number(presetKelId) || (window.MOB_BPI_GROUPS.length ? Number(window.MOB_BPI_GROUPS[0].id) : 0));
+    if (sel && targetId > 0) sel.value = String(targetId);
+
+    renderMobileBpiAbsenMembers(!existingPert);
+    modal.classList.remove('hidden');
+}
+
+function renderMobileBpiAbsenMembers(fillDefaultMeta) {
+    var wrap = document.getElementById('mmb_members_wrap');
+    var kid = Number(document.getElementById('mmb_kelompok')?.value || 0);
+    if (!wrap) return;
+    var kel = (window.MOB_BPI_GROUPS || []).find(function(g) { return Number(g.id) === kid; });
+    if (!kel) {
+        wrap.innerHTML = '<div class="p-4 text-center text-slate-400 bg-slate-50 rounded-2xl">Kelompok tidak ditemukan.</div>';
+        return;
+    }
+    if (fillDefaultMeta) {
+        var pemEl = document.getElementById('mmb_pemateri');
+        var lokEl = document.getElementById('mmb_lokasi');
+        if (pemEl && !pemEl.value) {
+            if (kel.pembina_display && kel.pembina_display !== 'Belum ditentukan') pemEl.value = kel.pembina_display;
+            else if (kel.ketua_display && kel.ketua_display !== 'Belum ditentukan') pemEl.value = kel.ketua_display;
+        }
+        if (lokEl && !lokEl.value && kel.lokasi) lokEl.value = kel.lokasi;
+    }
+
+    var anggota = kel.anggota || [];
+    if (!anggota.length) {
+        wrap.innerHTML = '<div class="p-4 text-center text-amber-800 bg-amber-50 rounded-2xl border border-amber-200">Kelompok ini belum memiliki anggota.</div>';
+        return;
+    }
+
+    var styles = {
+        Hadir: 'peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-700',
+        Izin:  'peer-checked:bg-sky-600 peer-checked:text-white peer-checked:border-sky-700',
+        Sakit: 'peer-checked:bg-amber-600 peer-checked:text-white peer-checked:border-amber-700',
+        Alpa:  'peer-checked:bg-rose-600 peer-checked:text-white peer-checked:border-rose-700'
+    };
+
+    wrap.innerHTML = anggota.map(function(a, i) {
+        var rec = window.mobBpiAbsenMap[a.pegawai_id] || window.mobBpiAbsenMap[String(a.pegawai_id)] || null;
+        var stNow = rec ? rec.status : 'Hadir';
+        var catNow = rec ? (rec.catatan || '') : '';
+        var pills = Object.keys(styles).map(function(st) {
+            return '<label class="cursor-pointer flex-1">' +
+                '<input type="radio" name="absen_status[' + a.pegawai_id + ']" value="' + st + '" class="sr-only peer mob-bpi-radio" ' + (stNow === st ? 'checked' : '') + '>' +
+                '<span class="block text-center py-1.5 px-1 rounded-xl border text-[10.5px] font-extrabold border-slate-200 bg-white text-slate-600 ' + styles[st] + '">' + st + '</span>' +
+            '</label>';
+        }).join('');
+        return '<div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">' +
+            '<div class="font-extrabold text-xs text-slate-900">' + (i + 1) + '. ' + mobBpiEsc(a.nama_tampil) + '</div>' +
+            '<div class="flex items-center gap-1.5">' + pills + '</div>' +
+            '<input type="text" name="absen_catatan[' + a.pegawai_id + ']" value="' + mobBpiEsc(catNow) + '" placeholder="Catatan (opsional)..." class="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px]">' +
+        '</div>';
+    }).join('');
+}
+
+function setAllMobileBpiStatus(st) {
+    document.querySelectorAll('.mob-bpi-radio').forEach(function(r) {
+        if (r.value === st) r.checked = true;
+    });
+}
+
+async function submitMobileBpiAbsen(e) {
+    e.preventDefault();
+    var form = document.getElementById('formMobileBpiAbsen');
+    var btn = document.getElementById('mmb_submit_btn');
+    if (!form) return false;
+
+    var fd = new FormData(form);
+    fd.append('csrf_token', mobBpiCsrf());
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+
+    try {
+        var res = await fetch(window.MOB_BPI_STORE_URL, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': mobBpiCsrf(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        var json = await res.json();
+        if (!res.ok || !json || !json.success) {
+            throw new Error((json && json.message) || 'Gagal menyimpan absensi BPI.');
+        }
+        closeMobileBpiAbsenModal();
+        if (window.showToast) window.showToast(json.message || 'Absensi BPI tersimpan.', 'success');
+        setTimeout(function() { window.location.href = window.location.pathname + window.location.search.replace(/([?&])open_absen=1(&|$)/, '$1').replace(/[?&]$/, ''); }, 450);
+    } catch (err) {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Absensi BPI'; }
+        if (window.showToast) window.showToast(err.message || 'Gagal menyimpan.', 'error');
+        else alert(err.message || 'Gagal menyimpan.');
+    }
+    return false;
+}
+
+async function deleteMobileBpiPertemuan(id, btnEl) {
+    if (!confirm('Hapus pertemuan BPI ini beserta seluruh absensinya?')) return;
+    if (btnEl) btnEl.disabled = true;
+    try {
+        var fd = new FormData();
+        fd.append('csrf_token', mobBpiCsrf());
+        fd.append('id', String(id));
+        var res = await fetch(window.MOB_BPI_DELETE_URL, {
+            method: 'POST',
+            headers: { 'X-CSRF-Token': mobBpiCsrf(), 'X-Requested-With': 'XMLHttpRequest' },
+            body: fd
+        });
+        var json = await res.json();
+        if (!res.ok || !json || !json.success) {
+            throw new Error((json && json.message) || 'Gagal menghapus pertemuan.');
+        }
+        var row = document.querySelector('[data-pertemuan-row="' + id + '"]');
+        if (row) row.remove();
+        if (window.showToast) window.showToast(json.message || 'Pertemuan dihapus.', 'success');
+    } catch (err) {
+        if (btnEl) btnEl.disabled = false;
+        if (window.showToast) window.showToast(err.message || 'Gagal menghapus.', 'error');
+        else alert(err.message || 'Gagal menghapus.');
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    if (window.MOB_BPI_AUTO_OPEN && Array.isArray(window.MOB_BPI_GROUPS) && window.MOB_BPI_GROUPS.length) {
+        setTimeout(function() { openMobileBpiAbsenModal(null, 0); }, 200);
+    }
+});
+</script>
+<?php endif; ?>

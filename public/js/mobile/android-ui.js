@@ -246,6 +246,13 @@ const AndroidUI = (function() {
         },
 
         /**
+         * Alias openBottomSheet -> bottomSheet (backward compatibility)
+         */
+        openBottomSheet: function(opts) {
+            return this.bottomSheet(opts);
+        },
+
+        /**
          * Close currently open Bottom Sheet
          */
         closeBottomSheet: function() {
