@@ -176,6 +176,27 @@ if ($hourNow < 11) {
     </a>
     <?php endif; ?>
 
+    <?php if (!empty($pendingApproveCutiCount)): ?>
+    <!-- Banner Antrean Approve Cuti Bawahan (Support System / Atasan Langsung) -->
+    <a href="<?= url('mobile/approve-cuti') ?>" class="block bg-gradient-to-r from-cyan-600 via-sky-600 to-indigo-700 rounded-3xl p-4 text-white shadow-lg shadow-sky-600/20 press-bounce">
+        <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-xl shrink-0">
+                    🏖️
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-full bg-white/25 text-[9.5px] font-extrabold uppercase tracking-wider">Perlu Persetujuan</span>
+                    </div>
+                    <h4 class="font-black text-sm leading-tight mt-0.5 truncate"><?= (int)$pendingApproveCutiCount ?> Pengajuan Cuti Menunggu Approval Anda</h4>
+                    <p class="text-[11px] text-white/90 truncate">Ketuk untuk langsung Setujui / Tolak di GrowOne</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-5 h-5 text-white shrink-0"></i>
+        </div>
+    </a>
+    <?php endif; ?>
+
     <!-- 2. Ibadah Harian & Pekanan (Clean Modular Cards) -->
     <?php
         $initQlDoneWeek = !empty($todayIbadahState['qiyamul_lail']['checked_this_week']);
@@ -541,23 +562,33 @@ if ($hourNow < 11) {
                 </div>
             </a>
 
-            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount)): ?>
+            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount) || !empty($pendingApproveCutiCount)): ?>
             <!-- Item 3: Approve Izin Bawahan -->
-            <a href="<?= url('mobile/approve-izin') ?>" class="col-span-2 relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex items-center justify-between gap-3 press-bounce">
-                <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
-                        ✅
-                    </div>
-                    <div class="text-left min-w-0">
-                        <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin Bawahan</h4>
-                        <span class="text-[10px] font-semibold text-amber-700">Verifikasi &amp; persetujuan izin tim</span>
-                    </div>
-                </div>
+            <a href="<?= url('mobile/approve-izin') ?>" class="relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex flex-col items-center text-center gap-2 press-bounce">
                 <?php if (!empty($pendingApproveIzinCount)): ?>
-                    <span class="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shrink-0"><?= (int)$pendingApproveIzinCount ?> Menunggu</span>
-                <?php else: ?>
-                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    <span class="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"><?= (int)$pendingApproveIzinCount ?></span>
                 <?php endif; ?>
+                <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                    ✅
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin</h4>
+                    <span class="text-[10px] font-semibold text-amber-700">Izin Bawahan</span>
+                </div>
+            </a>
+
+            <!-- Item 4: Approve Cuti Bawahan -->
+            <a href="<?= url('mobile/approve-cuti') ?>" class="relative bg-white rounded-3xl p-3.5 shadow-sm border border-sky-200/90 hover:border-sky-300 flex flex-col items-center text-center gap-2 press-bounce">
+                <?php if (!empty($pendingApproveCutiCount)): ?>
+                    <span class="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"><?= (int)$pendingApproveCutiCount ?></span>
+                <?php endif; ?>
+                <div class="w-11 h-11 rounded-2xl bg-sky-50 text-sky-700 border border-sky-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                    🏖️
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Cuti</h4>
+                    <span class="text-[10px] font-semibold text-sky-700">Cuti Bawahan</span>
+                </div>
             </a>
             <?php endif; ?>
         </div>
@@ -609,23 +640,33 @@ if ($hourNow < 11) {
                 </div>
             </a>
 
-            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount)): ?>
+            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount) || !empty($pendingApproveCutiCount)): ?>
             <!-- Item 5: Approve Izin Bawahan -->
-            <a href="<?= url('mobile/approve-izin') ?>" class="col-span-2 relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex items-center justify-between gap-3 press-bounce">
-                <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
-                        ✅
-                    </div>
-                    <div class="text-left min-w-0">
-                        <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin Bawahan</h4>
-                        <span class="text-[10px] font-semibold text-amber-700">Verifikasi &amp; persetujuan izin tim</span>
-                    </div>
-                </div>
+            <a href="<?= url('mobile/approve-izin') ?>" class="relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex flex-col items-center text-center gap-2 press-bounce">
                 <?php if (!empty($pendingApproveIzinCount)): ?>
-                    <span class="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shrink-0"><?= (int)$pendingApproveIzinCount ?> Menunggu</span>
-                <?php else: ?>
-                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    <span class="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"><?= (int)$pendingApproveIzinCount ?></span>
                 <?php endif; ?>
+                <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                    ✅
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin</h4>
+                    <span class="text-[10px] font-semibold text-amber-700">Izin Bawahan</span>
+                </div>
+            </a>
+
+            <!-- Item 6: Approve Cuti Bawahan -->
+            <a href="<?= url('mobile/approve-cuti') ?>" class="relative bg-white rounded-3xl p-3.5 shadow-sm border border-sky-200/90 hover:border-sky-300 flex flex-col items-center text-center gap-2 press-bounce">
+                <?php if (!empty($pendingApproveCutiCount)): ?>
+                    <span class="absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"><?= (int)$pendingApproveCutiCount ?></span>
+                <?php endif; ?>
+                <div class="w-11 h-11 rounded-2xl bg-sky-50 text-sky-700 border border-sky-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                    🏖️
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Cuti</h4>
+                    <span class="text-[10px] font-semibold text-sky-700">Cuti Bawahan</span>
+                </div>
             </a>
             <?php endif; ?>
 

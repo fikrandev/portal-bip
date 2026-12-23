@@ -1430,6 +1430,8 @@ $router->post('/mobile/approve-izin/process', [PortalGuruController::class, 'pro
 $router->get('/mobile/cuti', [PortalGuruController::class, 'cuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/submit', [PortalGuruController::class, 'submitCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/cancel', [PortalGuruController::class, 'cancelCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/approve-cuti', [PortalGuruController::class, 'approveCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/approve-cuti/process', [PortalGuruController::class, 'processApproveCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 
 // ==============================================================================
 // MOBILE SARPRAS PWA ROUTES

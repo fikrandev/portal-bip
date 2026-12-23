@@ -145,6 +145,27 @@ class CutiModel
         // Pastikan kolom baru langsung tersedia tanpa terhalang stamp lama
         self::ensureApproverJabatanColumns();
 
+        // Migrasi v1: ubah default tahap 1 Support System dari "Mengetahui" ke "Approval Atasan Langsung"
+        if (!class_exists('SecurityHelper') || !SecurityHelper::hasSchemaStamp('cuti_support_atasan_approve', 'v1')) {
+            try {
+                self::db()->getConnection()->exec("
+                    UPDATE `cuti_approval_hierarchy`
+                    SET `tipe_step` = 'Approval',
+                        `step_nama` = 'Approval Atasan Langsung',
+                        `keterangan` = 'Persetujuan tahap 1 oleh Atasan Langsung (otomatis masuk notifikasi lonceng & menu Approve di Mobile GrowOne).'
+                    WHERE `jenis_pegawai` = 'Support System'
+                      AND `tipe_step` = 'Mengetahui'
+                      AND `approver_role` = 'Atasan Langsung'
+                      AND `step_nama` = 'Mengetahui Atasan Langsung'
+                ");
+                if (class_exists('SecurityHelper')) {
+                    SecurityHelper::markSchemaStamp('cuti_support_atasan_approve', 'v1');
+                }
+            } catch (Throwable $e) {
+                error_log('CutiModel migrate cuti_support_atasan_approve error: ' . $e->getMessage());
+            }
+        }
+
         $stampFile = BASE_PATH . '/storage/logs/.schema_cuti_v8_' . date('Y_m_d') . '.stamp';
         if (file_exists($stampFile)) {
             return;
@@ -444,16 +465,16 @@ class CutiModel
                 'approver_jabatan_id' => $jabKepsek['id'],
                 'keterangan' => 'Persetujuan cuti guru oleh Kepala Sekolah unit terkait (ketersediaan guru pengganti & dokumen pendukung).'
             ],
-            // Alur Approval untuk Pegawai Support System / Staff (Default 3 Tahap: Mengetahui Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
+            // Alur Approval untuk Pegawai Support System / Staff (Default 3 Tahap: Approval Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'step_order' => 1,
-                'tipe_step' => 'Mengetahui',
-                'step_nama' => 'Mengetahui Atasan Langsung',
+                'tipe_step' => 'Approval',
+                'step_nama' => 'Approval Atasan Langsung',
                 'approver_role' => 'Atasan Langsung',
                 'approver_jabatan_id' => null,
-                'keterangan' => 'For Info (Mengetahui saja) — otomatis mengirim pemberitahuan ke Atasan Langsung yang diatur pada Penugasan Pegawai tanpa menghambat verifikasi.'
+                'keterangan' => 'Persetujuan tahap 1 oleh Atasan Langsung (otomatis masuk notifikasi lonceng & menu Approve di Mobile GrowOne).'
             ],
             [
                 'unit' => 'Semua',
@@ -2122,12 +2143,14 @@ class CutiModel
         $where = ["1=1"];
         $params = [];
 
-        $uCondList = Auth::unitSqlCondition('p.unit_tugas', $params);
-        if ($uCondList !== '1=1') {
-            $where[] = "({$uCondList})";
-        }
-        if (Auth::isPersonalScope()) {
-            $where[] = Auth::personalPegawaiSqlCondition('cp.pegawai_id', $params);
+        if (empty($filters['bypass_scope']) && class_exists('Auth')) {
+            $uCondList = Auth::unitSqlCondition('p.unit_tugas', $params);
+            if ($uCondList !== '1=1') {
+                $where[] = "({$uCondList})";
+            }
+            if (Auth::isPersonalScope()) {
+                $where[] = Auth::personalPegawaiSqlCondition('cp.pegawai_id', $params);
+            }
         }
 
         if (!empty($filters['status'])) {
@@ -2183,11 +2206,23 @@ class CutiModel
                 cp.*,
                 p.nama as nama_pegawai, p.gelar, p.niy, p.unit_tugas, p.jabatan, p.foto, p.no_wa,
                 j.nama_jenis, j.kode as kode_jenis, j.potong_kuota_tahunan,
-                COALESCE(s.saldo_tahunan, 0) as saldo_saat_ini
+                COALESCE(s.saldo_tahunan, 0) as saldo_saat_ini,
+                pen.atasan_pegawai_id, pen.sk_jabatan, pen.sk_unit
             FROM `cuti_pengajuan` cp
             JOIN `pegawai` p ON p.id = cp.pegawai_id
             JOIN `cuti_jenis` j ON j.id = cp.jenis_cuti_id
             LEFT JOIN `cuti_saldo_pegawai` s ON s.pegawai_id = cp.pegawai_id
+            LEFT JOIN (
+                SELECT pp.pegawai_id,
+                       MAX(pp.atasan_pegawai_id) AS atasan_pegawai_id,
+                       MAX(mj.nama) AS sk_jabatan,
+                       MAX(mu.nama) AS sk_unit
+                FROM `pegawai_penugasan` pp
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE pp.status = 'Aktif'
+                GROUP BY pp.pegawai_id
+            ) pen ON pen.pegawai_id = p.id
             WHERE {$whereSql}
             ORDER BY {$orderBy}
         ", $params);
@@ -2252,6 +2287,164 @@ class CutiModel
             LEFT JOIN `cuti_saldo_pegawai` s ON s.pegawai_id = cp.pegawai_id
             WHERE cp.id = ?
         ", [$id]) ?: null;
+    }
+
+    /**
+     * Cek apakah user yang login saat ini berhak memproses step pending pengajuan cuti
+     */
+    public static function isCurrentUserTurnForStep(
+        ?array $step,
+        string $applicantUnit,
+        array $viewerContext
+    ): bool {
+        if (!$step) {
+            return false;
+        }
+        if (!empty($viewerContext['is_admin'])) {
+            return true;
+        }
+
+        $curPegId = (int)($viewerContext['pegawai_id'] ?? 0);
+        $curJabIds = $viewerContext['jabatan_ids'] ?? [];
+        $curJabNama = trim((string)($viewerContext['jabatan_nama'] ?? ''));
+        $curUnits = $viewerContext['unit_sks'] ?? [];
+
+        $stepPegId = !empty($step['approver_pegawai_id']) ? (int)$step['approver_pegawai_id'] : 0;
+        $stepJabId = !empty($step['approver_jabatan_id']) ? (int)$step['approver_jabatan_id'] : 0;
+        $stepRole  = trim((string)($step['approver_role'] ?? ''));
+
+        if ($stepPegId > 0) {
+            return $curPegId > 0 && $curPegId === $stepPegId;
+        }
+
+        $roleMatches = false;
+        if ($stepJabId > 0 && in_array($stepJabId, $curJabIds, true)) {
+            $roleMatches = true;
+        } elseif ($stepRole !== '' && $curJabNama !== '' && (stripos($curJabNama, $stepRole) !== false || stripos($stepRole, $curJabNama) !== false)) {
+            $roleMatches = true;
+        }
+
+        if (!$roleMatches) {
+            return false;
+        }
+
+        if (self::isUnitScopedApproverRole($stepRole) && $applicantUnit !== '' && strcasecmp($applicantUnit, 'Yayasan') !== 0 && !empty($curUnits)) {
+            foreach ($curUnits as $cu) {
+                if (strcasecmp($cu, $applicantUnit) === 0 || strcasecmp($cu, 'Yayasan') === 0) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Ambil klasifikasi Support System / Guru & Atasan Langsung pegawai dari SK Penugasan aktif
+     */
+    public static function resolvePegawaiSupportAndAtasan(int $pegawaiId): array
+    {
+        $out = [
+            'is_support'        => false,
+            'jenis_pegawai'     => 'Guru',
+            'atasan_pegawai_id' => 0,
+            'jabatan_sk'        => '',
+            'unit_sk'           => 'Yayasan',
+        ];
+        if ($pegawaiId <= 0) {
+            return $out;
+        }
+        try {
+            $row = self::db()->find("
+                SELECT p.unit_tugas, p.jabatan, p.jenis_pegawai,
+                       pp.atasan_pegawai_id, mj.nama AS sk_jabatan, mj.kategori AS sk_kategori, mu.nama AS sk_unit
+                FROM `pegawai` p
+                LEFT JOIN `pegawai_penugasan` pp ON pp.pegawai_id = p.id AND pp.status = 'Aktif'
+                LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                WHERE p.id = ?
+                ORDER BY pp.id DESC
+                LIMIT 1
+            ", [$pegawaiId]);
+            if (!$row) {
+                return $out;
+            }
+            $skKat = strtolower(trim((string)($row['sk_kategori'] ?? '')));
+            $rawJp = strtolower(trim((string)($row['jenis_pegawai'] ?? '')));
+            $rawJab = trim((string)($row['sk_jabatan'] ?? '')) !== '' ? trim((string)$row['sk_jabatan']) : trim((string)($row['jabatan'] ?? ''));
+
+            $isSupport = ($skKat === 'support_system')
+                || ($skKat === '' && (str_contains($rawJp, 'support') || str_contains($rawJp, 'staff') || str_contains($rawJp, 'staf')));
+            $atasanId = !empty($row['atasan_pegawai_id']) ? (int)$row['atasan_pegawai_id'] : 0;
+            if ($atasanId === $pegawaiId) {
+                $atasanId = 0;
+            }
+
+            $out = [
+                'is_support'        => $isSupport,
+                'jenis_pegawai'     => $isSupport ? 'Support System' : 'Guru',
+                'atasan_pegawai_id' => $atasanId,
+                'jabatan_sk'        => $rawJab ?: ($isSupport ? 'Support System' : 'Guru'),
+                'unit_sk'           => trim((string)($row['sk_unit'] ?? '')) ?: (trim((string)($row['unit_tugas'] ?? '')) ?: 'Yayasan'),
+            ];
+        } catch (Throwable $e) {}
+        return $out;
+    }
+
+    /**
+     * Ambil antrean & riwayat cuti bawahan untuk halaman Approve Cuti di Mobile GrowOne
+     */
+    public static function getMobileApprovalQueue(array $viewerContext): array
+    {
+        self::init();
+        $curPegId = (int)($viewerContext['pegawai_id'] ?? 0);
+        $isAdmin  = !empty($viewerContext['is_admin']);
+
+        $pendingAll = self::getPengajuanList([
+            'status'       => 'Pending',
+            'bypass_scope' => true,
+        ]);
+
+        $myTurn = [];
+        foreach ($pendingAll as $row) {
+            if (!$isAdmin && $curPegId > 0 && (int)($row['pegawai_id'] ?? 0) === $curPegId) {
+                continue;
+            }
+            $curStep = $row['current_step'] ?? null;
+            $appUnit = trim((string)($row['sk_unit'] ?? ($row['unit_tugas'] ?? 'Yayasan'))) ?: 'Yayasan';
+            if (self::isCurrentUserTurnForStep($curStep, $appUnit, $viewerContext)) {
+                $myTurn[] = $row;
+            }
+        }
+
+        $hasSubordinates = false;
+        $subordinateRecent = [];
+        if ($curPegId > 0) {
+            try {
+                $subCntRow = self::db()->find(
+                    "SELECT COUNT(*) AS c FROM `pegawai_penugasan` WHERE `status` = 'Aktif' AND `atasan_pegawai_id` = ?",
+                    [$curPegId]
+                );
+                $hasSubordinates = ((int)($subCntRow['c'] ?? 0)) > 0;
+            } catch (Throwable $e) {}
+
+            $allRows = self::getPengajuanList(['bypass_scope' => true]);
+            foreach ($allRows as $r) {
+                if ((int)($r['atasan_pegawai_id'] ?? 0) === $curPegId) {
+                    $subordinateRecent[] = $r;
+                    if (count($subordinateRecent) >= 20) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [
+            'my_turn'            => $myTurn,
+            'subordinate_recent' => $subordinateRecent,
+            'has_subordinates'   => $hasSubordinates || !empty($myTurn),
+        ];
     }
 
     /**
@@ -2651,30 +2844,106 @@ class CutiModel
             $alasanSingkat = mb_strimwidth(trim((string)($cuti['alasan'] ?? '')), 0, 140, '...');
             $applicantPid  = (int)($cuti['pegawai_id'] ?? 0);
 
+            $pegMeta       = self::resolvePegawaiSupportAndAtasan($applicantPid);
+            $isSupportCuti = !empty($pegMeta['is_support']);
+            $atasanPegId   = !empty($step['approver_pegawai_id'])
+                ? (int)$step['approver_pegawai_id']
+                : (int)($pegMeta['atasan_pegawai_id'] ?? 0);
+            $isAtasanStep  = self::isAtasanLangsungRole($stepRole)
+                || ($atasanPegId > 0 && !empty($step['approver_pegawai_id']) && (int)$step['approver_pegawai_id'] === (int)($pegMeta['atasan_pegawai_id'] ?? 0));
+            $mobileApproveUrl = self::buildPublicUrl('/mobile/approve-cuti?highlight=' . $pengajuanId);
+
             if ($includePortalNotif && class_exists('PusatNotifikasiModel')) {
-                PusatNotifikasiModel::sendPersonalNotification(
-                    $targets['user_ids'],
-                    $targets['pegawai_ids'],
-                    [
-                        'judul'            => $isInfoOnly
-                            ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
-                            : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
-                        'pesan'            => $isInfoOnly
-                            ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
-                            : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                        'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
-                        'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
-                        'prioritas'        => $isInfoOnly ? 'info' : 'warning',
-                        'target_platform'  => 'both',
-                        'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
-                        'unit'             => $cutiUnit,
-                        'notify_admins'    => true,
-                        'admin_perm_slugs' => ['cuti.approve'],
-                        'defer_web_push'   => $deferAsync,
-                        'created_by'       => class_exists('Auth') ? Auth::id() : null,
-                        'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
-                    ]
-                );
+                if ($isSupportCuti && $isAtasanStep && $atasanPegId > 0) {
+                    $applicantUids = PusatNotifikasiModel::resolveUserIdsForPegawaiIds([$applicantPid]);
+                    $atasanUids = PusatNotifikasiModel::resolveUserIdsForPegawaiIds([$atasanPegId]);
+                    if (!empty($applicantUids) && count($atasanUids) > 1) {
+                        $filteredAtasan = array_values(array_diff($atasanUids, $applicantUids));
+                        if (!empty($filteredAtasan)) {
+                            $atasanUids = $filteredAtasan;
+                        }
+                    }
+
+                    // 1. Notifikasi langsung ke lonceng Mobile GrowOne (dan Push) Atasan Langsung
+                    if (!empty($atasanUids) || $atasanPegId !== $applicantPid) {
+                        PusatNotifikasiModel::sendPersonalNotification(
+                            $atasanUids,
+                            [$atasanPegId],
+                            [
+                                'judul'           => $isInfoOnly
+                                    ? "ℹ️ Info Cuti Bawahan: {$cuti['nama_pegawai']}"
+                                    : "🏖️ Approve Cuti Bawahan: {$cuti['nama_pegawai']}",
+                                'pesan'           => "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. "
+                                    . ($isInfoOnly ? 'Info untuk diketahui di GrowOne.' : 'Tap untuk langsung Setujui / Tolak di Mobile GrowOne.'),
+                                'link_url'        => '/mobile/approve-cuti?highlight=' . $pengajuanId,
+                                'link_label'      => $isInfoOnly ? 'Lihat di GrowOne' : 'Approve di GrowOne',
+                                'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                                'target_platform' => 'both',
+                                'topic'           => 'cuti_support_atasan_mobile',
+                                'unit'            => $cutiUnit,
+                                'notify_admins'   => false,
+                                'defer_web_push'  => $deferAsync,
+                                'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                                'created_by_name' => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                            ]
+                        );
+                    }
+
+                    // 2. Notifikasi lonceng Web untuk Admin (kecuali Atasan Langsung agar tidak dobel)
+                    $adminTargets = PusatNotifikasiModel::getAdminUserIdsForUnit($cutiUnit, ['cuti.approve']);
+                    $adminUids = array_values(array_filter(
+                        array_map('intval', $adminTargets['user_ids'] ?? []),
+                        static fn($id) => $id > 0 && !in_array($id, $atasanUids, true) && !in_array($id, $applicantUids, true)
+                    ));
+                    if (!empty($adminUids)) {
+                        PusatNotifikasiModel::sendPersonalNotification(
+                            $adminUids,
+                            [],
+                            [
+                                'judul'           => $isInfoOnly
+                                    ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
+                                    : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
+                                'pesan'           => $isInfoOnly
+                                    ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                                    : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                                'link_url'        => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
+                                'link_label'      => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
+                                'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                                'target_platform' => 'web',
+                                'topic'           => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
+                                'unit'            => $cutiUnit,
+                                'notify_admins'   => false,
+                                'defer_web_push'  => $deferAsync,
+                                'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                                'created_by_name' => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                            ]
+                        );
+                    }
+                } else {
+                    PusatNotifikasiModel::sendPersonalNotification(
+                        $targets['user_ids'],
+                        $targets['pegawai_ids'],
+                        [
+                            'judul'            => $isInfoOnly
+                                ? "Info Pengajuan Cuti (Mengetahui): {$cuti['nama_pegawai']}"
+                                : "Perlu Approval Cuti (Tahap {$stepOrder}): {$cuti['nama_pegawai']}",
+                            'pesan'            => $isInfoOnly
+                                ? "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                                : "[{$noCuti}] {$cuti['nama_pegawai']} ({$cuti['unit_tugas']}) mengajukan {$cuti['nama_jenis']} ({$cuti['jumlah_hari']} hari: {$tglDisp}). Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                            'link_url'         => $isInfoOnly ? '/kelola-cuti?tab=pengajuan' : '/kelola-cuti?tab=approve',
+                            'link_label'       => $isInfoOnly ? 'Lihat Detail Cuti' : 'Proses Approval Cuti',
+                            'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                            'target_platform'  => 'both',
+                            'topic'            => $isInfoOnly ? 'cuti_pegawai_info' : 'cuti_pegawai_approval',
+                            'unit'             => $cutiUnit,
+                            'notify_admins'    => true,
+                            'admin_perm_slugs' => ['cuti.approve'],
+                            'defer_web_push'   => $deferAsync,
+                            'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                            'created_by_name'  => $cuti['nama_pegawai'] ?? 'Sistem Cuti Pegawai',
+                        ]
+                    );
+                }
             }
 
             // Pilih penerima WhatsApp SECARA KETAT mengikuti Hierarki Approval Cuti tahap ini!
@@ -2760,6 +3029,9 @@ class CutiModel
                         . "Detail di Portal:\n{$portalDetailUrl}\n\n"
                         . "_Pemberitahuan otomatis sesuai Hierarki Cuti (Mengetahui / For Info — tidak memerlukan klik persetujuan)._";
                 } else {
+                    $growOneLine = ($isSupportCuti && $isAtasanStep)
+                        ? "\n\nAtau approve langsung di Mobile GrowOne:\n{$mobileApproveUrl}"
+                        : '';
                     $waBody = "*🏖️ PERMOHONAN APPROVAL CUTI (TAHAP {$stepOrder})*\n\n"
                         . "Yth. *{$apNama}* ({$stepRole})\n"
                         . "No. Cuti : {$noCuti}\n"
@@ -2771,7 +3043,8 @@ class CutiModel
                         . "Alasan   : {$alasanSingkat}\n"
                         . "Tahap    : *Tahap {$stepOrder} — {$stepNama}*\n\n"
                         . "Klik *Link Approve Langsung* di bawah ini untuk menyetujui atau menolak pengajuan:\n"
-                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl) . "\n\n"
+                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl)
+                        . $growOneLine . "\n\n"
                         . "_Tautan ini khusus untuk giliran approval Anda sesuai Hierarki Cuti Portal BIP._";
                 }
 

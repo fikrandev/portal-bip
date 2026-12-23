@@ -874,15 +874,26 @@ class PortalGuruController
         }
 
         $pendingApproveIzinCount = 0;
+        $pendingApproveCutiCount = 0;
         $hasIzinSubordinates = false;
+        $hasCutiSubordinates = false;
+        $mobCtx = self::buildMobileIzinViewerContext($teacher);
         try {
             $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
             if (is_file($izinModelFile)) {
                 require_once $izinModelFile;
-                $mobCtx = self::buildMobileIzinViewerContext($teacher);
                 $mobQueue = IzinPegawaiModel::getMobileApprovalQueue($mobCtx);
                 $pendingApproveIzinCount = count($mobQueue['my_turn'] ?? []);
                 $hasIzinSubordinates = !empty($mobQueue['has_subordinates']);
+            }
+        } catch (Throwable $e) {}
+        try {
+            $cutiModelFile = MODULES_PATH . '/kelola-cuti/models/CutiModel.php';
+            if (is_file($cutiModelFile)) {
+                require_once $cutiModelFile;
+                $cutiQueue = CutiModel::getMobileApprovalQueue($mobCtx);
+                $pendingApproveCutiCount = count($cutiQueue['my_turn'] ?? []);
+                $hasCutiSubordinates = !empty($cutiQueue['has_subordinates']);
             }
         } catch (Throwable $e) {}
 
@@ -913,7 +924,9 @@ class PortalGuruController
             'pendingGrades' => $pendingGrades,
             'classReports' => $classReports,
             'pendingApproveIzinCount' => $pendingApproveIzinCount,
-            'hasIzinSubordinates' => $hasIzinSubordinates,
+            'pendingApproveCutiCount' => $pendingApproveCutiCount,
+            'hasIzinSubordinates' => $hasIzinSubordinates || $hasCutiSubordinates,
+            'hasCutiSubordinates' => $hasCutiSubordinates,
         ]);
     }
 
@@ -5196,6 +5209,19 @@ class PortalGuruController
             $substituteList = [];
         }
 
+        $pendingApproveCutiCount = 0;
+        $hasCutiSubordinates = false;
+        try {
+            $cutiModelFile = MODULES_PATH . '/kelola-cuti/models/CutiModel.php';
+            if (is_file($cutiModelFile)) {
+                require_once $cutiModelFile;
+                $mobCtx = self::buildMobileIzinViewerContext($teacher);
+                $cutiQueue = CutiModel::getMobileApprovalQueue($mobCtx);
+                $pendingApproveCutiCount = count($cutiQueue['my_turn'] ?? []);
+                $hasCutiSubordinates = !empty($cutiQueue['has_subordinates']);
+            }
+        } catch (Throwable $e) {}
+
         self::render('cuti', [
             'pageTitle' => 'Pengajuan Cuti Pegawai',
             'activeTab' => 'cuti',
@@ -5206,8 +5232,160 @@ class PortalGuruController
             'teachersList' => $substituteList,
             'userUnit' => $myUnit,
             'userJenis' => $myJenis,
-            'isSupport' => $isSupport
+            'isSupport' => $isSupport,
+            'pendingApproveCutiCount' => $pendingApproveCutiCount,
+            'hasCutiSubordinates' => $hasCutiSubordinates,
         ]);
+    }
+
+    /**
+     * Halaman Mobile GrowOne: Approve Cuti Bawahan (Support System / Atasan Langsung & Hierarki)
+     */
+    public static function approveCuti(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-cuti/models/CutiModel.php';
+        CutiModel::init();
+
+        $viewerContext = self::buildMobileIzinViewerContext($teacher);
+        $queue = CutiModel::getMobileApprovalQueue($viewerContext);
+        $highlightId = !empty($_GET['highlight']) ? (int)$_GET['highlight'] : 0;
+
+        self::render('approve_cuti', [
+            'pageTitle'         => 'Approve Cuti Bawahan',
+            'activeTab'         => 'cuti',
+            'teacher'           => $teacher,
+            'myTurn'            => $queue['my_turn'] ?? [],
+            'subordinateRecent' => $queue['subordinate_recent'] ?? [],
+            'hasSubordinates'   => !empty($queue['has_subordinates']),
+            'highlightId'       => $highlightId,
+            'viewerContext'     => $viewerContext,
+        ]);
+    }
+
+    /**
+     * API JSON: Proses Setujui / Tolak Cuti dari Mobile GrowOne
+     */
+    public static function processApproveCuti(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-cuti/models/CutiModel.php';
+        CutiModel::init();
+
+        try {
+            $pengajuanId = (int)($_POST['pengajuan_id'] ?? 0);
+            $stepOrder   = max(1, (int)($_POST['step_order'] ?? 1));
+            $keputusan   = trim((string)($_POST['keputusan'] ?? ''));
+            $catatan     = trim((string)($_POST['catatan_approval'] ?? ''));
+
+            if ($pengajuanId <= 0) {
+                throw new Exception('ID pengajuan cuti tidak valid.');
+            }
+            if (!in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+                throw new Exception('Keputusan harus Disetujui atau Ditolak.');
+            }
+            if ($keputusan === 'Ditolak' && $catatan === '') {
+                throw new Exception('Alasan penolakan wajib diisi jika menolak pengajuan cuti.');
+            }
+
+            $viewerContext = self::buildMobileIzinViewerContext($teacher);
+            $cuti = CutiModel::getPengajuanById($pengajuanId);
+            if (!$cuti) {
+                throw new Exception('Data pengajuan cuti tidak ditemukan.');
+            }
+            if (($cuti['status'] ?? '') !== 'Pending') {
+                throw new Exception('Pengajuan cuti ini sudah selesai diproses (' . ($cuti['status'] ?? '-') . ').');
+            }
+            if (empty($viewerContext['is_admin']) && (int)($cuti['pegawai_id'] ?? 0) === (int)($viewerContext['pegawai_id'] ?? 0)) {
+                throw new Exception('Anda tidak dapat menyetujui pengajuan cuti Anda sendiri.');
+            }
+
+            $steps = Database::getInstance()->findAll(
+                "SELECT * FROM `cuti_pengajuan_step` WHERE `pengajuan_id` = ? ORDER BY `step_order` ASC",
+                [$pengajuanId]
+            );
+            $targetStep = null;
+            foreach ($steps as $st) {
+                if ((int)$st['step_order'] === $stepOrder && ($st['status'] ?? '') === 'Pending') {
+                    $targetStep = $st;
+                    break;
+                }
+            }
+            if (!$targetStep) {
+                foreach ($steps as $st) {
+                    if (($st['status'] ?? '') === 'Pending') {
+                        $targetStep = $st;
+                        $stepOrder = (int)$st['step_order'];
+                        break;
+                    }
+                }
+            }
+            if (!$targetStep) {
+                throw new Exception('Tidak ada tahapan approval cuti yang menunggu persetujuan.');
+            }
+            if (!CutiModel::isCurrentUserTurnForStep($targetStep, (string)($cuti['unit_tugas'] ?? 'Yayasan'), $viewerContext)) {
+                throw new Exception('Tahap ini bukan giliran jabatan/akun Anda untuk menyetujui.');
+            }
+
+            $userId = (int)($viewerContext['user_id'] ?? 0) ?: null;
+            $userName = trim((string)($teacher['name'] ?? 'Atasan Langsung'));
+            $jabTitle = trim((string)($viewerContext['jabatan_nama'] ?? ''));
+            $approverDisplay = ($jabTitle !== '' && stripos($userName, $jabTitle) === false && !in_array($jabTitle, ['Pegawai', 'User'], true))
+                ? ($userName . ' (' . $jabTitle . ')')
+                : $userName;
+
+            CutiModel::approvePengajuanStep($pengajuanId, $stepOrder, $keputusan, $catatan, $userId, $approverDisplay, false);
+
+            try {
+                Database::getInstance()->query(
+                    "UPDATE `cuti_approval_tokens` SET `used_at` = NOW() WHERE `pengajuan_id` = ? AND `step_order` = ?",
+                    [$pengajuanId, $stepOrder]
+                );
+            } catch (Throwable $e) {}
+
+            $updated = CutiModel::getPengajuanById($pengajuanId);
+            $nextStepNama = '';
+            if ($updated && ($updated['status'] ?? '') === 'Pending') {
+                $nextRow = Database::getInstance()->find(
+                    "SELECT step_order, step_nama FROM `cuti_pengajuan_step` WHERE `pengajuan_id` = ? AND `status` = 'Pending' ORDER BY `step_order` ASC LIMIT 1",
+                    [$pengajuanId]
+                );
+                if ($nextRow) {
+                    $nextStepNama = 'Tahap ' . (int)$nextRow['step_order'] . ' (' . ($nextRow['step_nama'] ?? '') . ')';
+                }
+            }
+
+            $finalStatus = (string)($updated['status'] ?? $keputusan);
+            if ($keputusan === 'Ditolak') {
+                $msg = 'Pengajuan cuti telah DITOLAK & notifikasi dikirim ke pemohon.';
+            } elseif ($finalStatus === 'Disetujui') {
+                $msg = 'Cuti DISETUJUI FINAL, saldo telah dipotong, & notifikasi dikirim ke pemohon.';
+            } else {
+                $msg = "Tahap {$stepOrder} disetujui! Notifikasi diteruskan ke {$nextStepNama}.";
+            }
+
+            echo json_encode([
+                'success'        => true,
+                'message'        => $msg,
+                'final_status'   => $finalStatus,
+                'next_step_nama' => $nextStepNama,
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
     }
 
     /**

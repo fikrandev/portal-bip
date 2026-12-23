@@ -83,6 +83,24 @@
         <span>+ Ajukan Permohonan Cuti Baru</span>
     </button>
 
+    <?php if (!empty($pendingApproveCutiCount) || !empty($hasCutiSubordinates)): ?>
+    <!-- Shortcut Approve Cuti Bawahan -->
+    <a href="<?= url('mobile/approve-cuti') ?>" class="flex items-center justify-between gap-3 bg-sky-50 hover:bg-sky-100/80 border border-sky-200 rounded-2xl p-3 press-bounce">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center text-base shrink-0">🏖️</div>
+            <div class="min-w-0">
+                <div class="text-xs font-extrabold text-sky-950 truncate">Approve Cuti Bawahan</div>
+                <div class="text-[10.5px] text-sky-800/85 truncate">
+                    <?= !empty($pendingApproveCutiCount) ? ((int)$pendingApproveCutiCount . ' pengajuan cuti menunggu persetujuan Anda') : 'Lihat & proses cuti tim / bawahan Anda' ?>
+                </div>
+            </div>
+        </div>
+        <span class="px-2.5 py-1 rounded-full <?= !empty($pendingApproveCutiCount) ? 'bg-rose-500 text-white' : 'bg-white text-sky-800 border border-sky-200' ?> text-[10px] font-extrabold shrink-0">
+            <?= !empty($pendingApproveCutiCount) ? ((int)$pendingApproveCutiCount . ' Menunggu') : 'Buka' ?>
+        </span>
+    </a>
+    <?php endif; ?>
+
     <!-- 3. Leave History & Approval Timeline -->
     <div class="space-y-3 pt-1">
         <div class="flex items-center justify-between px-1 text-xs">
