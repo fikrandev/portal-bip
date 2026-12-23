@@ -2312,8 +2312,7 @@ class PersuratanModel
 
             $whereSql = implode(' AND ', $where);
             $rows = self::db()->findAll("
-                SELECT id, nis, nisn, nama_lengkap, nama, tempat_lahir, tgl_lahir, tanggal_lahir,
-                       jenis_kelamin, no_nik, jenjang, kelas, tahun_ajaran, alamat, no_hp, nama_ayah, nama_ibu
+                SELECT *
                 FROM `siswa`
                 WHERE {$whereSql}
                 ORDER BY kelas ASC, COALESCE(NULLIF(TRIM(nama_lengkap), ''), nama) ASC
@@ -2322,12 +2321,15 @@ class PersuratanModel
 
             $items = [];
             foreach ($rows as $r) {
-                $namaSiswa = trim((string)($r['nama_lengkap'] ?: ($r['nama'] ?? '')));
+                $namaSiswa = trim((string)($r['nama_lengkap'] ?? ($r['nama'] ?? '')));
+                if ($namaSiswa === '') {
+                    $namaSiswa = trim((string)($r['nama'] ?? ''));
+                }
                 $nis = trim((string)($r['nis'] ?? ''));
                 $nisn = trim((string)($r['nisn'] ?? ''));
                 $nisNisn = implode(' / ', array_values(array_filter([$nis, $nisn], fn($v) => $v !== '')));
                 $tmpLahir = trim((string)($r['tempat_lahir'] ?? ''));
-                $tglRaw = trim((string)($r['tanggal_lahir'] ?: ($r['tgl_lahir'] ?? '')));
+                $tglRaw = trim((string)($r['tanggal_lahir'] ?? ($r['tgl_lahir'] ?? '')));
                 $tglFmt = self::formatDateId($tglRaw);
                 $ttl = implode(', ', array_values(array_filter([$tmpLahir, $tglFmt], fn($v) => $v !== '')));
                 $jenj = strtoupper(trim((string)($r['jenjang'] ?? 'SD')));
@@ -2397,9 +2399,7 @@ class PersuratanModel
 
             $whereSql = implode(' AND ', $where);
             $rows = self::db()->findAll("
-                SELECT p.id, p.nama, p.gelar, p.niy, p.nik, p.tempat_lahir, p.tanggal_lahir,
-                       p.jenis_kelamin, p.jabatan, p.unit_tugas, p.jenis_pegawai, p.status_kerja,
-                       p.no_wa, p.email, p.alamat
+                SELECT p.*
                 FROM `pegawai` p
                 WHERE {$whereSql}
                 ORDER BY p.nama ASC
@@ -2451,11 +2451,13 @@ class PersuratanModel
                         'unit_tugas'           => $unitTugas,
                         'unit'                 => $unitTugas,
                         'jenis_pegawai'        => trim((string)($r['jenis_pegawai'] ?? '')),
-                        'status_kerja'         => trim((string)($r['status_kerja'] ?? '')),
-                        'no_wa'                => trim((string)($r['no_wa'] ?? '')),
-                        'no_hp'                => trim((string)($r['no_wa'] ?? '')),
+                        'status_kerja'         => trim((string)($r['status_kerja'] ?? ($r['status_pegawai'] ?? ''))),
+                        'no_wa'                => trim((string)($r['no_wa'] ?? ($r['no_hp'] ?? ''))),
+                        'no_hp'                => trim((string)($r['no_wa'] ?? ($r['no_hp'] ?? ''))),
                         'email'                => trim((string)($r['email'] ?? '')),
-                        'alamat'               => trim((string)($r['alamat'] ?? '')),
+                        'alamat'               => trim((string)($r['alamat_domisili'] ?? ($r['alamat_ktp'] ?? ($r['alamat'] ?? '')))),
+                        'alamat_domisili'      => trim((string)($r['alamat_domisili'] ?? '')),
+                        'alamat_ktp'           => trim((string)($r['alamat_ktp'] ?? '')),
                     ],
                 ];
             }

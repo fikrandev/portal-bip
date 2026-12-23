@@ -1567,6 +1567,15 @@ function fetchSubjectLookup(openDropdown = true) {
         .then(r => r.json())
         .then(res => {
             if (!ddEl) return;
+            if (res && res.success === false) {
+                ddEl.innerHTML = '';
+                const errDiv = document.createElement('div');
+                errDiv.className = 'p-3 text-xs text-rose-600';
+                errDiv.textContent = res.message || 'Gagal memuat data pencarian.';
+                ddEl.appendChild(errDiv);
+                if (openDropdown) ddEl.classList.remove('hidden');
+                return;
+            }
             const items = (res && res.success && Array.isArray(res.items)) ? res.items : [];
             if (!items.length) {
                 ddEl.innerHTML = `<div class="p-3 text-xs text-slate-500">Tidak ada data ${modalCurrentSubjectType === 'siswa' ? 'siswa' : 'guru/pegawai'} yang cocok.${unitVal ? ' Coba centang <strong>Semua Unit</strong> di kanan atas.' : ''}</div>`;

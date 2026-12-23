@@ -188,8 +188,18 @@ class PersuratanController
         $query = trim((string)($_GET['q'] ?? ''));
         $limit = max(1, min(60, (int)($_GET['limit'] ?? 40)));
 
-        $items = PersuratanModel::searchSubjectForTemplate($type, $unit, $query, $limit);
-        echo json_encode(['success' => true, 'items' => $items]);
+        try {
+            $items = PersuratanModel::searchSubjectForTemplate($type, $unit, $query, $limit);
+            echo json_encode(['success' => true, 'items' => $items]);
+        } catch (Throwable $e) {
+            error_log('PersuratanController::apiSubjectSearch error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode([
+                'success' => false,
+                'items'   => [],
+                'message' => 'Gagal memuat data pencarian: ' . $e->getMessage(),
+            ]);
+        }
         exit;
     }
 
