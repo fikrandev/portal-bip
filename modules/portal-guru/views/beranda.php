@@ -197,51 +197,27 @@ if ($hourNow < 11) {
     </a>
     <?php endif; ?>
 
-    <?php if (!empty($ketuaBpiGroups) || !empty($ketuaQuranGroups)):
-        $hasBothKetua = !empty($ketuaBpiGroups) && !empty($ketuaQuranGroups);
-        $bpiNamesStr = implode(' • ', array_map(static fn($g) => (string)($g['nama_kelompok'] ?? ''), $ketuaBpiGroups ?? []));
-        $quranNamesStr = implode(' • ', array_map(static fn($g) => (string)($g['nama_grup'] ?? ''), $ketuaQuranGroups ?? []));
+    <?php if (!empty($ketuaQuranGroups)):
+        $quranNamesStr = implode(' • ', array_map(static fn($g) => (string)($g['nama_grup'] ?? ''), $ketuaQuranGroups));
     ?>
-    <!-- Panel Ketua BPI & Ketua Qur'an -->
+    <!-- Panel Ketua Qur'an -->
     <div class="space-y-2">
         <div class="flex items-center gap-1.5 px-1">
             <span class="text-xs">👑</span>
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Panel Ketua Pembinaan</h3>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">Panel Ketua Qur'an</h3>
         </div>
-        <div class="grid <?= $hasBothKetua ? 'grid-cols-2' : 'grid-cols-1' ?> gap-2.5">
-            <?php if (!empty($ketuaBpiGroups)): ?>
-                <a href="<?= url('mobile/rekap-bpi?open_absen=1') ?>"
-                   class="bg-gradient-to-br from-teal-600 to-emerald-700 rounded-3xl p-3.5 text-white shadow-md shadow-teal-600/20 flex <?= $hasBothKetua ? 'flex-col justify-between gap-2' : 'items-center justify-between gap-3' ?> press-bounce">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-lg shrink-0">🤝</div>
-                        <div class="min-w-0">
-                            <span class="inline-block px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-extrabold uppercase">Ketua BPI</span>
-                            <h4 class="font-black text-xs leading-tight mt-0.5">Absen BPI Anggota</h4>
-                            <p class="text-[10px] text-teal-100 truncate"><?= e($bpiNamesStr) ?></p>
-                        </div>
-                    </div>
-                    <?php if (!$hasBothKetua): ?>
-                        <span class="px-3 py-1.5 rounded-xl bg-white text-teal-700 text-[10.5px] font-black shrink-0">+ Absen</span>
-                    <?php endif; ?>
-                </a>
-            <?php endif; ?>
-            <?php if (!empty($ketuaQuranGroups)): ?>
-                <a href="<?= url('mobile/hafalan-quran?open_input=1') ?>"
-                   class="bg-gradient-to-br from-emerald-600 to-green-700 rounded-3xl p-3.5 text-white shadow-md shadow-emerald-600/20 flex <?= $hasBothKetua ? 'flex-col justify-between gap-2' : 'items-center justify-between gap-3' ?> press-bounce">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-lg shrink-0">📖</div>
-                        <div class="min-w-0">
-                            <span class="inline-block px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-extrabold uppercase">Ketua Qur'an</span>
-                            <h4 class="font-black text-xs leading-tight mt-0.5">Setoran Hafalan</h4>
-                            <p class="text-[10px] text-emerald-100 truncate"><?= e($quranNamesStr) ?></p>
-                        </div>
-                    </div>
-                    <?php if (!$hasBothKetua): ?>
-                        <span class="px-3 py-1.5 rounded-xl bg-white text-emerald-700 text-[10.5px] font-black shrink-0">+ Input</span>
-                    <?php endif; ?>
-                </a>
-            <?php endif; ?>
-        </div>
+        <a href="<?= url('mobile/hafalan-quran?open_input=1') ?>"
+           class="bg-gradient-to-br from-emerald-600 to-green-700 rounded-3xl p-3.5 text-white shadow-md shadow-emerald-600/20 flex items-center justify-between gap-3 press-bounce">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-lg shrink-0">📖</div>
+                <div class="min-w-0">
+                    <span class="inline-block px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-extrabold uppercase">Ketua Qur'an</span>
+                    <h4 class="font-black text-xs leading-tight mt-0.5">Setoran Hafalan</h4>
+                    <p class="text-[10px] text-emerald-100 truncate"><?= e($quranNamesStr) ?></p>
+                </div>
+            </div>
+            <span class="px-3 py-1.5 rounded-xl bg-white text-emerald-700 text-[10.5px] font-black shrink-0">+ Input</span>
+        </a>
     </div>
     <?php endif; ?>
 

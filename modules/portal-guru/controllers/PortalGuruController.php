@@ -897,20 +897,8 @@ class PortalGuruController
             }
         } catch (Throwable $e) {}
 
-        $ketuaBpiGroups = [];
         $ketuaQuranGroups = [];
         if ($guruIdForIbadah > 0) {
-            try {
-                $bpiModelFile = MODULES_PATH . '/kelola-bpi-guru/models/BpiGuruModel.php';
-                if (is_file($bpiModelFile)) {
-                    require_once $bpiModelFile;
-                    BpiGuruModel::init();
-                }
-                $ketuaBpiGroups = $db->findAll(
-                    "SELECT id, nama_kelompok, unit FROM `bpi_kelompok_upa` WHERE is_active = 1 AND (ketua_pegawai_id = ? OR pembina_pegawai_id = ?) ORDER BY id ASC",
-                    [$guruIdForIbadah, $guruIdForIbadah]
-                );
-            } catch (Throwable $e) {}
             try {
                 $quranModelFile = MODULES_PATH . '/kelola-quran-pegawai/models/QuranPegawaiModel.php';
                 if (is_file($quranModelFile)) {
@@ -954,7 +942,6 @@ class PortalGuruController
             'pendingApproveCutiCount' => $pendingApproveCutiCount,
             'hasIzinSubordinates' => $hasIzinSubordinates || $hasCutiSubordinates,
             'hasCutiSubordinates' => $hasCutiSubordinates,
-            'ketuaBpiGroups' => $ketuaBpiGroups,
             'ketuaQuranGroups' => $ketuaQuranGroups,
         ]);
     }
