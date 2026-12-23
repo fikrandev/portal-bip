@@ -431,7 +431,7 @@ class BpiGuruModel
                 WHERE `id` = ?
             ", [$namaKelompok, $ketuaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $id]);
             if ($ketuaPegId !== null) {
-                self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$id, $ketuaPegId]);
+                self::db()->query("INSERT IGNORE INTO `bpi_kelompok_upa_anggota` (`kelompok_id`, `pegawai_id`) VALUES (?, ?)", [$id, $ketuaPegId]);
             }
             return $id;
         }
@@ -444,7 +444,7 @@ class BpiGuruModel
         ", [$namaKelompok, $ketuaPegId, $pembinaManual, $unit, $hari, $waktu, $lokasi, $keterangan, $userId]);
         $newId = (int)self::db()->lastInsertId();
         if ($newId > 0 && $ketuaPegId !== null) {
-            self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$newId, $ketuaPegId]);
+            self::db()->query("INSERT IGNORE INTO `bpi_kelompok_upa_anggota` (`kelompok_id`, `pegawai_id`) VALUES (?, ?)", [$newId, $ketuaPegId]);
         }
         return $newId;
     }
@@ -471,8 +471,8 @@ class BpiGuruModel
         $pid = ($pegawaiId !== null && $pegawaiId > 0) ? $pegawaiId : null;
         self::db()->query("UPDATE `bpi_kelompok_upa` SET `ketua_pegawai_id` = ?, `pembina_pegawai_id` = NULL, `updated_at` = NOW() WHERE `id` = ?", [$pid, $kelompokId]);
         if ($pid !== null) {
-            // Keluarkan dari anggota kelompok yang sama agar tidak dobel
-            self::db()->query("DELETE FROM `bpi_kelompok_upa_anggota` WHERE `kelompok_id` = ? AND `pegawai_id` = ?", [$kelompokId, $pid]);
+            // Pastikan Ketua otomatis masuk sebagai anggota BPI kelompok ini agar ikut absen & rekap
+            self::db()->query("INSERT IGNORE INTO `bpi_kelompok_upa_anggota` (`kelompok_id`, `pegawai_id`) VALUES (?, ?)", [$kelompokId, $pid]);
         }
         return true;
     }
@@ -488,15 +488,9 @@ class BpiGuruModel
         if ($kelompokId <= 0 || $pegawaiId <= 0) {
             return false;
         }
-        $k = self::db()->find("SELECT ketua_pegawai_id, pembina_pegawai_id FROM `bpi_kelompok_upa` WHERE `id` = ? LIMIT 1", [$kelompokId]);
+        $k = self::db()->find("SELECT id FROM `bpi_kelompok_upa` WHERE `id` = ? LIMIT 1", [$kelompokId]);
         if (!$k) {
             return false;
-        }
-        if ((int)($k['ketua_pegawai_id'] ?? 0) === $pegawaiId) {
-            self::db()->query("UPDATE `bpi_kelompok_upa` SET `ketua_pegawai_id` = NULL WHERE `id` = ?", [$kelompokId]);
-        }
-        if ((int)($k['pembina_pegawai_id'] ?? 0) === $pegawaiId) {
-            self::db()->query("UPDATE `bpi_kelompok_upa` SET `pembina_pegawai_id` = NULL WHERE `id` = ?", [$kelompokId]);
         }
         self::db()->query("INSERT IGNORE INTO `bpi_kelompok_upa_anggota` (`kelompok_id`, `pegawai_id`) VALUES (?, ?)", [$kelompokId, $pegawaiId]);
         return true;

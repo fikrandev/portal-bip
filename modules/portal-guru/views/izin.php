@@ -37,6 +37,24 @@
         </div>
     </div>
 
+    <?php if (!empty($pendingApproveIzinCount) || !empty($hasIzinSubordinates)): ?>
+    <!-- Shortcut Approve Izin Bawahan -->
+    <a href="<?= url('mobile/approve-izin') ?>" class="flex items-center justify-between gap-3 bg-amber-50 hover:bg-amber-100/80 border border-amber-200 rounded-2xl p-3 press-bounce">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center text-base shrink-0">✅</div>
+            <div class="min-w-0">
+                <div class="text-xs font-extrabold text-amber-950 truncate">Approve Izin Bawahan</div>
+                <div class="text-[10.5px] text-amber-800/85 truncate">
+                    <?= !empty($pendingApproveIzinCount) ? ((int)$pendingApproveIzinCount . ' pengajuan menunggu persetujuan Anda') : 'Lihat & proses izin tim / bawahan Anda' ?>
+                </div>
+            </div>
+        </div>
+        <span class="px-2.5 py-1 rounded-full <?= !empty($pendingApproveIzinCount) ? 'bg-rose-500 text-white' : 'bg-white text-amber-800 border border-amber-200' ?> text-[10px] font-extrabold shrink-0">
+            <?= !empty($pendingApproveIzinCount) ? ((int)$pendingApproveIzinCount . ' Menunggu') : 'Buka' ?>
+        </span>
+    </a>
+    <?php endif; ?>
+
     <!-- 2. Dual Action Buttons (2 Jenis Izin) -->
     <div class="grid grid-cols-2 gap-2.5">
         

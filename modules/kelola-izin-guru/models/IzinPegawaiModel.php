@@ -191,6 +191,29 @@ class IzinPegawaiModel
         } catch (Throwable $e) {}
 
         self::seedDefaultHierarki();
+
+        // Migrasi v1: ubah default tahap 1 Support System dari "Mengetahui" ke "Approval Atasan Langsung"
+        if (!class_exists('SecurityHelper') || !SecurityHelper::hasSchemaStamp('izin_support_atasan_approve', 'v1')) {
+            try {
+                $pdo->exec("
+                    UPDATE `izin_approval_hierarchy`
+                    SET `tipe_step` = 'Approval',
+                        `step_nama` = 'Approval Atasan Langsung',
+                        `keterangan` = 'Persetujuan tahap 1 oleh Atasan Langsung (otomatis masuk notifikasi & menu Approve di Mobile GrowOne).',
+                        `updated_at` = NOW()
+                    WHERE `jenis_pegawai` = 'Support System'
+                      AND `tipe_step` = 'Mengetahui'
+                      AND `approver_role` = 'Atasan Langsung'
+                      AND `step_nama` = 'Mengetahui Atasan Langsung'
+                ");
+                if (class_exists('SecurityHelper')) {
+                    SecurityHelper::markSchemaStamp('izin_support_atasan_approve', 'v1');
+                }
+            } catch (Throwable $e) {
+                error_log('IzinPegawaiModel migrate izin_support_atasan_approve error: ' . $e->getMessage());
+            }
+        }
+
         self::backfillUnsteppedIzin();
         self::ensureModuleAndPermissions();
     }
@@ -319,17 +342,17 @@ class IzinPegawaiModel
                 'approver_jabatan_id' => $jabKepsek['id'],
                 'keterangan' => 'Persetujuan izin guru oleh Kepala Sekolah unit jenjang (PAUD/SD/SMP/SMA).'
             ],
-            // Alur Support System / Staff (Default 3 Tahap: Mengetahui Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
+            // Alur Support System / Staff (Default 3 Tahap: Approval Atasan Langsung -> Verifikasi HRD -> Approval Sekretaris Yayasan)
             [
                 'unit' => 'Semua',
                 'jenis_pegawai' => 'Support System',
                 'jenis_izin' => 'Semua',
                 'step_order' => 1,
-                'tipe_step' => 'Mengetahui',
-                'step_nama' => 'Mengetahui Atasan Langsung',
+                'tipe_step' => 'Approval',
+                'step_nama' => 'Approval Atasan Langsung',
                 'approver_role' => 'Atasan Langsung',
                 'approver_jabatan_id' => null,
-                'keterangan' => 'For Info (Mengetahui saja) — otomatis mengirim pemberitahuan ke Atasan Langsung yang diatur pada Penugasan Pegawai tanpa menghambat verifikasi.'
+                'keterangan' => 'Persetujuan tahap 1 oleh Atasan Langsung (otomatis masuk notifikasi & menu Approve di Mobile GrowOne).'
             ],
             [
                 'unit' => 'Semua',
@@ -1052,29 +1075,100 @@ class IzinPegawaiModel
                 }
             }
 
+            $isSupportIzin = strcasecmp((string)($izin['jenis_pegawai'] ?? ''), 'Support System') === 0;
+            $atasanPegId   = !empty($step['approver_pegawai_id'])
+                ? (int)$step['approver_pegawai_id']
+                : (!empty($izin['atasan_pegawai_id']) ? (int)$izin['atasan_pegawai_id'] : 0);
+            $isAtasanStep  = self::isAtasanLangsungRole($stepRole)
+                || ($atasanPegId > 0 && !empty($step['approver_pegawai_id']) && (int)$step['approver_pegawai_id'] === (int)($izin['atasan_pegawai_id'] ?? 0));
+            $mobileApproveUrl = self::buildPublicUrl('/mobile/approve-izin?highlight=' . $izinId);
+
             if ($includePortalNotif && class_exists('PusatNotifikasiModel')) {
-                PusatNotifikasiModel::sendPersonalNotification(
-                    $targetUids,
-                    $targets['pegawai_ids'],
-                    [
-                        'judul'            => $isInfoOnly
-                            ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
-                            : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
-                        'pesan'            => $isInfoOnly
-                            ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
-                            : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
-                        'link_url'         => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
-                        'link_label'       => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
-                        'prioritas'        => $isInfoOnly ? 'info' : 'warning',
-                        'target_platform'  => 'both',
-                        'topic'            => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
-                        'unit'             => $izinUnit,
-                        'notify_admins'    => true,
-                        'admin_perm_slugs' => ['izin_guru.approve'],
-                        'created_by'       => class_exists('Auth') ? Auth::id() : null,
-                        'created_by_name'  => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
-                    ]
-                );
+                if ($isSupportIzin && $isAtasanStep && $atasanPegId > 0) {
+                    // 1. Notifikasi langsung ke Mobile GrowOne Atasan Langsung
+                    $atasanUids = PusatNotifikasiModel::resolveUserIdsForPegawaiIds([$atasanPegId]);
+                    if ($applicantUid > 0 && count($atasanUids) > 1) {
+                        $filteredAtasan = array_values(array_filter($atasanUids, static fn($id) => (int)$id !== $applicantUid));
+                        if (!empty($filteredAtasan)) {
+                            $atasanUids = $filteredAtasan;
+                        }
+                    }
+                    if (!empty($atasanUids) || $atasanPegId !== $applicantPid) {
+                        PusatNotifikasiModel::sendPersonalNotification(
+                            $atasanUids,
+                            [$atasanPegId],
+                            [
+                                'judul'           => $isInfoOnly
+                                    ? "ℹ️ Info Izin Bawahan: {$izin['nama_pegawai']}"
+                                    : "📋 Approve Izin Bawahan: {$izin['nama_pegawai']}",
+                                'pesan'           => "{$izin['nama_pegawai']} ({$izin['jabatan_sk']} • {$izin['unit_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. "
+                                    . ($isInfoOnly ? 'Info untuk diketahui di GrowOne.' : 'Tap untuk langsung Setujui / Tolak di Mobile GrowOne.'),
+                                'link_url'        => '/mobile/approve-izin?highlight=' . $izinId,
+                                'link_label'      => $isInfoOnly ? 'Lihat di GrowOne' : 'Approve di GrowOne',
+                                'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                                'target_platform' => 'both',
+                                'topic'           => 'izin_support_atasan_mobile',
+                                'unit'            => $izinUnit,
+                                'notify_admins'   => false,
+                                'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                                'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                            ]
+                        );
+                    }
+
+                    // 2. Notifikasi lonceng Web untuk Admin (kecuali Atasan Langsung agar tidak dobel)
+                    $adminTargets = PusatNotifikasiModel::getAdminUserIdsForUnit($izinUnit, ['izin_guru.approve']);
+                    $adminUids = array_values(array_filter(
+                        array_map('intval', $adminTargets['user_ids'] ?? []),
+                        static fn($id) => $id > 0 && !in_array($id, $atasanUids, true) && $id !== $applicantUid
+                    ));
+                    if (!empty($adminUids)) {
+                        PusatNotifikasiModel::sendPersonalNotification(
+                            $adminUids,
+                            [],
+                            [
+                                'judul'           => $isInfoOnly
+                                    ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
+                                    : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                                'pesan'           => $isInfoOnly
+                                    ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                                    : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                                'link_url'        => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                                'link_label'      => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
+                                'prioritas'       => $isInfoOnly ? 'info' : 'warning',
+                                'target_platform' => 'web',
+                                'topic'           => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
+                                'unit'            => $izinUnit,
+                                'notify_admins'   => false,
+                                'created_by'      => class_exists('Auth') ? Auth::id() : null,
+                                'created_by_name' => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                            ]
+                        );
+                    }
+                } else {
+                    PusatNotifikasiModel::sendPersonalNotification(
+                        $targetUids,
+                        $targets['pegawai_ids'],
+                        [
+                            'judul'            => $isInfoOnly
+                                ? "Info Pengajuan Izin (Mengetahui): {$izin['nama_pegawai']}"
+                                : "📋 Pengajuan Izin Baru (Tahap {$stepOrder}): {$izin['nama_pegawai']}",
+                            'pesan'            => $isInfoOnly
+                                ? "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Notifikasi ini hanya untuk diketahui (For Info) oleh Atasan Langsung."
+                                : "{$izin['nama_pegawai']} ({$izin['label_sk']}) mengajukan {$jenisLabel} pada {$tglDisplay}{$jamInfo}. Alasan: {$alasanSingkat}. Menunggu: {$stepNama}.",
+                            'link_url'         => ($isInfoOnly ? '/kelola-izin-guru?tab=pengajuan&highlight=' : '/kelola-izin-guru?tab=approve&highlight=') . $izinId,
+                            'link_label'       => $isInfoOnly ? 'Lihat Detail Izin' : 'Proses Approval Izin',
+                            'prioritas'        => $isInfoOnly ? 'info' : 'warning',
+                            'target_platform'  => 'both',
+                            'topic'            => $isInfoOnly ? 'izin_pegawai_info' : 'izin_pegawai_approval',
+                            'unit'             => $izinUnit,
+                            'notify_admins'    => true,
+                            'admin_perm_slugs' => ['izin_guru.approve'],
+                            'created_by'       => class_exists('Auth') ? Auth::id() : null,
+                            'created_by_name'  => $izin['nama_pegawai'] ?? 'Sistem Izin Pegawai',
+                        ]
+                    );
+                }
             }
 
             if (!empty($step['id'])) {
@@ -1183,6 +1277,9 @@ class IzinPegawaiModel
                         . "Detail di Portal:\n{$portalDetailUrl}\n\n"
                         . "_Pemberitahuan otomatis sesuai Hierarki Izin (Mengetahui / For Info — tidak memerlukan klik persetujuan)._";
                 } else {
+                    $growOneLine = ($isSupportIzin && $isAtasanStep)
+                        ? "\n\nAtau approve langsung di Mobile GrowOne:\n{$mobileApproveUrl}"
+                        : '';
                     $waBody = "*📋 PERMOHONAN APPROVAL IZIN (TAHAP {$stepOrder})*\n\n"
                         . "Yth. *{$apNama}* ({$stepRole})\n"
                         . "No. Izin : {$nomorIzin}\n"
@@ -1194,7 +1291,8 @@ class IzinPegawaiModel
                         . "Alasan   : {$alasanSingkat}\n"
                         . "Tahap    : *Tahap {$stepOrder} — {$stepNama}*\n\n"
                         . "Klik *Link Approve Langsung* di bawah ini untuk menyetujui atau menolak pengajuan:\n"
-                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl) . "\n\n"
+                        . ($approveUrl !== '' ? $approveUrl : $portalDetailUrl)
+                        . $growOneLine . "\n\n"
                         . "_Tautan ini khusus untuk giliran approval Anda sesuai Hierarki Izin Portal BIP._";
                 }
 
@@ -1805,6 +1903,60 @@ class IzinPegawaiModel
     }
 
     /**
+     * Ambil antrean & riwayat izin bawahan untuk halaman Approve Izin di Mobile GrowOne
+     */
+    public static function getMobileApprovalQueue(array $viewerContext): array
+    {
+        self::init();
+        $curPegId = (int)($viewerContext['pegawai_id'] ?? 0);
+        $isAdmin  = !empty($viewerContext['is_admin']);
+
+        $pendingAll = self::getIzinList([
+            'status'       => 'Menunggu Persetujuan',
+            'bypass_scope' => true,
+        ]);
+
+        $myTurn = [];
+        foreach ($pendingAll as $row) {
+            if (!$isAdmin && $curPegId > 0 && (int)($row['guru_id'] ?? 0) === $curPegId) {
+                continue;
+            }
+            $curStep = $row['current_step'] ?? null;
+            if (self::isCurrentUserTurnForStep($curStep, (string)($row['unit_sk'] ?? 'Yayasan'), $viewerContext)) {
+                $myTurn[] = $row;
+            }
+        }
+
+        $hasSubordinates = false;
+        $subordinateRecent = [];
+        if ($curPegId > 0) {
+            try {
+                $subCntRow = self::db()->find(
+                    "SELECT COUNT(*) AS c FROM `pegawai_penugasan` WHERE `status` = 'Aktif' AND `atasan_pegawai_id` = ?",
+                    [$curPegId]
+                );
+                $hasSubordinates = ((int)($subCntRow['c'] ?? 0)) > 0;
+            } catch (Throwable $e) {}
+
+            $allRows = self::getIzinList(['bypass_scope' => true]);
+            foreach ($allRows as $r) {
+                if ((int)($r['atasan_pegawai_id'] ?? 0) === $curPegId) {
+                    $subordinateRecent[] = $r;
+                    if (count($subordinateRecent) >= 20) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return [
+            'my_turn'            => $myTurn,
+            'subordinate_recent' => $subordinateRecent,
+            'has_subordinates'   => $hasSubordinates || !empty($myTurn),
+        ];
+    }
+
+    /**
      * Ambil daftar pengajuan izin pending yang relevan dengan viewerContext (untuk banner Dashboard Utama)
      */
     public static function getPendingForDashboard(array $viewerContext, int $limit = 10): array
@@ -1864,7 +2016,7 @@ class IzinPegawaiModel
         $unitExpr   = "COALESCE({$colPenUnit}, {$colPUnit}, (_utf8mb4'Yayasan' COLLATE utf8mb4_unicode_ci))";
 
         // Hormati pembatasan jenjang akun login (jika dibatasi)
-        if (class_exists('Auth')) {
+        if (empty($filters['bypass_scope']) && class_exists('Auth')) {
             $uCond = Auth::unitSqlCondition($unitExpr, $params);
             if ($uCond !== '1=1') {
                 $where[] = "({$uCond})";

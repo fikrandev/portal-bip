@@ -98,8 +98,11 @@ class BpiGuruController
             Response::forbidden('Anda tidak memiliki izin mengelola Kelompok UPA.');
             return;
         }
-        CSRF::validate();
         $redirect = url('kelola-bpi-guru?tab=upa');
+        if (!CSRF::validate()) {
+            Response::redirect($redirect, 'Token keamanan tidak valid, silakan muat ulang halaman.', 'error');
+            return;
+        }
         try {
             $isEdit = !empty($_POST['id']);
             BpiGuruModel::saveKelompokUpa($_POST, Auth::id());
@@ -120,7 +123,10 @@ class BpiGuruController
             Response::forbidden('Anda tidak memiliki izin menghapus Kelompok UPA.');
             return;
         }
-        CSRF::validate();
+        if (!CSRF::validate()) {
+            Response::redirect(url('kelola-bpi-guru?tab=upa'), 'Token keamanan tidak valid, silakan muat ulang halaman.', 'error');
+            return;
+        }
         $id = (int)($_POST['id'] ?? 0);
         BpiGuruModel::deleteKelompokUpa($id);
         Response::redirect(url('kelola-bpi-guru?tab=upa'), 'Kelompok UPA beserta daftar anggotanya berhasil dihapus.', 'success');
@@ -139,7 +145,7 @@ class BpiGuruController
             echo json_encode(['success' => false, 'message' => 'Anda tidak memiliki izin mengubah anggota Kelompok UPA.']);
             exit;
         }
-        if (!CSRF::validateToken($_POST['csrf_token'] ?? '')) {
+        if (!CSRF::check()) {
             http_response_code(419);
             echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid, muat ulang halaman.']);
             exit;
@@ -207,7 +213,13 @@ class BpiGuruController
             Response::forbidden('Anda tidak memiliki izin menginput absensi BPI Guru.');
             return;
         }
-        CSRF::validate();
+        if (!CSRF::validate()) {
+            $startDate = trim((string)($_POST['start_date'] ?? date('Y-m-01')));
+            $endDate   = trim((string)($_POST['end_date'] ?? date('Y-m-t')));
+            $returnTab = trim((string)($_POST['return_tab'] ?? 'absen')) ?: 'absen';
+            Response::redirect(url('kelola-bpi-guru?tab=' . urlencode($returnTab) . '&start_date=' . urlencode($startDate) . '&end_date=' . urlencode($endDate)), 'Token keamanan tidak valid, silakan muat ulang halaman.', 'error');
+            return;
+        }
 
         $returnTab = trim((string)($_POST['return_tab'] ?? 'absen')) ?: 'absen';
         $startDate = trim((string)($_POST['start_date'] ?? date('Y-m-01')));
@@ -234,7 +246,12 @@ class BpiGuruController
             Response::forbidden('Anda tidak memiliki izin menghapus pertemuan BPI.');
             return;
         }
-        CSRF::validate();
+        if (!CSRF::validate()) {
+            $startDate = trim((string)($_POST['start_date'] ?? date('Y-m-01')));
+            $endDate   = trim((string)($_POST['end_date'] ?? date('Y-m-t')));
+            Response::redirect(url('kelola-bpi-guru?tab=absen&start_date=' . urlencode($startDate) . '&end_date=' . urlencode($endDate)), 'Token keamanan tidak valid, silakan muat ulang halaman.', 'error');
+            return;
+        }
 
         $id        = (int)($_POST['id'] ?? 0);
         $startDate = trim((string)($_POST['start_date'] ?? date('Y-m-01')));

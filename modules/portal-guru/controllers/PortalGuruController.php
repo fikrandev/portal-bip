@@ -873,6 +873,19 @@ class PortalGuruController
             }
         }
 
+        $pendingApproveIzinCount = 0;
+        $hasIzinSubordinates = false;
+        try {
+            $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+            if (is_file($izinModelFile)) {
+                require_once $izinModelFile;
+                $mobCtx = self::buildMobileIzinViewerContext($teacher);
+                $mobQueue = IzinPegawaiModel::getMobileApprovalQueue($mobCtx);
+                $pendingApproveIzinCount = count($mobQueue['my_turn'] ?? []);
+                $hasIzinSubordinates = !empty($mobQueue['has_subordinates']);
+            }
+        } catch (Throwable $e) {}
+
         self::render('beranda', [
             'pageTitle' => $isSupport ? 'Portal Support System' : 'Beranda Guru',
             'activeTab' => 'beranda',
@@ -899,6 +912,8 @@ class PortalGuruController
             'activeTasks' => $activeTasks,
             'pendingGrades' => $pendingGrades,
             'classReports' => $classReports,
+            'pendingApproveIzinCount' => $pendingApproveIzinCount,
+            'hasIzinSubordinates' => $hasIzinSubordinates,
         ]);
     }
 
@@ -4575,6 +4590,18 @@ class PortalGuruController
         }
 
         $permitsData = PortalGuruModel::getTeacherPermits($pegawaiId);
+        $pendingApproveIzinCount = 0;
+        $hasIzinSubordinates = false;
+        try {
+            $izinModelFile = MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+            if (is_file($izinModelFile)) {
+                require_once $izinModelFile;
+                $mobCtx = self::buildMobileIzinViewerContext($teacher);
+                $mobQueue = IzinPegawaiModel::getMobileApprovalQueue($mobCtx);
+                $pendingApproveIzinCount = count($mobQueue['my_turn'] ?? []);
+                $hasIzinSubordinates = !empty($mobQueue['has_subordinates']);
+            }
+        } catch (Throwable $e) {}
 
         self::render('izin', [
             'pageTitle' => 'Pengajuan Izin Guru',
@@ -4582,8 +4609,208 @@ class PortalGuruController
             'summary' => $permitsData['summary'],
             'records' => $permitsData['records'],
             'classes' => $classes,
-            'teachersList' => $teachersList
+            'teachersList' => $teachersList,
+            'pendingApproveIzinCount' => $pendingApproveIzinCount,
+            'hasIzinSubordinates' => $hasIzinSubordinates,
         ]);
+    }
+
+    /**
+     * Build viewer context untuk pengecekan giliran approval izin di Mobile GrowOne
+     */
+    private static function buildMobileIzinViewerContext(array $teacher): array
+    {
+        $db = Database::getInstance();
+        $pegawaiId = (int)($teacher['pegawai_id'] ?? 0);
+        $userId = (int)($teacher['user_id'] ?? (class_exists('Auth') ? Auth::id() : 0) ?? 0);
+        $jabatanNama = trim((string)($teacher['role'] ?? (class_exists('Auth') ? Auth::jabatan() : '')));
+        $jabatanIds = [];
+        $unitSks = [];
+
+        if ($pegawaiId > 0) {
+            try {
+                $assigns = $db->findAll("
+                    SELECT pp.jabatan_id, mj.nama AS jabatan_nama, mu.nama AS unit_nama
+                    FROM `pegawai_penugasan` pp
+                    LEFT JOIN `master_jabatan` mj ON mj.id = pp.jabatan_id
+                    LEFT JOIN `master_unit_tugas` mu ON mu.id = pp.unit_tugas_id
+                    WHERE pp.pegawai_id = ? AND pp.status = 'Aktif'
+                    ORDER BY pp.id DESC
+                ", [$pegawaiId]);
+                foreach ($assigns as $asg) {
+                    if (!empty($asg['jabatan_id'])) {
+                        $jid = (int)$asg['jabatan_id'];
+                        if (!in_array($jid, $jabatanIds, true)) {
+                            $jabatanIds[] = $jid;
+                        }
+                        if (!empty($asg['jabatan_nama']) && ($jabatanNama === '' || in_array($jabatanNama, ['Pegawai', 'Support System', 'Tenaga Pendidik'], true))) {
+                            $jabatanNama = (string)$asg['jabatan_nama'];
+                        }
+                    }
+                    if (!empty($asg['unit_nama']) && class_exists('IzinPegawaiModel')) {
+                        $uNorm = IzinPegawaiModel::normalizeUnit((string)$asg['unit_nama']);
+                        if (!in_array($uNorm, $unitSks, true)) {
+                            $unitSks[] = $uNorm;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {}
+        }
+
+        $isAdmin = class_exists('Auth') && (Auth::isSuperAdmin() || Auth::hasRole('admin'));
+        return [
+            'user_id'      => $userId,
+            'pegawai_id'   => $pegawaiId,
+            'jabatan_ids'  => $jabatanIds,
+            'jabatan_nama' => $jabatanNama,
+            'unit_sks'     => $unitSks,
+            'is_admin'     => $isAdmin,
+        ];
+    }
+
+    /**
+     * Halaman Mobile GrowOne: Approve Izin Bawahan (Support System / Atasan Langsung & Hierarki)
+     */
+    public static function approveIzin(): void
+    {
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+        IzinPegawaiModel::init();
+
+        $viewerContext = self::buildMobileIzinViewerContext($teacher);
+        $queue = IzinPegawaiModel::getMobileApprovalQueue($viewerContext);
+        $highlightId = !empty($_GET['highlight']) ? (int)$_GET['highlight'] : 0;
+
+        self::render('approve_izin', [
+            'pageTitle'         => 'Approve Izin Bawahan',
+            'activeTab'         => 'izin',
+            'teacher'           => $teacher,
+            'myTurn'            => $queue['my_turn'] ?? [],
+            'subordinateRecent' => $queue['subordinate_recent'] ?? [],
+            'hasSubordinates'   => !empty($queue['has_subordinates']),
+            'highlightId'       => $highlightId,
+            'viewerContext'     => $viewerContext,
+        ]);
+    }
+
+    /**
+     * API JSON: Proses Setujui / Tolak Izin dari Mobile GrowOne
+     */
+    public static function processApproveIzin(): void
+    {
+        header('Content-Type: application/json; charset=utf-8');
+        if (!CSRF::check()) {
+            http_response_code(419);
+            echo json_encode(['success' => false, 'message' => 'Token keamanan tidak valid. Silakan muat ulang halaman.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $teacher = self::getLoggedInTeacher();
+        self::releaseSessionLock();
+
+        require_once MODULES_PATH . '/kelola-izin-guru/models/IzinPegawaiModel.php';
+        IzinPegawaiModel::init();
+
+        try {
+            $izinId    = (int)($_POST['izin_id'] ?? 0);
+            $stepOrder = max(1, (int)($_POST['step_order'] ?? 1));
+            $keputusan = trim((string)($_POST['keputusan'] ?? ''));
+            $catatan   = trim((string)($_POST['catatan_approval'] ?? ''));
+
+            if ($izinId <= 0) {
+                throw new Exception('ID pengajuan izin tidak valid.');
+            }
+            if (!in_array($keputusan, ['Disetujui', 'Ditolak'], true)) {
+                throw new Exception('Keputusan harus Disetujui atau Ditolak.');
+            }
+            if ($keputusan === 'Ditolak' && $catatan === '') {
+                throw new Exception('Alasan penolakan wajib diisi jika menolak pengajuan izin.');
+            }
+
+            $viewerContext = self::buildMobileIzinViewerContext($teacher);
+            $izin = IzinPegawaiModel::getIzinById($izinId);
+            if (!$izin) {
+                throw new Exception('Data pengajuan izin tidak ditemukan.');
+            }
+            if (($izin['status'] ?? '') !== 'Menunggu Persetujuan') {
+                throw new Exception('Pengajuan izin ini sudah selesai diproses (' . ($izin['status'] ?? '-') . ').');
+            }
+            if (empty($viewerContext['is_admin']) && (int)($izin['guru_id'] ?? 0) === (int)($viewerContext['pegawai_id'] ?? 0)) {
+                throw new Exception('Anda tidak dapat menyetujui pengajuan izin Anda sendiri.');
+            }
+
+            $targetStep = null;
+            foreach (($izin['steps'] ?? []) as $st) {
+                if ((int)$st['step_order'] === $stepOrder && ($st['status'] ?? '') === 'Pending') {
+                    $targetStep = $st;
+                    break;
+                }
+            }
+            if (!$targetStep) {
+                foreach (($izin['steps'] ?? []) as $st) {
+                    if (($st['status'] ?? '') === 'Pending') {
+                        $targetStep = $st;
+                        $stepOrder = (int)$st['step_order'];
+                        break;
+                    }
+                }
+            }
+            if (!$targetStep) {
+                throw new Exception('Tidak ada tahapan approval yang menunggu persetujuan.');
+            }
+            if (!IzinPegawaiModel::isCurrentUserTurnForStep($targetStep, (string)($izin['unit_sk'] ?? 'Yayasan'), $viewerContext)) {
+                throw new Exception('Tahap ini bukan giliran jabatan/akun Anda untuk menyetujui.');
+            }
+
+            $userId = (int)($viewerContext['user_id'] ?? 0) ?: null;
+            $userName = trim((string)($teacher['name'] ?? 'Atasan Langsung'));
+            $jabTitle = trim((string)($viewerContext['jabatan_nama'] ?? ''));
+            $approverDisplay = ($jabTitle !== '' && stripos($userName, $jabTitle) === false && !in_array($jabTitle, ['Pegawai', 'User'], true))
+                ? ($userName . ' (' . $jabTitle . ')')
+                : $userName;
+
+            IzinPegawaiModel::approveIzinStep($izinId, $stepOrder, $keputusan, $catatan, $userId, $approverDisplay, false);
+
+            try {
+                Database::getInstance()->query(
+                    "UPDATE `izin_approval_tokens` SET `used_at` = NOW() WHERE `izin_id` = ? AND `step_order` = ?",
+                    [$izinId, $stepOrder]
+                );
+            } catch (Throwable $e) {}
+
+            $updated = IzinPegawaiModel::getIzinById($izinId);
+            $nextStepNama = '';
+            if ($updated && ($updated['status'] ?? '') === 'Menunggu Persetujuan') {
+                foreach (($updated['steps'] ?? []) as $st) {
+                    if (($st['status'] ?? '') === 'Pending') {
+                        $nextStepNama = 'Tahap ' . (int)$st['step_order'] . ' (' . ($st['step_nama'] ?? '') . ')';
+                        break;
+                    }
+                }
+            }
+
+            $finalStatus = (string)($updated['status'] ?? $keputusan);
+            if ($keputusan === 'Ditolak') {
+                $msg = 'Pengajuan izin telah DITOLAK & notifikasi dikirim ke pemohon.';
+            } elseif ($finalStatus === 'Disetujui') {
+                $msg = 'Izin DISETUJUI FINAL, otomatis disinkronkan ke absensi, & notifikasi dikirim ke pemohon.';
+            } else {
+                $msg = "Tahap {$stepOrder} disetujui! Notifikasi diteruskan ke {$nextStepNama}.";
+            }
+
+            echo json_encode([
+                'success'        => true,
+                'message'        => $msg,
+                'final_status'   => $finalStatus,
+                'next_step_nama' => $nextStepNama,
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        }
+        exit;
     }
 
     /**

@@ -1425,6 +1425,8 @@ $router->post('/mobile/pelanggaran-siswa/delete', [PortalGuruController::class, 
 $router->get('/mobile/izin', [PortalGuruController::class, 'izin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/izin/submit', [PortalGuruController::class, 'submitIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/izin/cancel', [PortalGuruController::class, 'cancelIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->get('/mobile/approve-izin', [PortalGuruController::class, 'approveIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
+$router->post('/mobile/approve-izin/process', [PortalGuruController::class, 'processApproveIzin'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->get('/mobile/cuti', [PortalGuruController::class, 'cuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/submit', [PortalGuruController::class, 'submitCuti'], [[PortalGuruAuthController::class, 'authRequired']]);
 $router->post('/mobile/cuti/cancel', [PortalGuruController::class, 'cancelCuti'], [[PortalGuruAuthController::class, 'authRequired']]);

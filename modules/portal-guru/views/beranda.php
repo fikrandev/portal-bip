@@ -155,6 +155,27 @@ if ($hourNow < 11) {
         </div>
     </div>
 
+    <?php if (!empty($pendingApproveIzinCount)): ?>
+    <!-- Banner Antrean Approve Izin Bawahan (Support System / Atasan Langsung) -->
+    <a href="<?= url('mobile/approve-izin') ?>" class="block bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600 rounded-3xl p-4 text-white shadow-lg shadow-amber-500/20 press-bounce">
+        <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-xl shrink-0">
+                    📋
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-full bg-white/25 text-[9.5px] font-extrabold uppercase tracking-wider">Perlu Persetujuan</span>
+                    </div>
+                    <h4 class="font-black text-sm leading-tight mt-0.5 truncate"><?= (int)$pendingApproveIzinCount ?> Pengajuan Izin Menunggu Approval Anda</h4>
+                    <p class="text-[11px] text-white/90 truncate">Ketuk untuk langsung Setujui / Tolak di GrowOne</p>
+                </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-5 h-5 text-white shrink-0"></i>
+        </div>
+    </a>
+    <?php endif; ?>
+
     <!-- 2. Ibadah Harian & Pekanan (Clean Modular Cards) -->
     <?php
         $initQlDoneWeek = !empty($todayIbadahState['qiyamul_lail']['checked_this_week']);
@@ -519,6 +540,26 @@ if ($hourNow < 11) {
                     <span class="text-[10px] font-semibold text-primary-600">Cuti Tahunan / Khusus</span>
                 </div>
             </a>
+
+            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount)): ?>
+            <!-- Item 3: Approve Izin Bawahan -->
+            <a href="<?= url('mobile/approve-izin') ?>" class="col-span-2 relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex items-center justify-between gap-3 press-bounce">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                        ✅
+                    </div>
+                    <div class="text-left min-w-0">
+                        <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin Bawahan</h4>
+                        <span class="text-[10px] font-semibold text-amber-700">Verifikasi &amp; persetujuan izin tim</span>
+                    </div>
+                </div>
+                <?php if (!empty($pendingApproveIzinCount)): ?>
+                    <span class="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shrink-0"><?= (int)$pendingApproveIzinCount ?> Menunggu</span>
+                <?php else: ?>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                <?php endif; ?>
+            </a>
+            <?php endif; ?>
         </div>
         <?php else: ?>
         <!-- Guru Pengajar (Terlambat Siswa, Pelanggaran Siswa, Izin Guru, Cuti Guru) -->
@@ -567,6 +608,26 @@ if ($hourNow < 11) {
                     <span class="text-[10px] font-semibold text-primary-600">Cuti Tahunan / Khusus</span>
                 </div>
             </a>
+
+            <?php if (!empty($hasIzinSubordinates) || !empty($pendingApproveIzinCount)): ?>
+            <!-- Item 5: Approve Izin Bawahan -->
+            <a href="<?= url('mobile/approve-izin') ?>" class="col-span-2 relative bg-white rounded-3xl p-3.5 shadow-sm border border-amber-200/90 hover:border-amber-300 flex items-center justify-between gap-3 press-bounce">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center text-lg font-bold shrink-0">
+                        ✅
+                    </div>
+                    <div class="text-left min-w-0">
+                        <h4 class="font-bold text-slate-800 text-xs leading-tight">Approve Izin Bawahan</h4>
+                        <span class="text-[10px] font-semibold text-amber-700">Verifikasi &amp; persetujuan izin tim</span>
+                    </div>
+                </div>
+                <?php if (!empty($pendingApproveIzinCount)): ?>
+                    <span class="px-2.5 py-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold shrink-0"><?= (int)$pendingApproveIzinCount ?> Menunggu</span>
+                <?php else: ?>
+                    <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                <?php endif; ?>
+            </a>
+            <?php endif; ?>
 
         </div>
         <?php endif; ?>

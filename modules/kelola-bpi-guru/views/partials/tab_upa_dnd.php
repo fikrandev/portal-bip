@@ -335,27 +335,35 @@ function bpiRenderGroups() {
 
         const anggotaList = g.anggota || [];
         const existingIds = new Set(anggotaList.map(a => Number(a.pegawai_id)));
-        if (g.ketua && g.ketua.pegawai_id) existingIds.add(Number(g.ketua.pegawai_id));
         const availMemberOpts = BPI_POOL_ALL
             .filter(p => !existingIds.has(Number(p.id)))
             .map(p => `<option value="${p.id}">${bpiEsc(p.nama)} (${bpiEsc(p.unit_tugas)})</option>`)
             .join('');
 
-        const anggotaHtml = anggotaList.length > 0 ? anggotaList.map(a => `
+        const anggotaHtml = anggotaList.length > 0 ? anggotaList.map(a => {
+            const isKetua = Boolean(g.ketua && Number(a.pegawai_id) === Number(g.ketua.pegawai_id));
+            return `
             <div draggable="${BPI_CAN_UPDATE ? 'true' : 'false'}"
                  ondragstart="bpiOnDragStart(event, { source: 'anggota', pegawai_id: ${a.pegawai_id}, from_kelompok_id: ${g.id} })"
                  ondragend="bpiOnDragEnd()"
-                 class="px-3 py-2 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 shadow-2xs flex items-center justify-between gap-2 ${BPI_CAN_UPDATE ? 'cursor-grab active:cursor-grabbing' : ''}">
+                 class="px-3 py-2 rounded-xl bg-white border ${isKetua ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200'} hover:border-emerald-300 shadow-2xs flex items-center justify-between gap-2 ${BPI_CAN_UPDATE ? 'cursor-grab active:cursor-grabbing' : ''}">
                 <div class="flex items-center gap-2 min-w-0">
                     <span class="text-slate-300 font-bold text-xs select-none">⋮⋮</span>
                     <div class="min-w-0">
-                        <div class="text-xs font-bold text-slate-900 truncate">${bpiEsc(a.nama)}</div>
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-xs font-bold text-slate-900 truncate">${bpiEsc(a.nama)}</span>
+                            ${isKetua ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold shrink-0">👑 Ketua</span>` : ''}
+                        </div>
                         <div class="text-[10px] text-slate-400 truncate">${bpiEsc(a.unit_tugas)} • ${bpiEsc(a.jabatan)}</div>
                     </div>
                 </div>
-                ${BPI_CAN_UPDATE ? `<button type="button" onclick="bpiAssignAction('remove_anggota', ${g.id}, ${a.pegawai_id}, 0)" title="Keluarkan dari UPA" class="w-6 h-6 rounded-lg bg-slate-50 hover:bg-rose-100 text-slate-400 hover:text-rose-600 font-bold text-sm shrink-0 cursor-pointer">&times;</button>` : ''}
+                ${BPI_CAN_UPDATE ? `<div class="flex items-center gap-1 shrink-0">
+                    ${!isKetua ? `<button type="button" onclick="bpiAssignAction('set_ketua', ${g.id}, ${a.pegawai_id}, 0)" title="Jadikan Ketua UPA" class="w-6 h-6 rounded-lg bg-slate-50 hover:bg-amber-100 text-slate-400 hover:text-amber-700 font-bold text-xs cursor-pointer">👑</button>` : ''}
+                    <button type="button" onclick="bpiAssignAction('remove_anggota', ${g.id}, ${a.pegawai_id}, 0)" title="Keluarkan dari UPA" class="w-6 h-6 rounded-lg bg-slate-50 hover:bg-rose-100 text-slate-400 hover:text-rose-600 font-bold text-sm cursor-pointer">&times;</button>
+                </div>` : ''}
             </div>
-        `).join('') : `
+        `;
+        }).join('') : `
             <div class="col-span-full p-4 rounded-xl border-2 border-dashed border-slate-200 bg-slate-50/60 text-center text-[11px] font-semibold text-slate-400">
                 👥 Tarik nama guru/pegawai ke sini untuk ditambahkan sebagai <strong>Anggota Kelompok UPA</strong>
             </div>
